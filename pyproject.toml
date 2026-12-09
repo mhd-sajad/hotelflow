@@ -1,0 +1,53 @@
+[project]
+name = "hotelflow"
+version = "0.1.0"
+description = "HotelFlow AI: multi-tenant AI hotel receptionist"
+readme = "README.md"
+requires-python = ">=3.11,<3.14"
+# Exact pins (CLAUDE.md §3). Add the rest of the stack (SQLAlchemy, Alembic,
+# LangGraph, Langfuse, ...) on the day it is first used, after checking its docs.
+dependencies = [
+    "fastapi==0.166.0",
+    "uvicorn[standard]==0.56.0",
+    "pydantic==2.14.4",
+]
+
+[dependency-groups]
+dev = [
+    "ruff==0.17.6",
+    "mypy==2.4.1",
+    "pytest==9.2.0",
+    "httpx2==2.18.1",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["hotelflow"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+extend-exclude = ["web"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "ASYNC"]
+ignore = []
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"]
+"evals/**" = ["S101"]
+
+[tool.mypy]
+# Non-strict on purpose (docs/decisions.md); report-only in CI for now.
+python_version = "3.11"
+packages = ["hotelflow"]
+ignore_missing_imports = true
+warn_unused_ignores = true
+check_untyped_defs = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
