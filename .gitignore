@@ -1,0 +1,40 @@
+# Secrets (CLAUDE.md §5.6): never commit .env
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+dist/
+build/
+
+# Node / web
+node_modules/
+web/dist/
+*.local
+pnpm-debug.log*
+
+# Local data, model weights, uploads
+mlruns/
+mlartifacts/
+media/
+uploads/
+*.safetensors
+*.bin
+*.onnx
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+
+# Claude Code personal settings
+.claude/settings.local.json

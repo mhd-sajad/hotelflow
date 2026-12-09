@@ -1,0 +1,96 @@
+# HotelFlow AI
+
+A multi-tenant AI hotel receptionist: each hotel gets a guest chat that books, changes and cancels
+stays (confirm-before-write), answers policy questions from the hotel's own PDF, and hands off to
+staff, plus a manager portal. Built with FastAPI, LangGraph, PostgreSQL 16 + pgvector + RLS,
+Langfuse, MLflow and React.
+
+- [`SPEC.md`](SPEC.md) is the source of truth (v1.5).
+- [`CLAUDE.md`](CLAUDE.md) holds the working rules for the coding agent.
+- [`docs/decisions.md`](docs/decisions.md) logs every choice the spec does not dictate.
+
+## Prerequisites
+
+| Tool | Version | Install |
+|---|---|---|
+| Git | any recent | |
+| Docker + Docker Compose v2 | Docker 24+ | <https://docs.docker.com/get-docker/> |
+| uv | latest | `curl -LsSf https://astral.sh/uv/install.sh \| sh` |
+| Node.js | 22+ | <https://nodejs.org> |
+| pnpm | 10 | `corepack enable` (uses the version pinned in `web/package.json`) |
+
+uv installs the right Python (3.12, from `.python-version`) by itself.
+
+## 1. Clone
+
+```bash
+git clone https://github.com/mhd-sajad/hotelflow.git
+cd hotelflow
+cp .env.example .env          # local defaults work as-is; never commit .env
+```
+
+## 2. Set up
+
+```bash
+uv sync                       # creates .venv with the backend + dev tools
+cd web && pnpm install && cd ..
+```
+
+## 3. Start everything
+
+```bash
+# Infrastructure: Postgres 16 + pgvector, Langfuse (+ ClickHouse, Redis, MinIO), MLflow
+docker compose up -d
+docker compose ps             # wait until db, clickhouse, redis, minio show "healthy"
+
+# Backend API (new terminal)
+uv run uvicorn hotelflow.api.main:app --reload
+
+# Web app (new terminal)
+cd web && pnpm dev
+```
+
+| Service | URL | Login |
+|---|---|---|
+| API health | <http://localhost:8000/health> | |
+| API docs | <http://localhost:8000/docs> | |
+| Web app | <http://localhost:5173> | |
+| Langfuse | <http://localhost:3000> | `LANGFUSE_INIT_USER_EMAIL` / `LANGFUSE_INIT_USER_PASSWORD` from `.env` |
+| MLflow | <http://localhost:5000> | |
+| Postgres | `localhost:5432`, db `hotelflow` | `hotelflow` / `hotelflow` |
+
+Langfuse takes a minute on first start (it runs its migrations). It creates the project and the
+API keys in `.env`, so the app can send traces with no manual setup.
+
+Stop with `docker compose down`; add `-v` to also delete all data volumes.
+
+## Checks (same as CI)
+
+```bash
+uv run ruff check . && uv run ruff format --check .
+uv run mypy                   # non-strict, report-only for now
+uv run pytest
+cd web && pnpm lint && pnpm build
+```
+
+## Repository layout
+
+```
+hotelflow/            all backend code, one Python package (SPEC §13)
+  api/ agents/ tools/ llm/ rag/ guards/ db/
+prompts/              git fallback for Langfuse-managed prompts
+evals/                DeepEval + Ragas suites
+tests/                unit/ integration/ security/ concurrency/
+web/                  React + Vite + TypeScript
+infra/postgres/       first-start SQL (extensions, Langfuse database)
+docs/                 decision log, test report
+.claude/              Claude Code subagents (test-writer, security-reviewer) and the ruff hook
+```
+
+Guardrail code lives in `hotelflow/guards/`: a folder named `guardrails` would shadow the
+Guardrails AI library.
+
+## Workflow
+
+Short branches, pull request into `main`, the owner merges when CI is green, and `main` deploys.
+Commit messages cite the rule they implement, e.g. `feat(booking): BR-30 change dates`.
