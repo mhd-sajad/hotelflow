@@ -1,0 +1,136 @@
+"""Shared fixtures. DB tests need Postgres 16 + pgvector + btree_gist (docker compose `db`, or
+the CI service) with DATABASE_URL (app role) and MIGRATION_DATABASE_URL (owner role).
+
+Every DB test builds its own throw-away hotel(s) with random slugs, so tests never depend on
+seed data or on each other.
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, time, timedelta
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import Engine, create_engine, delete
+
+from hotelflow.db.config import app_database_url, owner_database_url
+from hotelflow.db.models import Hotel, Room, RoomType
+from hotelflow.db.session import tenant_session
+from hotelflow.tools.context import ToolContext
+
+ROOT = Path(__file__).resolve().parents[1]
+
+# Fixed clock: Mon 4 Jan 2027, 10:00 in India (04:30 UTC). TODAY is the hotel-local date.
+NOW = datetime(2027, 1, 4, 4, 30, tzinfo=UTC)
+TODAY = date(2027, 1, 4)
+
+
+def d(offset: int) -> date:
+    """A date `offset` days after TODAY."""
+    return TODAY + timedelta(days=offset)
+
+
+@dataclass
+class HotelFixture:
+    id: uuid.UUID
+    slug: str
+    room_types: dict[str, uuid.UUID]
+    rooms: dict[str, uuid.UUID]  # number -> id
+
+    def ctx(self, role: str = "guest", conversation_id: uuid.UUID | None = None) -> ToolContext:
+        return ToolContext(hotel_id=self.id, role=role, conversation_id=conversation_id)  # type: ignore[arg-type]
+
+
+@pytest.fixture(scope="session")
+def migrated() -> None:
+    cfg = Config(str(ROOT / "alembic.ini"))
+    command.upgrade(cfg, "head")
+
+
+@pytest.fixture(scope="session")
+def owner_engine(migrated: None) -> Iterator[Engine]:
+    engine = create_engine(owner_database_url())
+    yield engine
+    engine.dispose()
+
+
+@pytest.fixture(scope="session")
+def app_engine(migrated: None) -> Iterator[Engine]:
+    engine = create_engine(app_database_url(), pool_size=10, max_overflow=60)
+    yield engine
+    engine.dispose()
+
+
+DEFAULT_TYPES: dict[str, tuple[int, int, str, list[str]]] = {
+    # name: (adults, children, nightly price, room numbers)
+    "Deluxe": (2, 1, "3500.00", ["101", "102"]),
+    "Suite": (3, 2, "6500.00", ["301"]),
+}
+
+
+@pytest.fixture
+def make_hotel(owner_engine: Engine) -> Iterator[Callable[..., HotelFixture]]:
+    created: list[uuid.UUID] = []
+
+    def _make(
+        types: dict[str, tuple[int, int, str, list[str]]] | None = None,
+        *,
+        checkin: time = time(12, 0),
+        checkout: time = time(11, 0),
+        cutoff_h: int = 24,
+        max_advance_days: int = 90,
+        out_of_service: tuple[str, ...] = (),
+    ) -> HotelFixture:
+        hotel_id = uuid.uuid4()
+        slug = f"t-{hotel_id.hex[:12]}"
+        rt_ids: dict[str, uuid.UUID] = {}
+        room_ids: dict[str, uuid.UUID] = {}
+        with tenant_session(hotel_id, owner_engine, allow_owner=True) as s:
+            s.add(
+                Hotel(
+                    id=hotel_id,
+                    slug=slug,
+                    name=f"Test {slug}",
+                    timezone="Asia/Kolkata",
+                    checkin_time=checkin,
+                    checkout_time=checkout,
+                    cancel_cutoff_h=cutoff_h,
+                    max_advance_days=max_advance_days,
+                )
+            )
+            s.flush()
+            for name, (adults, children, price, numbers) in (types or DEFAULT_TYPES).items():
+                rt = RoomType(
+                    hotel_id=hotel_id,
+                    name=name,
+                    capacity_adults=adults,
+                    capacity_children=children,
+                    nightly_price=Decimal(price),
+                )
+                s.add(rt)
+                s.flush()
+                rt_ids[name] = rt.id
+                for number in numbers:
+                    room = Room(
+                        hotel_id=hotel_id,
+                        room_type_id=rt.id,
+                        number=number,
+                        status="out_of_service" if number in out_of_service else "ready",
+                    )
+                    s.add(room)
+                    s.flush()
+                    room_ids[number] = room.id
+        created.append(hotel_id)
+        return HotelFixture(id=hotel_id, slug=slug, room_types=rt_ids, rooms=room_ids)
+
+    yield _make
+
+    for hotel_id in created:
+        with tenant_session(hotel_id, owner_engine, allow_owner=True) as s:
+            s.execute(delete(Hotel).where(Hotel.id == hotel_id))

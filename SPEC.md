@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Final for build (v1.5: voice moved to first P2 item, P3 is Razorpay demo only; v1.4: backend in one `hotelflow/` package with `guards/`; v1.3: nightly only, Razorpay demo in P3, PDF coverage check, room grid, room-type photos, guest page layout) |
+| **Status** | Final for build (v1.6: date/room-type changes follow the cancel cutoff, manager email unique across hotels, SECURITY DEFINER lookups for slug and login, `MIGRATION_DATABASE_URL`; v1.5: voice moved to first P2 item, P3 is Razorpay demo only; v1.4: backend in one `hotelflow/` package with `guards/`; v1.3: nightly only, Razorpay demo in P3, PDF coverage check, room grid, room-type photos, guest page layout) |
 | **Planning review** | Thu 10 Dec 2026 |
 | **Build window** | Fri 11 Dec – Wed 16 Dec 2026 (6 days) |
 | **Submission** | Thu 17 Dec 2026 |
@@ -82,7 +82,7 @@ Each hotel's AI receptionist is its own hosted page, `hotelflow.ai/{hotel}`. The
 - **BR-22** On a failed identity check the agent says only "Sorry, I couldn't verify those details." It never reveals which detail was wrong. After 3 failed attempts in a conversation → hand-off (BR-40).
 
 ### 3.4 Changes
-- **BR-30 Change dates or room type:** check availability for the new stay **as if the current booking were released**. If available → read back the new details and price, and on yes update the booking **in one database transaction**. If not → offer the nearest alternatives, or ask whether to keep or cancel the current booking.
+- **BR-30 Change dates or room type:** check availability for the new stay **as if the current booking were released**. If available → read back the new details and price, and on yes update the booking **in one database transaction**. If not → offer the nearest alternatives, or ask whether to keep or cancel the current booking. Changes follow the same cutoff as cancellations (BR-32); after the cutoff → hand-off to the manager. Extending a stay (BR-31) is not bound by the cutoff.
 - **BR-31 Extend a stay:** create a new booking linked to the current one (`extends_booking_id`). Same room if free; otherwise offer a room of the same type.
 - **BR-32 Cancel:** the agent may cancel up to the hotel's cutoff (default 24 h before check-in, set per hotel). After the cutoff → hand-off to the manager.
 - **BR-33 Hotel full:** offer the nearest available dates, or another room type. If none suits, apologise and say the hotel will contact them if something frees up (waitlist storage is P2; in P1 this raises a manager alert with the guest's details).
@@ -213,7 +213,7 @@ Every tenant table has `hotel_id uuid not null` and an RLS policy (`hotels` itse
 | Table | Key columns |
 |---|---|
 | `hotels` | id, slug (unique), name, timezone, checkin_time, checkout_time, max_advance_days, cancel_cutoff_h, listed, created_at |
-| `users` | id, hotel_id, email (unique), password_hash, role (`manager`, `housekeeping`), created_at |
+| `users` | id, hotel_id, email (unique across all hotels: one email = one hotel in v1; multi-hotel accounts are Coming soon), password_hash, role (`manager`, `housekeeping`), created_at |
 | `room_types` | id, hotel_id, name, capacity_adults, capacity_children, description (incl. features), nightly_price, image_url? |
 | `rooms` | id, hotel_id, room_type_id, number, floor, status (`ready`, `out_of_service`; P2 adds `needs_cleaning`, `cleaning`) |
 | `bookings` | id, hotel_id, reference, room_id, guest_name, phone, email?, start_at, end_at, adults, children, status (`confirmed`, `checked_in`, `completed`, `cancelled`, `no_show`), price_total, payment_status (`pay_at_hotel`; P3 adds `paid_online`), extends_booking_id?, channel (`chat`, `manager`, `voice`), conversation_id?, created_at, updated_at |
@@ -325,7 +325,7 @@ Results of every eval run are logged to MLflow and the summary is posted in the 
 - **SEC-01** `hotel_id` comes only from the URL slug (guest) or the JWT (staff), resolved by the tenant resolver.
 - **SEC-02** `hotel_id` and role are never in any LLM-visible tool schema or prompt variable that the model can change.
 - **SEC-03** Every tool query filters by `hotel_id`; vector search filters before ranking.
-- **SEC-04** PostgreSQL row-level security on every tenant table: `USING (hotel_id = current_setting('app.hotel_id')::uuid)`. The app connects as a role without `BYPASSRLS`; each transaction sets `app.hotel_id`.
+- **SEC-04** PostgreSQL row-level security on every tenant table: `USING (hotel_id = current_setting('app.hotel_id')::uuid)`. The app connects as a role without `BYPASSRLS` (`hotelflow_app`, `DATABASE_URL`); migrations run as a separate owner role (`MIGRATION_DATABASE_URL`); each transaction sets `app.hotel_id`. The only cross-hotel reads are two `SECURITY DEFINER` functions (hotel by slug for the tenant resolver, user by email for staff login) with a fixed `search_path`, returning only the columns login needs, executable only by `hotelflow_app`.
 - **SEC-05** Guest graph has no access to manager tools; manager graph tools are read-only.
 - **SEC-06** Passwords hashed with bcrypt/argon2; JWT short-lived; secrets only in environment variables / Azure Key Vault, never in git.
 - **SEC-07** Rate limits on public chat endpoints (per IP and per conversation).
@@ -415,7 +415,7 @@ hotelflow/                  repo root
 
 ## 14. Configuration (environment variables)
 
-`DATABASE_URL`, `LLM_PROVIDER`, `LLM_MODEL`, `GROQ_API_KEY`, `OLLAMA_BASE_URL`, `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_API_KEY`, `EMBEDDING_MODEL`, `LANGFUSE_HOST`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `MLFLOW_TRACKING_URI`, `JWT_SECRET`, `CORS_ORIGINS`, `RATE_LIMIT_PER_MIN`, `PUBLIC_BASE_URL` (for hotel links and QR codes), `MEDIA_STORAGE` (`local` | `azure_blob`), `AZURE_STORAGE_CONNECTION_STRING`. A `.env.example` lists them; `.env` is never committed.
+`DATABASE_URL` (app role), `MIGRATION_DATABASE_URL` (owner role, migrations and seed only), `LLM_PROVIDER`, `LLM_MODEL`, `GROQ_API_KEY`, `OLLAMA_BASE_URL`, `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_API_KEY`, `EMBEDDING_MODEL`, `LANGFUSE_HOST`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `MLFLOW_TRACKING_URI`, `JWT_SECRET`, `CORS_ORIGINS`, `RATE_LIMIT_PER_MIN`, `PUBLIC_BASE_URL` (for hotel links and QR codes), `MEDIA_STORAGE` (`local` | `azure_blob`), `AZURE_STORAGE_CONNECTION_STRING`. A `.env.example` lists them; `.env` is never committed.
 
 ---
 
