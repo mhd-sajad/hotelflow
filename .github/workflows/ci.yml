@@ -1,5 +1,6 @@
-# CI for every push and PR (AC-10). Day 0: lint + smoke test.
-# Later days add tests/security, tests/concurrency (needs the db service) and the eval gates (SPEC §9.4).
+# CI for every push and PR (AC-10).
+# Day 1: lint + unit, concurrency (AC-02) and security (AC-05 SQL part) tests on Postgres 16 +
+# pgvector. Later days add tests/integration and the eval gates (SPEC §9.4).
 name: ci
 
 on:
@@ -19,6 +20,24 @@ jobs:
   backend:
     name: backend (ruff, mypy, pytest)
     runs-on: ubuntu-latest
+    services:
+      db:
+        # Same image as docker-compose.yml (pgvector + btree_gist ship with it).
+        image: pgvector/pgvector:0.8.2-pg16
+        env:
+          POSTGRES_USER: hotelflow
+          POSTGRES_PASSWORD: hotelflow
+          POSTGRES_DB: hotelflow
+          TZ: UTC
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U hotelflow -d hotelflow"
+          --health-interval 3s --health-timeout 3s --health-retries 20
+    env:
+      # CI-only throw-away credentials for the service container above.
+      MIGRATION_DATABASE_URL: postgresql+psycopg://hotelflow:hotelflow@localhost:5432/hotelflow
+      DATABASE_URL: postgresql+psycopg://hotelflow_app:hotelflow_app@localhost:5432/hotelflow
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
@@ -33,8 +52,18 @@ jobs:
       - name: Mypy (non-strict, report-only for now)
         run: uv run mypy
         continue-on-error: true
-      - name: Unit tests
+      - name: Migrate (owner role; also creates the app role without BYPASSRLS)
+        run: uv run alembic upgrade head
+      - name: Migrations are reversible
+        run: uv run alembic downgrade base && uv run alembic upgrade head
+      - name: Seed demo hotels (twice, to prove it is idempotent)
+        run: uv run python -m hotelflow.db.seed && uv run python -m hotelflow.db.seed
+      - name: Unit tests (booking rules BR-10..BR-33)
         run: uv run pytest tests/unit
+      - name: Concurrency tests (AC-02)
+        run: uv run pytest tests/concurrency
+      - name: Security tests (AC-05, SEC-01..SEC-05)
+        run: uv run pytest tests/security
 
   web:
     name: web (lint, build)

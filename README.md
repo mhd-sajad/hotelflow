@@ -43,6 +43,10 @@ cd web && pnpm install && cd ..
 docker compose up -d
 docker compose ps             # wait until db, clickhouse, redis, minio show "healthy"
 
+# Database: migrate (owner role) and seed the two demo hotels
+uv run alembic upgrade head
+uv run python -m hotelflow.db.seed          # add --reset to recreate them
+
 # Backend API (new terminal)
 uv run uvicorn hotelflow.api.main:app --reload
 
@@ -57,19 +61,30 @@ cd web && pnpm dev
 | Web app | <http://localhost:5173> | |
 | Langfuse | <http://localhost:3000> | `LANGFUSE_INIT_USER_EMAIL` / `LANGFUSE_INIT_USER_PASSWORD` from `.env` |
 | MLflow | <http://localhost:5000> | |
-| Postgres | `localhost:5432`, db `hotelflow` | `hotelflow` / `hotelflow` |
+| Postgres | `localhost:5432`, db `hotelflow` | owner `hotelflow` / `hotelflow`; app role `hotelflow_app` / `hotelflow_app` |
 
 Langfuse takes a minute on first start (it runs its migrations). It creates the project and the
 API keys in `.env`, so the app can send traces with no manual setup.
 
 Stop with `docker compose down`; add `-v` to also delete all data volumes.
 
+### Database roles
+
+| Role | URL | Used by |
+|---|---|---|
+| `hotelflow` (owner) | `MIGRATION_DATABASE_URL` | Alembic migrations, seed |
+| `hotelflow_app` | `DATABASE_URL` | API, tools, tests. No `BYPASSRLS`, owns nothing, so row-level security always applies |
+
+Every tenant query goes through `hotelflow.db.session.tenant_session(hotel_id)`, which runs
+`SET LOCAL app.hotel_id` first. The migration creates `hotelflow_app`; `alembic upgrade head`
+sets its password from `DATABASE_URL`, so an existing Docker volume needs no manual step.
+
 ## Checks (same as CI)
 
 ```bash
 uv run ruff check . && uv run ruff format --check .
 uv run mypy                   # non-strict, report-only for now
-uv run pytest
+uv run pytest                 # unit + concurrency + security need the db service running
 cd web && pnpm lint && pnpm build
 ```
 
