@@ -441,3 +441,38 @@ def test_sec02_channel_comes_from_context_not_args(app_engine: Engine, make_hote
         assert (
             s.scalars(select(Booking.channel).where(Booking.hotel_id == hotel.id)).one() == "chat"
         )
+
+
+def test_br30_br32_change_follows_cancel_cutoff(app_engine: Engine, make_hotel) -> None:  # type: ignore[no-untyped-def]
+    """Owner decision (SPEC v1.6): date and room-type changes stop at the cancel cutoff."""
+    hotel = make_hotel(cutoff_h=24)
+    b = _book(app_engine, hotel, ci=2, co=3)
+    deadline = b.start_at - timedelta(hours=24)
+    for kw in ({"new_check_out_date": d(4)}, {"new_room_type": "Suite"}):
+        args = bk.ChangeBookingArgs(reference=b.reference, phone=PHONE, **kw)
+        late = deadline + timedelta(minutes=1)
+        for fn in (bk.quote_change, bk.change_booking):
+            res = fn(hotel.ctx(), args, now=late, engine=app_engine)
+            assert isinstance(res, bk.BookingError) and res.code == "after_cutoff", (kw, fn)
+    unchanged = bk.find_booking(
+        hotel.ctx(), bk.IdentityArgs(reference=b.reference, phone=PHONE), engine=app_engine
+    )
+    assert isinstance(unchanged, bk.BookingSummary)
+    assert (unchanged.room_type, unchanged.check_out_date) == ("Deluxe", d(3))
+    ok = bk.change_booking(
+        hotel.ctx(),
+        bk.ChangeBookingArgs(reference=b.reference, phone=PHONE, new_check_out_date=d(4)),
+        now=deadline,
+        engine=app_engine,
+    )
+    assert isinstance(ok, bk.BookingSummary) and ok.check_out_date == d(4)
+
+
+def test_br31_extend_is_not_bound_by_cutoff(app_engine: Engine, make_hotel) -> None:  # type: ignore[no-untyped-def]
+    hotel = make_hotel(cutoff_h=24)
+    b = _book(app_engine, hotel, ci=2, co=3)
+    args = bk.ExtendBookingArgs(reference=b.reference, phone=PHONE, new_check_out_date=d(5))
+    res = bk.extend_booking(
+        hotel.ctx(), args, now=b.start_at + timedelta(hours=1), engine=app_engine
+    )
+    assert isinstance(res, bk.BookingSummary) and res.extends_reference == b.reference

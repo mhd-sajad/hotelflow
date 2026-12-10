@@ -5,7 +5,7 @@ stays (confirm-before-write), answers policy questions from the hotel's own PDF,
 staff, plus a manager portal. Built with FastAPI, LangGraph, PostgreSQL 16 + pgvector + RLS,
 Langfuse, MLflow and React.
 
-- [`SPEC.md`](SPEC.md) is the source of truth (v1.5).
+- [`SPEC.md`](SPEC.md) is the source of truth (v1.6).
 - [`CLAUDE.md`](CLAUDE.md) holds the working rules for the coding agent.
 - [`docs/decisions.md`](docs/decisions.md) logs every choice the spec does not dictate.
 

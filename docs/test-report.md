@@ -14,7 +14,7 @@ of each build day.
 
 ## Day 1 (10 Dec 2026)
 
-- `tests/unit`: 53 tests (pure rules + engine against Postgres as the app role).
+- `tests/unit`: 55 tests (pure rules + engine against Postgres as the app role).
 - `tests/concurrency`: 3 tests (AC-02).
 - `tests/security`: 20 tests (AC-05 SQL part, SEC-01, SEC-02 for booking args, SEC-04).
 - CI runs migrate → downgrade/upgrade → seed ×2 → unit → concurrency → security on

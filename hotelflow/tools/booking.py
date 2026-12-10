@@ -774,6 +774,12 @@ def _plan_change(
     booking = _verify(s, ctx, args, lock=lock)
     if booking.status != "confirmed":
         raise _fail("invalid_status", f"Booking {booking.reference} can't be changed now.")
+    # SPEC v1.6: date and room-type changes follow the cancel cutoff; after it, hand off.
+    if not rules.can_cancel(now, booking.start_at, hotel):
+        raise _fail(
+            "after_cutoff",
+            "This booking is past the change cutoff. The manager will contact you shortly.",
+        )
     cur_room = s.scalars(
         select(Room).where(Room.hotel_id == ctx.hotel_id, Room.id == booking.room_id)
     ).one()

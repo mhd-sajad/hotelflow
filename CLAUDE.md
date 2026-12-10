@@ -2,7 +2,7 @@
 
 Working rules for the coding agent. Read this first, every session.
 
-> v1.1, 9 Dec 2026. Matches SPEC.md v1.5.
+> v1.1, 9 Dec 2026. Matches SPEC.md v1.6.
 
 ## 1. Source of truth
 
