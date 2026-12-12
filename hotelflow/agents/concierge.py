@@ -1,4 +1,4 @@
-"""Concierge agent (SPEC §5.2, AC-04): a LangGraph tool loop for hotel information.
+"""Concierge agent (SPEC §5.5, AC-04): a LangGraph tool loop for hotel information.
 
 ``concierge_agent`` (LLM with ``search_hotel_docs``, ``get_hotel_rules``, ``get_room_types``)
 ⇄ ``concierge_tools`` (code runs the requested tools) until the model answers without a tool
@@ -11,7 +11,7 @@ call, or ``MAX_TOOL_ROUNDS`` is reached (then one last call without tools).
 * Retrieved passages are collected in ``retrieved`` so evals can score the exact contexts.
 * LLM failures or a spent call budget give a safe reply and set ``handoff`` (BR-40, Day 3).
 
-Day 3 adds this subgraph to the guest graph behind the router.
+Day 4 mounts this subgraph in the guest graph, where the coordinator sends it tasks (SPEC §5.3).
 """
 
 from __future__ import annotations

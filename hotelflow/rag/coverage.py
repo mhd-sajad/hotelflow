@@ -1,4 +1,4 @@
-"""Document coverage check and manager FAQ (BR-61, BR-62, SPEC §7, AC-12).
+"""Document coverage check and manager FAQ (BR-61, BR-62, SPEC §7.4, AC-12).
 
 After every policy upload, each checklist question in ``coverage_questions.yaml`` goes through
 retrieval; an LLM judge (structured output, versioned prompt ``coverage_judge``) marks it

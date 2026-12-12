@@ -93,6 +93,7 @@ jobs:
       LANGFUSE_TRACING_ENABLED: "false"
       LLM_PROVIDER: groq
       LLM_MODEL: openai/gpt-oss-120b
+      LLM_MAX_RETRIES: "8"  # Groq free tier: 8k tokens/min, shared by every step of this job
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
       MLFLOW_TRACKING_URI: sqlite:///evals/results/mlflow.db
       HF_HUB_DISABLE_TELEMETRY: "1"
@@ -107,7 +108,7 @@ jobs:
         with:
           enable-cache: true
       - name: Install (with eval tools)
-        run: uv sync --locked --group evals
+        run: uv sync --locked --group evals --group notebooks
       - name: Cache the embedding model
         uses: actions/cache@v5
         with:
@@ -122,6 +123,8 @@ jobs:
         run: uv run pytest -m llm tests
       - name: Ragas baseline (logged to MLflow)
         run: mkdir -p evals/results && uv run python evals/run_ragas.py --out evals/results/ragas.json
+      - name: Review notebooks run end to end (SPEC §17.1; outputs are not saved)
+        run: uv run jupyter execute notebooks/01_rag.ipynb notebooks/02_concierge.ipynb
       - name: Upload eval results and MLflow store
         if: always()
         uses: actions/upload-artifact@v6

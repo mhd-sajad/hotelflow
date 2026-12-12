@@ -83,6 +83,20 @@ Every tenant query goes through `hotelflow.db.session.tenant_session(hotel_id)`,
 `SET LOCAL app.hotel_id` first. The migration creates `hotelflow_app`; `alembic upgrade head`
 sets its password from `DATABASE_URL`, so an existing Docker volume needs no manual step.
 
+## Review notebooks
+
+Each component has a walkthrough notebook that imports the real package code (SPEC §17.1):
+`notebooks/01_rag.ipynb` (PDF → sections → chunks → embeddings → retrieval → coverage check) and
+`notebooks/02_concierge.ipynb` (tools, prompt, graph, full turns, call budget, traces). After the
+setup above and `python -m hotelflow.rag.ingest --demo`:
+
+```bash
+uv run --env-file .env --group notebooks jupyter lab
+```
+
+Clear outputs before committing a notebook. `docs/code-map.md` shows every file, what it calls and
+what calls it.
+
 ## LLM provider
 
 `LLM_PROVIDER` is `groq`, `ollama` or `azure`; `LLM_MODEL` names the model (Groq default

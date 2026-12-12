@@ -1,4 +1,4 @@
-"""Ingestion: PDF or manager FAQ → chunks → embeddings → ``doc_chunks`` (SPEC §7, BR-62).
+"""Ingestion: PDF or manager FAQ → chunks → embeddings → ``doc_chunks`` (SPEC §7.1, BR-62).
 
 A new upload of the same document (same ``kind`` and ``filename``) replaces the previous
 version's chunks in one transaction, so retrieval never sees a half-written document.

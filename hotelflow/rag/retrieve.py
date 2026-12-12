@@ -1,4 +1,4 @@
-"""Retrieval (SPEC §7, SEC-03): filter by ``hotel_id`` **before** ranking.
+"""Retrieval (SPEC §7.3, SEC-03): filter by ``hotel_id`` **before** ranking.
 
 The query first takes the hotel's own chunks (a ``MATERIALIZED`` CTE, so the planner can't turn
 it into an approximate HNSW scan over every hotel and filter afterwards), then ranks only those

@@ -37,7 +37,12 @@ dev = [
 evals = [
     "ragas==0.4.4",
     "mlflow==3.18.1",
-    "langchain-openai==1.8.9",
+]
+# Review notebooks (SPEC §17.1): `uv run --env-file .env --group notebooks jupyter lab`
+notebooks = [
+    "jupyterlab==4.6.7",
+    "ipykernel==7.4.0",
+    "nbclient==0.11.0",
 ]
 
 # CPU-only torch (the embedder runs on CPU; the CUDA wheels add ~3 GB to CI and images).
@@ -77,6 +82,8 @@ ignore = []
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101"]
 "evals/**" = ["S101"]
+# Review notebooks import after moving to the repo root in their first cell.
+"notebooks/**" = ["E402"]
 # Migrations build DDL from module constants only (no user input).
 "hotelflow/db/migrations/**" = ["S608"]
 

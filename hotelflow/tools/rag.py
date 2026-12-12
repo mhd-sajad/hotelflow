@@ -1,4 +1,4 @@
-"""``search_hotel_docs`` and the read-only info tools for the concierge (SPEC §5.2, §5.5).
+"""``search_hotel_docs`` and the read-only info tools for the concierge (SPEC §5.5, §5.9).
 
 Each tool: takes a :class:`ToolContext` (hotel injected by code, SEC-02), validates its
 arguments with Pydantic, returns text for the model or a typed error (never raises to the LLM),

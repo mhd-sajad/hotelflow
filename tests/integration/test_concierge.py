@@ -1,4 +1,4 @@
-"""Concierge agent graph (SPEC §5.2, AC-04) with a scripted LLM: tool loop, grounding data,
+"""Concierge agent graph (SPEC §5.5, AC-04) with a scripted LLM: tool loop, grounding data,
 tool log, tracing, call budget. The answer quality itself is scored by the evals (Ragas)."""
 
 from __future__ import annotations
