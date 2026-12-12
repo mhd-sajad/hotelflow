@@ -151,8 +151,10 @@ def _tracing_off() -> Iterator[None]:
 
 
 @pytest.fixture
-def spans() -> Iterator[Any]:
+def spans(monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
     """Langfuse on, exporting to memory: inspect what would be traced (SPEC §9.2)."""
+    # The SDK reads this itself and would override tracing_enabled=True (CI sets it to false).
+    monkeypatch.delenv("LANGFUSE_TRACING_ENABLED", raising=False)
     from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
     from hotelflow.llm import tracing

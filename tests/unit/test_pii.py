@@ -26,7 +26,15 @@ def test_phone_numbers_keep_last_four_digits(text, expected):
 
 @pytest.mark.parametrize(
     "text",
-    ["check in 2027-01-04, out 2027-01-06", "breakfast 7:00 to 10:30", "HF-123456", "room 101"],
+    [
+        "check in 2027-01-04, out 2027-01-06",
+        "breakfast 7:00 to 10:30",
+        "HF-123456",
+        "room 101",
+        "cde06d13-8608-4954-a8a9-cefdc78a70eb",
+        "c7696984-9632-45b8-89ea-e16e17d858d4",
+        "4f1e0123-4567-8901-2345-678901234567",
+    ],
 )
 def test_dates_times_and_references_are_left_alone(text):
     assert mask_phone_numbers(text) == text
