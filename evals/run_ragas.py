@@ -188,6 +188,10 @@ def log_mlflow(
                 "agent": "concierge",
                 "day": "2",
                 "git_sha": os.environ.get("GITHUB_SHA", "local"),
+                "model": gateway.model,
+                "trigger": os.environ.get("GITHUB_EVENT_NAME", "local"),
+                # Only runs on the app model (main pushes, manual runs) count for AC-11.
+                "counts_for_ac11": os.environ.get("EVAL_COUNTS_FOR_AC11", "false"),
             }
         )
         mlflow.log_params(

@@ -94,7 +94,9 @@ setup above and `python -m hotelflow.rag.ingest --demo`:
 uv run --env-file .env --group notebooks jupyter lab
 ```
 
-Clear outputs before committing a notebook. `docs/code-map.md` shows every file, what it calls and
+CI runs both notebooks as a smoke test with a mocked LLM and hash embeddings
+(`notebooks/smoke.py`; it refuses to run outside CI without `--force`, because it re-ingests
+Lakeview with hash vectors). Clear outputs before committing a notebook. `docs/code-map.md` shows every file, what it calls and
 what calls it.
 
 ## LLM provider

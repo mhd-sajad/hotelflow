@@ -112,5 +112,6 @@ flowchart LR
 | `evals/run_ragas.py` + `evals/rag_qa.yaml` | Ragas baseline: concierge answers → faithfulness, context precision/recall, answer relevancy → MLflow. | `agents/concierge.py`, `llm/gateway.py`, `rag/*` |
 | `notebooks/01_rag.ipynb` | Walkthrough of the RAG component and the coverage check. | `rag/*`, `llm/*`, `db/*` |
 | `notebooks/02_concierge.ipynb` | Walkthrough of the concierge tools, prompt, graph, budget and traces. | `agents/concierge.py`, `tools/rag.py`, `llm/*` |
-| `tests/fakes.py` | Test doubles: `ScriptedLLM` (fake model client), `HashEmbedder` (offline embeddings). | — |
+| `notebooks/smoke.py` | CI smoke run of both notebooks on `OfflineLLM` + `HashEmbedder` (no real model calls). | the two notebooks, `tests/fakes.py` |
+| `tests/fakes.py` | Test doubles: `ScriptedLLM` (fake model client), `OfflineLLM` (answers anything offline, for the notebook smoke run), `HashEmbedder` (offline embeddings). | — |
 | `.github/workflows/ci.yml` | `backend` (LLM mocked), `web`, `evals` (real LLM, `GROQ_API_KEY`). | — |

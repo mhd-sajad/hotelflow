@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Final for build (v1.8: 3–6 tool limit only for LLM-callable tools of ReAct agents, smalltalk branch, missing AC parts scheduled, expected Day 3–4 migrations noted; v1.7: coordinator agent for multi-intent messages, reservation as a fixed workflow, concierge stays ReAct, LangGraph state, session management, idempotency, full tool contracts, ingestion pipeline stages, chunk metadata and topic filtering, three-level evaluation with ground truth, bookable extras, component-by-component build with notebooks and code review, revised build plan; v1.6: date/room-type changes follow the cancel cutoff, manager email unique across hotels, SECURITY DEFINER lookups for slug and login, `MIGRATION_DATABASE_URL`; v1.5: voice moved to first P2 item, P3 is Razorpay demo only; v1.4: backend in one `hotelflow/` package with `guards/`; v1.3: nightly only, Razorpay demo in P3, PDF coverage check, room grid, room-type photos, guest page layout) |
+| **Status** | Final for build (v1.9: CI eval split: PRs run the real-LLM evals on a smaller model, the app model runs on `main` and by hand and only those runs count for AC-11, notebooks run in CI on a mocked LLM, real-LLM evals only when agent/RAG/LLM/prompt/eval files change; v1.8: 3–6 tool limit only for LLM-callable tools of ReAct agents, smalltalk branch, missing AC parts scheduled, expected Day 3–4 migrations noted; v1.7: coordinator agent for multi-intent messages, reservation as a fixed workflow, concierge stays ReAct, LangGraph state, session management, idempotency, full tool contracts, ingestion pipeline stages, chunk metadata and topic filtering, three-level evaluation with ground truth, bookable extras, component-by-component build with notebooks and code review, revised build plan; v1.6: date/room-type changes follow the cancel cutoff, manager email unique across hotels, SECURITY DEFINER lookups for slug and login, `MIGRATION_DATABASE_URL`; v1.5: voice moved to first P2 item, P3 is Razorpay demo only; v1.4: backend in one `hotelflow/` package with `guards/`; v1.3: nightly only, Razorpay demo in P3, PDF coverage check, room grid, room-type photos, guest page layout) |
 | **Planning review** | Thu 10 Dec 2026 |
 | **Build window** | Fri 11 Dec – Thu 17 Dec 2026 (revised in v1.7, see §17) |
 | **Submission** | Thu 17 Dec 2026 |
@@ -474,7 +474,7 @@ Quality is measured at **three levels**, each against **ground truth** written b
 | Tool contracts | pytest: every tool's input/output/error models match §5.9 | 100% |
 | Security | pytest: cross-tenant and injection cases | 100% |
 
-**CI:** the normal test job mocks the LLM (fast, no rate limits). The LLM eval job runs with the `GROQ_API_KEY` secret on pull requests to `main` and fails below the targets above (each gate is switched on when its component lands).
+**CI:** the normal test job mocks the LLM (fast, no rate limits); it also runs the review notebooks as a smoke test on a mocked LLM, never with real model calls. The LLM eval job runs with the `GROQ_API_KEY` secret only when files under `hotelflow/agents`, `hotelflow/rag`, `hotelflow/llm`, `prompts/` or `evals/` change (manual runs always run it). On pull requests it uses `openai/gpt-oss-20b` to save quota. On pushes to `main` and manual `workflow_dispatch` runs it uses the app model `openai/gpt-oss-120b`; only these runs count for AC-11, and each is logged to MLflow with the model name. The job fails below the targets above (each gate is switched on when its component lands).
 
 ### 9.5 Guardrails
 | Point | Check | Action |

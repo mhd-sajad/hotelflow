@@ -93,3 +93,54 @@ class ScriptedLLM:
         if callable(item):
             return item(kwargs)
         return item
+
+
+def _sample(schema: dict[str, Any], root: dict[str, Any]) -> Any:
+    """The simplest value that fits a (strict) JSON schema: first enum value, "mock" strings."""
+    if "$ref" in schema:
+        return _sample(root["$defs"][schema["$ref"].split("/")[-1]], root)
+    if "anyOf" in schema:
+        return _sample(schema["anyOf"][0], root)
+    if "enum" in schema:
+        return schema["enum"][0]
+    kind = schema.get("type")
+    if kind == "object":
+        props = schema.get("properties", {})
+        return {k: _sample(v, root) for k, v in props.items()}
+    if kind == "array":
+        return []
+    if kind in ("integer", "number"):
+        return 0
+    if kind == "boolean":
+        return False
+    if kind == "null":
+        return None
+    return "mock"
+
+
+@dataclass
+class OfflineLLM:
+    """A client that answers any request without a network call (notebook smoke runs in CI).
+
+    * structured output (``response_format`` json_schema): the simplest valid object;
+    * a tool-using agent whose last message is from the user: one ``search_hotel_docs`` call
+      with the user's text (so the tool path runs);
+    * otherwise: a fixed sentence that says it is a mock.
+    """
+
+    calls: list[dict[str, Any]] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
+
+    def _create(self, **kwargs: Any) -> Any:
+        self.calls.append(kwargs)
+        fmt = kwargs.get("response_format") or {}
+        if fmt.get("type") == "json_schema":
+            schema = fmt["json_schema"]["schema"]
+            return completion(json.dumps(_sample(schema, schema)))
+        messages = kwargs.get("messages") or []
+        last = messages[-1] if messages else {}
+        if kwargs.get("tools") and last.get("role") == "user":
+            return completion(None, [tool_call("search_hotel_docs", {"query": last["content"]})])
+        return completion("Mock answer from the offline test LLM (no model was called).")

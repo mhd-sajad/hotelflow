@@ -1,8 +1,12 @@
 # CI for every push and PR (AC-10).
 # backend: lint + unit, concurrency (AC-02), security (AC-05) and integration tests on Postgres 16
 #   + pgvector. The LLM is mocked and the embedder is a hash stand-in: no Groq, no model download.
+#   The review notebooks run here as a smoke test on the offline mock LLM (notebooks/smoke.py).
 # evals: the real-LLM suites (GROQ_API_KEY secret): AC-12 coverage judge (gate 100%), the
 #   concierge against the manager FAQ, and the Ragas baseline logged to MLflow (SPEC §9.4).
+#   Runs only when hotelflow/{agents,rag,llm}/, prompts/ or evals/ change (or by hand).
+#   Pull requests use openai/gpt-oss-20b to save Groq quota; pushes to main and manual runs use
+#   the app model openai/gpt-oss-120b, and only those runs count for AC-11 (decisions.md).
 name: ci
 
 on:
@@ -47,7 +51,7 @@ jobs:
         with:
           enable-cache: true
       - name: Install
-        run: uv sync --locked
+        run: uv sync --locked --group notebooks
       - name: Ruff lint
         run: uv run ruff check .
       - name: Ruff format
@@ -69,11 +73,44 @@ jobs:
         run: uv run pytest tests/security
       - name: Integration tests (AC-12 pipeline, concierge graph; LLM mocked)
         run: uv run pytest tests/integration
+      - name: Review notebooks run end to end (smoke test, offline mock LLM; SPEC §17.1)
+        run: uv run python notebooks/smoke.py
+
+  changes:
+    name: changes (do the real-LLM evals need to run?)
+    runs-on: ubuntu-latest
+    outputs:
+      evals: ${{ steps.diff.outputs.evals }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          if [ "$EVENT" = workflow_dispatch ]; then
+            echo "Manual run: evals always run."; echo "evals=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if [ -z "$BASE" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            echo "No base commit to compare: evals run."; echo "evals=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          changed=$(git diff --name-only "$BASE...$HEAD")
+          echo "$changed"
+          if echo "$changed" | grep -qE '^(hotelflow/(agents|rag|llm)/|prompts/|evals/)'; then
+            evals=true
+          else
+            evals=false
+          fi
+          echo "evals=$evals" | tee -a "$GITHUB_OUTPUT"
 
   evals:
     name: "evals (real LLM: AC-12 judge, Ragas baseline)"
     runs-on: ubuntu-latest
-    needs: backend
+    needs: [backend, changes]
+    if: needs.changes.outputs.evals == 'true'
     services:
       db:
         image: pgvector/pgvector:0.8.2-pg16
@@ -92,7 +129,9 @@ jobs:
       DATABASE_URL: postgresql+psycopg://hotelflow_app:hotelflow_app@localhost:5432/hotelflow
       LANGFUSE_TRACING_ENABLED: "false"
       LLM_PROVIDER: groq
-      LLM_MODEL: openai/gpt-oss-20b
+      # PRs: gpt-oss-20b (own Groq quota). main + manual runs: the app model, counted for AC-11.
+      LLM_MODEL: ${{ github.event_name == 'pull_request' && 'openai/gpt-oss-20b' || 'openai/gpt-oss-120b' }}
+      EVAL_COUNTS_FOR_AC11: ${{ github.event_name != 'pull_request' }}
       LLM_MAX_RETRIES: "8"  # Groq free tier: 8k tokens/min, shared by every step of this job
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
       MLFLOW_TRACKING_URI: sqlite:///evals/results/mlflow.db
@@ -108,7 +147,7 @@ jobs:
         with:
           enable-cache: true
       - name: Install (with eval tools)
-        run: uv sync --locked --group evals --group notebooks
+        run: uv sync --locked --group evals
       - name: Cache the embedding model
         uses: actions/cache@v5
         with:
@@ -123,8 +162,6 @@ jobs:
         run: uv run pytest -m llm tests
       - name: Ragas baseline (logged to MLflow)
         run: mkdir -p evals/results && uv run python evals/run_ragas.py --out evals/results/ragas.json
-      - name: Review notebooks run end to end (SPEC §17.1; outputs are not saved)
-        run: uv run jupyter execute notebooks/01_rag.ipynb notebooks/02_concierge.ipynb
       - name: Upload eval results and MLflow store
         if: always()
         uses: actions/upload-artifact@v6
