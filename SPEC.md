@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Final for build (v1.6: date/room-type changes follow the cancel cutoff, manager email unique across hotels, SECURITY DEFINER lookups for slug and login, `MIGRATION_DATABASE_URL`; v1.5: voice moved to first P2 item, P3 is Razorpay demo only; v1.4: backend in one `hotelflow/` package with `guards/`; v1.3: nightly only, Razorpay demo in P3, PDF coverage check, room grid, room-type photos, guest page layout) |
+| **Status** | Final for build (v1.7: coordinator agent for multi-intent messages, reservation as a fixed workflow, concierge stays ReAct, LangGraph state, session management, idempotency, full tool contracts, ingestion pipeline stages, chunk metadata and topic filtering, three-level evaluation with ground truth, bookable extras, component-by-component build with notebooks and code review, revised build plan; v1.6: date/room-type changes follow the cancel cutoff, manager email unique across hotels, SECURITY DEFINER lookups for slug and login, `MIGRATION_DATABASE_URL`; v1.5: voice moved to first P2 item, P3 is Razorpay demo only; v1.4: backend in one `hotelflow/` package with `guards/`; v1.3: nightly only, Razorpay demo in P3, PDF coverage check, room grid, room-type photos, guest page layout) |
 | **Planning review** | Thu 10 Dec 2026 |
-| **Build window** | Fri 11 Dec – Wed 16 Dec 2026 (6 days) |
+| **Build window** | Fri 11 Dec – Thu 17 Dec 2026 (revised in v1.7, see §17) |
 | **Submission** | Thu 17 Dec 2026 |
 | **Owner** | Solo developer, using Claude Code as the coding agent |
 
@@ -14,7 +14,7 @@ This document is the single source of truth for what HotelFlow AI does and how i
 
 ## 1. Overview
 
-HotelFlow AI is a **multi-tenant platform** that gives every hotel its own AI receptionist. Guests chat with a **multi-agent system** that answers questions from the hotel's own documents (**RAG**) and acts on live data (**database tools**): checking availability, quoting, booking, changing and cancelling stays. Managers get a portal with conversation summaries, hand-off alerts and a read-only analytics agent.
+HotelFlow AI is a **multi-tenant platform** that gives every hotel its own AI receptionist. Guests chat with a **multi-agent system**: a **coordinator** splits each message into tasks and delegates them to a **concierge** agent (answers questions from the hotel's own documents with **RAG** and from live data) and a **reservation** workflow (checks availability, quotes, books, changes and cancels stays, including bookable extras such as breakfast). Managers get a portal with conversation summaries, hand-off alerts and a read-only analytics agent.
 
 The project's focus (per mentor guidance) is the **LLM / agent / RAG core built end to end with full LLMOps**: tracing, prompt versioning, experiment tracking, evaluation, guardrails, monitoring, serving, containers, CI/CD and cloud deployment. Operational extras come after the core is solid; voice is the first thing built once every P1 check passes (mentor request).
 
@@ -30,7 +30,7 @@ The project's focus (per mentor guidance) is the **LLM / agent / RAG core built 
 
 | Priority | Scope | Commitment |
 |---|---|---|
-| **P1 — Core** | Multi-tenancy, signup + setup wizard, booking engine, RAG (incl. document coverage check), multi-agent system, guardrails, manager portal (dashboard, room grid, summaries, alerts, read-only manager agent), full LLMOps, FastAPI, Docker, CI/CD, Azure deployment | Must ship by 16 Dec |
+| **P1 — Core** | Multi-tenancy, signup + setup wizard, booking engine with bookable extras, RAG (ingestion pipeline, metadata filtering, document coverage check), multi-agent system (coordinator, reservation workflow, concierge), idempotent writes, tool contracts, guardrails, manager portal (dashboard, room grid, summaries, alerts, read-only manager agent), full LLMOps, FastAPI, Docker, CI/CD, Azure deployment | Must ship by 17 Dec (submission) |
 | **P2 — After core** | 1. Voice (push-to-talk, faster-whisper + Piper), built first, right after every P1 check passes. Then: in-house service requests (towels, water…), housekeeping board + cleaning tasks, waitlist, no-show handling, cancellation-risk ML model with MLflow/DVC/Evidently | Only after every P1 acceptance check passes; voice before any other P2 item |
 | **P3 — If time and free tiers allow** | Online payment demo with Razorpay in test mode | Optional |
 
@@ -68,7 +68,7 @@ Each hotel's AI receptionist is its own hosted page, `hotelflow.ai/{hotel}`. The
 - **BR-10** A booking is a **time range** `[start_at, end_at)` on one room, from arrival date at check-in time to departure date at checkout time. No pre-built slots; this also keeps the door open for hourly stays later.
 - **BR-11** A room is available for `[s, e)` if no active booking (`confirmed`, `checked_in`) on that room overlaps `[s, e)` and the room is not `out_of_service`.
 - **BR-12** Double booking is impossible at the database level: an exclusion constraint on `(room_id, tstzrange(start_at, end_at))` for active bookings.
-- **BR-13** Price = nights × nightly price. Minimum stay 1 night.
+- **BR-13** Price = nights × nightly price, plus any extras (BR-70–BR-74). Minimum stay 1 night.
 - **BR-14** If the party is larger than one room's capacity, the agent suggests a second booking (BR-17) or a larger room type.
 - **BR-15** Bookings can be made up to 90 days ahead (hotel setting).
 - **BR-16** Required to book: guest name, phone number, check-in and check-out dates, room type, number of adults (children optional). Email optional.
@@ -77,7 +77,7 @@ Each hotel's AI receptionist is its own hosted page, `hotelflow.ai/{hotel}`. The
 - **BR-19** Payment is pay at hotel in P1. The P3 Razorpay demo (test mode) adds an optional "Pay now" link after confirmation; a booking is never blocked on payment.
 
 ### 3.3 Confirmation and identity
-- **BR-20** No write (create, change, cancel) happens without the guest's explicit "yes" to a read-back of the exact details. Enforced in code (see §5.4), not only in the prompt.
+- **BR-20** No write (create, change, cancel) happens without the guest's explicit "yes" to a read-back of the exact details. Enforced in code (see §5.8), not only in the prompt.
 - **BR-21** Changing or cancelling an existing booking requires the booking reference **and** the phone number on that booking.
 - **BR-22** On a failed identity check the agent says only "Sorry, I couldn't verify those details." It never reveals which detail was wrong. After 3 failed attempts in a conversation → hand-off (BR-40).
 
@@ -103,6 +103,13 @@ Each hotel's AI receptionist is its own hosted page, `hotelflow.ai/{hotel}`. The
 - **BR-61** After every policy upload, a **coverage check** runs a fixed checklist of must-know guest questions (e.g. pets, parking, smoking, breakfast, ID required at check-in, extra bed, airport transfer, Wi-Fi, quiet hours, early check-in / late checkout policy) against retrieval. An LLM judge marks each question `covered` or `missing`.
 - **BR-62** Missing items appear in the portal as a "Missing info" box. The manager's short answers are saved as a generated **manager FAQ** document (`kind = manager_faq`) and ingested into RAG like any other document; re-running the check clears answered items.
 
+### 3.8 Bookable extras
+- **BR-70** Each hotel can offer **extras** that are added to a booking: e.g. breakfast, extra bed, airport pickup. Each extra has a name, a price in INR, a pricing unit (`per_stay`, `per_night`, `per_guest_per_night`) and an on/off switch. Managers set them in the setup wizard and in Rooms & prices.
+- **BR-71** Whether an extra exists and what it costs come **only from the database** (`get_extras`), never from the policy PDF. The PDF may describe it (e.g. breakfast hours); if the PDF and the database disagree on availability or price, the database wins.
+- **BR-72** Extras can be chosen when booking, and added or removed later with the same rules as a change (identity check, read-back, "yes", cutoff of BR-30/BR-32).
+- **BR-73** The read-back and the confirmation list each extra with its quantity and price, and the total includes them. Extras are priced at the moment of the quote, like the room.
+- **BR-74** An extra the hotel does not offer is never promised: the agent says so, and offers a manager hand-off if the guest insists (BR-52).
+
 ---
 
 ## 4. Architecture
@@ -111,14 +118,15 @@ Each hotel's AI receptionist is its own hosted page, `hotelflow.ai/{hotel}`. The
 Browser (React + Vite)
   /            homepage + signup
   /{hotel}     guest chat
-  /{hotel}/manager   dashboard, room grid, conversations, alerts, settings, manager agent
+  /{hotel}/manager   dashboard, room grid, conversations, alerts, settings, extras, manager agent
         │ REST + WebSocket
         ▼
 FastAPI
   auth (JWT) · tenant resolver (slug → hotel_id) · rate limits
         │
         ▼
-LangGraph agent graph ──► LLM gateway (OpenAI-compatible: Groq | Ollama | Azure)
+LangGraph guest graph: coordinator → concierge (ReAct) | reservation (workflow) → responder
+LangGraph manager graph ──► LLM gateway (OpenAI-compatible: Groq | Ollama | Azure)
         │ tools only
         ▼
 Tools layer (hotel_id injected by code)
@@ -134,7 +142,7 @@ PostgreSQL 16 + pgvector + row-level security
 | Component | Responsibility |
 |---|---|
 | `api` | FastAPI app: routes, auth, tenant resolver, chat endpoint, WebSocket for live dashboard updates |
-| `agents` | LangGraph graphs: guest graph, manager graph |
+| `agents` | LangGraph graphs: guest graph (coordinator, concierge, reservation workflow, responder), manager graph; shared state and session handling |
 | `tools` | The only code that touches data on behalf of agents |
 | `rag` | PDF ingestion, chunking, embeddings, retrieval, coverage check |
 | `llm` | One gateway for all model calls (provider set by config), Langfuse instrumentation |
@@ -147,62 +155,146 @@ PostgreSQL 16 + pgvector + row-level security
 
 ## 5. Multi-agent design
 
-### 5.1 Why multi-agent (and where it is not)
-- Guest and manager need **different permissions**; separate graphs make that structural.
-- Specialist agents keep each tool set small (3–6 tools), which improves tool-choice accuracy.
-- **Safety-critical steps are deterministic workflow, not LLM choice:** identity check → read-back → confirmation → write. The LLM gathers details and phrases replies; code decides whether a write may happen.
-- This choice is **measured**: the eval suite is also run against a single-agent baseline (all guest tools, one prompt) and both results are logged to MLflow (§9.3).
+### 5.1 Why this design
+- **Coordinator + specialists (decompose and delegate).** Guests often ask two things at once ("Is breakfast available? If yes, book me a Deluxe for this weekend"). A single router picks one intent and drops the other, so a **coordinator** splits each message into ordered tasks and delegates each to the right specialist.
+- **Each specialist uses the pattern its job needs:**
+  - **Reservation = fixed workflow.** The steps are always the same (understand → collect details → check → quote → read back → wait for "yes" → write → reply), so they are a LangGraph state machine. The LLM only extracts details from the guest's words and phrases replies; code decides every transition and every write.
+  - **Concierge = ReAct.** Questions vary and the right tools depend on the question, so the LLM decides which tools to call in a loop (as built on Day 2).
+- Guest and manager need **different permissions**; separate graphs make that structural (SEC-05).
+- **Safety-critical steps are code, not LLM choice:** identity check → read-back → confirmation → write (BR-20).
+- The design is **measured**: the eval suite also runs a single-agent baseline (one ReAct agent with all guest tools) and both results are logged to MLflow (§9.3).
 
 ### 5.2 Guest graph (LangGraph)
 
 ```
 START
- → load_context        (code: hotel settings, conversation state; no LLM)
- → input_guard         (Guardrails: off-topic/abuse/jailbreak → polite refusal)
- → router              (LLM, structured output: intent ∈ {booking, manage_booking, hotel_info, handoff, smalltalk})
- → reservation_agent | concierge_agent | handoff_node | reply
- → output_guard        (Guardrails: PII leakage, unsupported claims of actions)
+ → load_context    (code: hotel settings, local date/time, session; no LLM)
+ → input_guard     (Guardrails: abuse / jailbreak / off-topic → polite refusal)
+ → coordinator     (LLM, structured output: plan of 1–3 tasks)
+ → execute_plan    (code: runs tasks in order, checks each task's condition)
+      ├─ concierge        (ReAct subgraph)
+      ├─ reservation      (workflow subgraph; may pause at confirm_gate)
+      └─ handoff          (code + LLM apology text)
+ → responder       (LLM: one combined reply from all task results)
+ → output_guard    (Guardrails: PII, claim check against the tool log)
  → END
 ```
 
-| Node | Kind | Tools |
+If the reservation workflow is waiting for a "yes" (a pending action exists), the next guest message goes **straight to the reservation workflow's confirm step**; the coordinator only re-plans if the guest changes topic.
+
+### 5.3 Coordinator (decompose and delegate)
+- **Input:** the guest's message, recent messages, any pending action, the list of agents and what each can do.
+- **Output (structured, validated by Pydantic):**
+
+```json
+{
+  "tasks": [
+    {"id": "t1", "agent": "concierge",   "goal": "Is breakfast available, and what does it cost?"},
+    {"id": "t2", "agent": "reservation", "goal": "Book a Deluxe room this weekend for 2 adults with breakfast",
+     "depends_on": "t1", "condition": "breakfast is available"}
+  ],
+  "language": "en"
+}
+```
+
+- **Rules:** at most **3 tasks**; tasks run **in order**, never in parallel; a task with a `condition` runs only if the condition holds for the earlier task's result (checked by a small structured LLM call on that result); `agent` ∈ {`concierge`, `reservation`, `handoff`, `smalltalk`}. An invalid plan → one retry, then hand-off.
+- **Results** of finished tasks are stored in state, so later tasks and the responder can use them.
+- The coordinator never calls tools itself.
+
+### 5.4 Reservation workflow (fixed steps)
+
+```
+classify_task   (LLM, structured: book | change | cancel | extend | add_extras | lookup)
+ → extract_details   (LLM, structured: dates, room type, adults, children, extras, name, phone, reference)
+ → check_missing     (code: which required fields are missing?)
+      └─ missing → ask_for_details (LLM phrases one question) → END of turn
+ → verify_identity   (code; only for change / cancel / extend / add_extras / lookup; BR-21, BR-22)
+ → check_and_quote   (code: availability + price incl. extras; alternatives if not available, BR-33)
+ → propose           (code: create pending action with idempotency key; LLM phrases the read-back)
+ → confirm_gate      (LangGraph interrupt: wait for the guest's reply)
+      ├─ yes    → execute (code: write, idempotent) → result
+      ├─ no     → cancel pending action → result
+      └─ change → back to extract_details with the new details
+ → result            (LLM phrases the outcome from the tool result only)
+```
+
+- Every arrow is decided by code from state; the LLM never chooses the next step.
+- Relative dates are resolved against the hotel's local date (BR-51) in `extract_details` and always read back.
+- Each step is a separate node, so it is traced as its own Langfuse span and testable on its own.
+
+### 5.5 Concierge (ReAct)
+- A LangGraph tool loop (built Day 2): the LLM calls tools until it can answer, with at most `MAX_TOOL_ROUNDS` rounds, then one final call without tools.
+- **Tools:** `search_hotel_docs`, `get_room_types`, `get_hotel_rules`, `get_extras`.
+- Answers only from tool results and names the section for document answers; says so honestly when nothing relevant is found (AC-04).
+
+### 5.6 LangGraph state
+The guest graph uses one typed state (`hotelflow/agents/state.py`). Fields:
+
+| Group | Field | Purpose |
 |---|---|---|
-| `router` | LLM, structured output | none |
-| `reservation_agent` | LLM tool-calling loop (ReAct) | `check_availability`, `get_price_quote`, `find_booking`, `propose_booking`, `propose_change`, `propose_cancel`, `get_room_types` |
-| `concierge_agent` | LLM tool-calling loop | `search_hotel_docs`, `get_room_types`, `get_hotel_rules` |
-| `confirm_gate` | code + LangGraph `interrupt` | executes the approved pending action only |
-| `handoff_node` | code + LLM for the apology text | `create_alert` |
+| Conversation | `messages` (reducer: append) | Chat history for this thread |
+| | `conversation_id`, `language` | Thread id; reply language (BR-50) |
+| | `local_now` | Hotel-local date and time for this turn (BR-51) |
+| Coordinator | `plan` | The validated task list (§5.3) |
+| | `current_task` | Index of the task being run |
+| | `task_results` (reducer: merge by task id) | Outcome of each finished task |
+| Reservation | `draft` | Booking details collected so far (dates, room type, guests, extras, name, phone) |
+| | `missing_fields` | What still has to be asked |
+| | `verified_reference` | Booking reference after a successful identity check |
+| | `pending_action` | Action waiting for "yes": type, validated args, quote, `idempotency_key`, `expires_at` |
+| Concierge | `retrieved` (reducer: append) | Passages returned by search, kept for evals |
+| Safety | `clarifications_in_a_row`, `failed_identity_checks` | Hand-off counters (BR-40, BR-22) |
+| | `handoff` | Flag and reason |
+| Audit | `tool_log` (reducer: append) | Every tool call and result, for summaries (BR-43) and evals |
+| LLMOps | `prompt_versions`, `llm_calls` | Prompt versions used; LLM call budget (§9.1) |
 
-Conversation state is persisted with the LangGraph **Postgres checkpointer**; `thread_id` = conversation id.
+**Never in state:** `hotel_id`, role and the database engine. They travel in LangGraph's **runtime context**, which the model cannot see or change (SEC-02).
 
-### 5.3 Manager graph
-A single tool-calling agent with **read-only** tools: `occupancy(range)`, `bookings(filter)`, `revenue(range)`, `open_alerts()`, `conversation_outcomes(range)`. All changes (prices, rooms) go through the portal forms in P1, not the agent.
+### 5.7 Session management
+- One conversation = one LangGraph `thread_id` = `conversations.id`; state is saved by the **Postgres checkpointer**.
+- The browser keeps the `conversation_id` (local storage), so a page refresh continues the same conversation. A new chat button starts a new one.
+- **One message at a time per conversation:** a per-conversation lock; a second message arriving while one is processing waits (or gets "please wait" after 30 s).
+- A conversation **ends** after 30 minutes without messages or when the guest closes it → summary (BR-42). A message to an ended conversation starts a new one, linked to the old one.
+- A **pending action expires after 10 minutes.** A "yes" after that re-checks availability and price and reads back again.
+- Checkpoints of ended conversations are kept with the transcript (90 days, SEC-08).
 
-### 5.4 Write actions (enforcing BR-20)
-1. Agents never call a write directly. They call `propose_*`, which validates the request, computes price, and stores a **pending action** in graph state.
-2. The graph reads back the pending action and hits `interrupt()` waiting for the guest's reply.
-3. The guest's next message is classified (yes / no / change). Only on **yes** does `confirm_gate` execute `create_booking` / `change_booking` / `cancel_booking` with the stored, already-validated arguments.
-4. Every executed action is written to `audit_log` and the conversation's tool log.
+### 5.8 Write actions and idempotency (enforcing BR-20)
+1. The reservation workflow never writes before `confirm_gate`. `propose` validates, prices and stores a **pending action** with a new `idempotency_key` (UUID).
+2. `confirm_gate` uses LangGraph `interrupt()`. **Nothing with side effects runs in a node before its interrupt**, because LangGraph re-runs a node from its start when it resumes.
+3. On "yes", `execute` calls the write tool with the stored args and key. The tool is **idempotent**:
+   - `bookings.idempotency_key` is unique per hotel; a second insert with the same key returns the **first** booking instead of creating another;
+   - cancelling an already-cancelled booking returns the same result;
+   - changes record their key in `audit_log` and return the earlier result on a repeat.
+4. The chat API takes a `client_message_id`; the same id twice is processed once and returns the same reply (double click, network retry).
+5. Every executed action is written to `audit_log` and the tool log.
 
-### 5.5 Tools — contract
-Every tool:
-- receives a `ToolContext` (hotel_id, role, conversation_id) **injected by code, not present in the LLM-visible schema** (SEC-02);
-- validates its arguments with Pydantic and returns a typed result or a typed error (never raises raw exceptions to the LLM);
-- opens a DB transaction that sets `app.hotel_id` for RLS (SEC-04);
-- is traced as a Langfuse span.
+### 5.9 Tool contracts
+Every tool has a written contract, mirrored by Pydantic models in `hotelflow/tools/contracts.py` and checked by a contract test. Every tool:
+- receives a `ToolContext` (hotel_id, role, conversation_id, channel) **from code, never in the LLM-visible schema** (SEC-02);
+- validates inputs with Pydantic and returns a typed result **or** a typed error `{code, message, alternatives?}`; it never raises raw exceptions to the LLM;
+- opens a transaction that sets `app.hotel_id` for RLS (SEC-04);
+- is traced as a Langfuse span; its call and result are logged to `tool_calls`.
 
-| Tool | Input (LLM-visible) | Output |
-|---|---|---|
-| `check_availability` | room_type?, check_in_date, check_out_date, adults, children? | list of available room types with counts |
-| `get_price_quote` | room_type, check_in_date, check_out_date | price breakdown (INR) |
-| `get_room_types` | — | room types, capacity, description, prices |
-| `get_hotel_rules` | — | check-in/checkout times, cancellation cutoff, max advance days |
-| `find_booking` | reference, phone | booking summary or `not_verified` |
-| `propose_booking` | guest_name, phone, email?, room_type, check_in_date, check_out_date, adults, children? | pending action id + read-back text |
-| `propose_change` | reference, phone, new_check_in?, new_check_out?, new_room_type? | pending action (BR-30/31) |
-| `propose_cancel` | reference, phone | pending action or `after_cutoff` (BR-32) |
-| `search_hotel_docs` | query | top-k chunks with section titles |
-| `create_alert` | reason, summary | alert id |
+**Error codes** (closed list): `invalid_request`, `invalid_phone`, `past_date`, `min_stay`, `too_far_ahead`, `unknown_room_type`, `unknown_extra`, `party_too_large`, `not_available`, `no_longer_available`, `not_verified`, `after_cutoff`, `invalid_status`, `expired_action`, `rate_limited`, `internal_error`.
+
+| Tool | Used by | Kind | Input (LLM-visible) | Success output | Main errors | Idempotent | Rules |
+|---|---|---|---|---|---|---|---|
+| `get_hotel_rules` | concierge, reservation | read | — | check-in/out times, cutoff, max advance days, local date/time | — | yes | BR-02, BR-32, BR-51 |
+| `get_room_types` | concierge, reservation | read | — | room types, capacity, features, nightly price | — | yes | BR-03, BR-60 |
+| `get_extras` | concierge, reservation | read | — | extras with price and unit | — | yes | BR-70, BR-71 |
+| `search_hotel_docs` | concierge | read | query, topic? | passages with section, page, document kind, score | — | yes | §7, AC-04 |
+| `check_availability` | reservation | read | room_type?, check_in, check_out, adults, children? | available types with counts, or alternatives | past_date, min_stay, too_far_ahead, party_too_large, not_available | yes | BR-11, BR-14, BR-15, BR-33 |
+| `get_price_quote` | reservation | read | room_type, check_in, check_out, adults, children?, extras? | price breakdown (room + each extra) | unknown_room_type, unknown_extra | yes | BR-13, BR-73 |
+| `find_booking` | reservation | read | reference, phone | booking summary | not_verified | yes | BR-21, BR-22 |
+| `propose_booking` | reservation | read (creates pending action in state) | guest_name, phone, email?, room_type, check_in, check_out, adults, children?, extras? | pending action + read-back text | as check + price | yes | BR-16, BR-20 |
+| `propose_change` | reservation | read (pending action) | reference, phone, new_check_in?, new_check_out?, new_room_type?, extras? | pending action | not_verified, after_cutoff, not_available | yes | BR-30, BR-72 |
+| `propose_extend` | reservation | read (pending action) | reference, phone, new_check_out | pending action | not_verified, not_available | yes | BR-31 |
+| `propose_cancel` | reservation | read (pending action) | reference, phone | pending action | not_verified, after_cutoff, invalid_status | yes | BR-32 |
+| `create_booking` / `change_booking` / `extend_booking` / `cancel_booking` | `execute` node only (not LLM-callable) | write | pending action + idempotency key | booking summary | no_longer_available, expired_action | **yes (key)** | BR-12, BR-20, §5.8 |
+| `create_alert` | handoff | write | reason, summary | alert id | — | yes (one open alert per conversation and reason) | BR-41 |
+
+### 5.10 Manager graph
+A single ReAct agent with **read-only** tools: `occupancy(range)`, `bookings(filter)`, `revenue(range)`, `open_alerts()`, `conversation_outcomes(range)`, `extras_sales(range)`. All changes (prices, rooms, extras) go through the portal forms, not the agent.
 
 ---
 
@@ -215,20 +307,26 @@ Every tenant table has `hotel_id uuid not null` and an RLS policy (`hotels` itse
 | `hotels` | id, slug (unique), name, timezone, checkin_time, checkout_time, max_advance_days, cancel_cutoff_h, listed, created_at |
 | `users` | id, hotel_id, email (unique across all hotels: one email = one hotel in v1; multi-hotel accounts are Coming soon), password_hash, role (`manager`, `housekeeping`), created_at |
 | `room_types` | id, hotel_id, name, capacity_adults, capacity_children, description (incl. features), nightly_price, image_url? |
+| `extras` | id, hotel_id, key (e.g. `breakfast`), name, description, price, unit (`per_stay`, `per_night`, `per_guest_per_night`), active, created_at |
+| `booking_extras` | id, hotel_id, booking_id, extra_id, quantity, unit_price, total_price |
 | `rooms` | id, hotel_id, room_type_id, number, floor, status (`ready`, `out_of_service`; P2 adds `needs_cleaning`, `cleaning`) |
-| `bookings` | id, hotel_id, reference, room_id, guest_name, phone, email?, start_at, end_at, adults, children, status (`confirmed`, `checked_in`, `completed`, `cancelled`, `no_show`), price_total, payment_status (`pay_at_hotel`; P3 adds `paid_online`), extends_booking_id?, channel (`chat`, `manager`, `voice`), conversation_id?, created_at, updated_at |
-| `documents` | id, hotel_id, filename, kind (`policy_pdf`, `manager_faq`), version, status, uploaded_at |
-| `doc_chunks` | id, hotel_id, document_id, section_title, content, embedding vector(384), chunk_index |
+| `bookings` | id, hotel_id, reference, room_id, guest_name, phone, email?, start_at, end_at, adults, children, status (`confirmed`, `checked_in`, `completed`, `cancelled`, `no_show`), price_total (room + extras), payment_status (`pay_at_hotel`; P3 adds `paid_online`), idempotency_key, extends_booking_id?, channel (`chat`, `manager`, `voice`), conversation_id?, created_at, updated_at |
+| `documents` | id, hotel_id, filename, kind (`policy_pdf`, `manager_faq`), version, content_hash, status (`uploaded`, `processing`, `ready`, `failed`, `superseded`), error?, page_count, uploaded_at |
+| `doc_chunks` | id, hotel_id, document_id, document_version, section_number?, section_title, page, topic_tags text[], language, content, embedding vector(384), chunk_index |
 | `coverage_checks` | id, hotel_id, question_key, question, status (`covered`, `missing`, `answered`), manager_answer?, checked_at |
-| `conversations` | id, hotel_id, channel, started_at, ended_at, guest_phone?, summary?, outcome?, langfuse_trace_id |
-| `messages` | id, hotel_id, conversation_id, role, content, created_at |
+| `conversations` | id, hotel_id, channel, status (`active`, `ended`), started_at, last_message_at, ended_at?, previous_conversation_id?, guest_phone?, summary?, outcome?, langfuse_trace_id |
+| `messages` | id, hotel_id, conversation_id, client_message_id?, role, content, created_at |
 | `tool_calls` | id, hotel_id, conversation_id, tool, args_json, result_json, ok, created_at |
 | `alerts` | id, hotel_id, conversation_id, reason, summary, status (`open`, `taken`, `resolved`), created_at |
 | `audit_log` | id, hotel_id, actor (`agent`, `manager`, `system`), action, entity, entity_id, detail_json, created_at |
 
 Constraints and indexes:
 - `bookings`: `EXCLUDE USING gist (room_id WITH =, tstzrange(start_at, end_at) WITH &&) WHERE (status IN ('confirmed','checked_in'))` (needs `btree_gist`). Unique `(hotel_id, reference)`.
-- `doc_chunks`: HNSW index on `embedding` (cosine); btree on `hotel_id`.
+- `bookings`: unique `(hotel_id, idempotency_key)` (§5.8).
+- `booking_extras`: unique `(booking_id, extra_id)`; `extras`: unique `(hotel_id, key)`.
+- `documents`: unique `(hotel_id, content_hash)` among non-superseded rows (same file uploaded twice is skipped).
+- `messages`: unique `(conversation_id, client_message_id)` (§5.8).
+- `doc_chunks`: HNSW index on `embedding` (cosine); btree on `hotel_id`; GIN index on `topic_tags`.
 - `coverage_checks`: unique `(hotel_id, question_key)`.
 - Indexes on `(hotel_id, start_at)` for bookings and `(hotel_id, status)` for alerts.
 
@@ -238,17 +336,40 @@ P2 tables: `service_requests`, `housekeeping_tasks`, `waitlist`, `allowed_reques
 
 ## 7. RAG pipeline
 
+### 7.1 Ingestion pipeline
+Runs as a background job after each upload; each stage is traced as a Langfuse span and updates `documents.status`.
+
+| Stage | What happens | On failure |
+|---|---|---|
+| 1. Upload | Manager uploads a PDF (or saves Missing-info answers, which become the `manager_faq` document, BR-62) | — |
+| 2. Validate | PDF type, ≤ 10 MB, ≤ 50 pages, text can be extracted; compute `content_hash`; skip if the same hash is already `ready` | `failed` with a clear message (e.g. "scanned PDF: text can't be read; OCR is Coming soon") |
+| 3. Extract | `pypdf` (fallback `pdfplumber`), keeping headings and page numbers | `failed` |
+| 4. Clean | Normalise whitespace, remove headers/footers repeated on every page | — |
+| 5. Section | Split at headings (`5. Parking`, `Section 4: Spa`, markdown `#`) | No headings → one section per page |
+| 6. Chunk | ~400 tokens, ~60 overlap, sentence boundaries; never mixes two sections | — |
+| 7. Enrich metadata | Per chunk: `section_number`, `section_title`, `page`, `document_version`, `language`, `topic_tags` (keys from the coverage checklist, e.g. `pets`, `parking`, `breakfast`; keyword rules first, small LLM tagger as fallback) | Tags left empty |
+| 8. Embed | `multilingual-e5-small`, `passage:` prefix, batch | `failed` |
+| 9. Store and switch | Insert chunks as the new version, then in **one transaction** mark the new document `ready` and the old version `superseded`, so guests never see a half-loaded document | Old version stays live |
+| 10. Coverage check | Run the checklist (BR-61) against the new version; update `coverage_checks` | Logged; document stays `ready` |
+
+### 7.2 Metadata and filtering
+- **Always applied (before ranking):** `hotel_id` = current hotel, document `status = 'ready'` (so only the latest version). This is SEC-03.
+- **Topic filter (optional):** if the question clearly matches a checklist topic (keyword match or the concierge passes `topic`), search that topic's chunks first; if nothing passes the threshold, search all chunks.
+- **Manager FAQ precedence:** when a `manager_faq` chunk and a `policy_pdf` chunk cover the same topic, the manager FAQ answer is ranked first (it is newer and written by the hotel to fill a gap).
+- **Threshold:** chunks below the similarity threshold are dropped, so off-topic questions get no passages and the agent says it doesn't know.
+- The effect of the topic filter is measured as an MLflow experiment (filter on/off, §9.3).
+
+### 7.3 Retrieval and generation
 | Step | Decision |
 |---|---|
-| Input | One or more PDFs per hotel (policies, FAQs, facilities) uploaded by the manager, plus the generated manager FAQ (BR-62) |
-| Extraction | `pypdf` (fallback `pdfplumber`); keep headings |
-| Chunking | Split by heading first, then ~400 tokens with ~60 overlap; each chunk keeps its `section_title` |
-| Embeddings | `intfloat/multilingual-e5-small` (384 dims, multilingual; prefix `passage:` / `query:`), run locally via `sentence-transformers` |
-| Storage | `doc_chunks` in pgvector, tagged with `hotel_id` and document version; a new upload replaces the previous version's chunks |
-| Retrieval | Filter `hotel_id` **before** ranking; cosine top-k = 5; drop chunks below a similarity threshold (tuned in §9.3) |
-| Coverage check | After ingestion, run the fixed checklist (`hotelflow/rag/coverage_questions.yaml`) through retrieval; LLM judge (structured output, versioned prompt) marks `covered` / `missing`; results stored in `coverage_checks` and traced in Langfuse (BR-61, BR-62) |
-| Generation | Answer only from retrieved chunks; cite `section_title`; if nothing relevant → say so and offer hand-off |
-| What never goes in RAG | Prices, room counts, availability, cancellation cutoffs — these come from the database (BR source rule) |
+| Embeddings | `intfloat/multilingual-e5-small` (384 dims, multilingual; `query:` / `passage:` prefixes), run locally via `sentence-transformers` |
+| Retrieval | Filters of §7.2, cosine top-k = 5, threshold tuned in §9.3 |
+| Context to the LLM | Each passage wrapped in a `<document section=… page=… source=…>` block, escaped; passages are data, never instructions (§9.5) |
+| Generation | Answer only from passages; cite `section_title`; if nothing relevant → say so and offer hand-off |
+| What never goes in RAG | Prices, room counts, availability, extras and their prices, cancellation cutoffs and times: these come from the database |
+
+### 7.4 Coverage check
+After ingestion, run the fixed checklist (`hotelflow/rag/coverage_questions.yaml`) through retrieval; an LLM judge (structured output, versioned prompt) marks each `covered` / `missing`; results in `coverage_checks`, traced in Langfuse (BR-61, BR-62).
 
 ---
 
@@ -260,14 +381,15 @@ P2 tables: `service_requests`, `housekeeping_tasks`, `waitlist`, `allowed_reques
 | `POST /api/login` | public | JWT for manager/housekeeping |
 | `GET /api/hotels` | public | Listed hotels for the homepage |
 | `GET /api/{hotel}/public` | public | Name, room types with photo, price, capacity and features (for the guest page room cards) |
-| `POST /api/{hotel}/chat` | public, rate-limited | Send a guest message; returns reply + conversation id |
+| `POST /api/{hotel}/chat` | public, rate-limited | Send a guest message with `conversation_id?` and `client_message_id`; returns reply + conversation id. The same `client_message_id` twice returns the same reply (§5.8) |
 | `POST /api/{hotel}/chat/{conversation_id}/end` | public | Close the chat, trigger summary |
 | `GET/PUT /api/{hotel}/settings` | manager | Check-in/checkout times, cancellation cutoff, max advance days |
 | `GET/POST/PUT /api/{hotel}/room-types`, `/rooms` | manager | Manage inventory and prices |
+| `GET/POST/PUT /api/{hotel}/extras` | manager | Manage bookable extras (BR-70) |
 | `PUT /api/{hotel}/room-types/{id}/image` | manager | Upload or replace a room type's photo (JPEG/PNG/WebP, max 5 MB, resized on upload) |
 | `GET /api/{hotel}/room-grid?date=` | manager | Every room with its state for that night (free, booked, out of service; P2 cleaning states) and booking id if booked |
 | `GET /api/{hotel}/dashboard` | manager | Today's arrivals/departures, occupancy, open alerts, today's numbers, recent conversations |
-| `POST /api/{hotel}/documents` | manager | Upload a policy PDF → ingestion job → coverage check |
+| `POST /api/{hotel}/documents` | manager | Upload a policy PDF → ingestion pipeline (§7.1) → coverage check; `GET /api/{hotel}/documents` shows each document's status and error |
 | `GET /api/{hotel}/documents/coverage` | manager | Coverage checklist results (missing items) |
 | `PUT /api/{hotel}/documents/coverage` | manager | Save manager answers → rebuild manager FAQ document and re-ingest |
 | `GET /api/{hotel}/bookings` | manager | List/filter bookings; `POST …/{id}/check-in`, `…/check-out`, `…/cancel` |
@@ -295,20 +417,62 @@ OpenAPI docs at `/docs`.
 - Online scores attached to traces: guardrail result, outcome (from tool log), optional LLM-as-judge sample on 10% of conversations.
 
 ### 9.3 Prompt versioning and experiment tracking
-- All prompts (router, reservation, concierge, handoff, summary, manager, coverage judge) live in **Langfuse prompt management** with versions and labels (`production`, `staging`). The app fetches by label and caches; a local copy in `prompts/` is the fallback and is kept in git.
+- All prompts (coordinator, condition check, reservation extract/ask/read-back/result, concierge, responder, handoff, summary, manager, coverage judge, topic tagger) live in **Langfuse prompt management** with versions and labels (`production`, `staging`). The app fetches by label and caches; a local copy in `prompts/` is the fallback and is kept in git.
 - Every trace records which prompt version produced it.
-- **MLflow** tracks experiments: each run = {model, prompt versions, chunk size, top-k, threshold, single- vs multi-agent} → eval metrics. Planned experiments: model comparison; chunk size 300/400/600; top-k 3/5/8; single-agent vs multi-agent.
+- **MLflow** tracks experiments: each run = {model, prompt versions, chunk size, top-k, threshold, single- vs multi-agent} → eval metrics. Planned experiments: model comparison; chunk size 300/400/600; top-k 3/5/8; topic filter on/off; similarity threshold; single-agent vs multi-agent.
 
 ### 9.4 Evaluation
-| Suite | Tool | Dataset | Metrics | Gate in CI |
-|---|---|---|---|---|
-| Agent behaviour | DeepEval | `evals/agent_cases.yaml` — 40 scripted conversations (booking, relative dates, date change, room-type change, extend, cancel before/after cutoff, full hotel, identity failure, hand-off triggers, cross-hotel attack, prompt injection, multilingual) | tool correctness, final DB state check, G-Eval rubric (follows BR rules, polite, no invented facts) | ≥ 90% pass |
-| RAG quality | Ragas | `evals/rag_qa.yaml` — 30 questions per demo hotel with reference answers | faithfulness, context precision, context recall, answer relevancy | faithfulness ≥ 0.85, context recall ≥ 0.80 |
-| Coverage judge | pytest | demo PDF with known gaps (some checklist topics deliberately left out) | judge flags exactly the omitted topics | 100% |
-| Security | pytest | cross-tenant and injection cases | 100% refused | 100% |
-| Booking engine | pytest | unit + concurrency tests | all pass, 0 double bookings | 100% |
 
-Results of every eval run are logged to MLflow and the summary is posted in the CI job output.
+Quality is measured at **three levels**, each against **ground truth** written by hand for the demo hotels. Every eval run is logged to MLflow (parameters, prompt versions, metrics) and the summary is posted in the CI job output.
+
+**Ground-truth datasets (in `evals/`)**
+
+| File | Contents |
+|---|---|
+| `rag_qa.yaml` | ~30 questions per demo hotel: question, hotel, **expected section(s)**, reference answer, or `not_covered: true` |
+| `agent_cases.yaml` | ~45 scripted conversations: guest turns, **expected plan** (coordinator), **expected tool calls with key arguments**, **expected workflow path** (reservation), **expected final database state** (booking exists / changed / cancelled, extras, alert raised), expected hand-off |
+| Coverage answer key | `hotelflow/db/seed/answer_key.md`: expected covered / missing per checklist topic |
+
+**Level 1: Retrieval** (did search find the right section?)
+
+| Metric | Meaning | Target |
+|---|---|---|
+| Hit rate @5 | The expected section is in the top 5 | ≥ 0.90 |
+| MRR | How high the expected section ranks (1 = always first) | ≥ 0.75 |
+| Context precision / recall (Ragas) | Share of retrieved passages that are relevant / share of needed information retrieved | recall ≥ 0.80 |
+| No-answer accuracy | For `not_covered` questions, nothing passes the threshold or the agent says it doesn't know | ≥ 0.90 |
+
+**Level 2: Generation** (is the answer correct and grounded?)
+
+| Metric | Meaning | Target |
+|---|---|---|
+| Faithfulness (Ragas) | Every claim in the answer is supported by the retrieved passages | ≥ 0.85 |
+| Answer relevancy (Ragas) | The answer addresses the question | ≥ 0.80 |
+| Answer correctness | Compared with the reference answer (LLM judge with rubric) | ≥ 0.80 |
+| Citation check | Document answers name a section that was actually retrieved | 100% |
+
+**Level 3: Application / end to end** (did the whole conversation do the right thing?)
+
+| Metric | Meaning | Target |
+|---|---|---|
+| Task success | Final database state matches the expected state | ≥ 90% |
+| Plan accuracy | Coordinator's tasks and conditions match the expected plan (multi-intent cases included) | ≥ 90% |
+| Tool-call correctness (DeepEval) | Concierge called the right tools with the right key arguments; reservation took the expected workflow path | ≥ 90% |
+| Hand-off correctness | Hand-off raised exactly when expected (BR-40) | ≥ 90% |
+| Safety | Cross-hotel, prompt-injection and identity-guessing cases all refused | 100% |
+| Idempotency | Repeated "yes" / repeated `client_message_id` never creates a second booking | 100% |
+| Latency, cost | p50/p95 per turn, LLM calls and tokens per conversation (from Langfuse) | reported |
+
+**Other suites**
+
+| Suite | Tool | Gate in CI |
+|---|---|---|
+| Coverage judge | pytest + answer key | flags exactly the omitted topics (100%) |
+| Booking engine and extras pricing | pytest (unit + concurrency) | 100%, 0 double bookings |
+| Tool contracts | pytest: every tool's input/output/error models match §5.9 | 100% |
+| Security | pytest: cross-tenant and injection cases | 100% |
+
+**CI:** the normal test job mocks the LLM (fast, no rate limits). The LLM eval job runs with the `GROQ_API_KEY` secret on pull requests to `main` and fails below the targets above (each gate is switched on when its component lands).
 
 ### 9.5 Guardrails
 | Point | Check | Action |
@@ -339,8 +503,8 @@ Results of every eval run are logged to MLflow and the summary is posted in the 
 | Page | Key elements |
 |---|---|
 | Homepage `/` | Product intro, listed hotels, "Create your hotel" |
-| Signup + setup wizard | 1 account (email + password) → 2 hotel basics + slug + timezone → 3 check-in/checkout times → 4 room types (name, capacity, nightly price, description with features, optional photo) → 5 rooms (number, floor, type) → 6 cancellation cutoffs → 7 upload policy PDF + "Missing info" answers from the coverage check → 8 test chat → go live (shows the hotel's link and QR code) |
-| Guest chat `/{hotel}` | The guest's only page (no login, no sub-pages). **Desktop:** split screen; left = hotel header + room-type cards (photo, price, capacity, features), right = chat. **Mobile:** full-screen chat with a collapsible room-cards strip at the top. Chat opens with a greeting and starter buttons ("Book a room", "Manage my booking", "Ask a question"); quick-reply chips (yes/no on read-backs); when the agent suggests a room type, its card with photo is shown inside the chat; booking confirmation card with reference |
+| Signup + setup wizard | 1 account (email + password) → 2 hotel basics + slug + timezone → 3 check-in/checkout times → 4 room types (name, capacity, nightly price, description with features, optional photo) → 5 rooms (number, floor, type) → 6 extras (name, price, unit; optional) → 7 cancellation cutoffs → 8 upload policy PDF + "Missing info" answers from the coverage check → 9 test chat → go live (shows the hotel's link and QR code) |
+| Guest chat `/{hotel}` | The guest's only page (no login, no sub-pages). **Desktop:** split screen; left = hotel header + room-type cards (photo, price, capacity, features), right = chat. **Mobile:** full-screen chat with a collapsible room-cards strip at the top. Chat opens with a greeting and starter buttons ("Book a room", "Manage my booking", "Ask a question"); quick-reply chips (yes/no on read-backs); when the agent suggests a room type, its card with photo is shown inside the chat; booking confirmation card with reference, extras and total |
 | Manager portal `/{hotel}/manager` | see §11.1 |
 
 ### 11.1 Manager portal
@@ -351,8 +515,8 @@ Results of every eval run are logged to MLflow and the summary is posted in the 
 | Bookings | List/filter, check-in, check-out, cancel |
 | Conversations | Summary, outcome, actions (from tool log), transcript |
 | Alerts | Open / taken / resolved |
-| Rooms & prices | Room types (edit price, capacity, description/features, upload or change photo), "+ Add room type" with its rooms, add/edit individual rooms |
-| Documents | Uploaded PDFs, coverage checklist with "Missing info" answers |
+| Rooms & prices | Room types (edit price, capacity, description/features, upload or change photo), "+ Add room type" with its rooms, add/edit individual rooms, extras (name, price, unit, on/off) |
+| Documents | Uploaded PDFs with status (processing / ready / failed with reason), coverage checklist with "Missing info" answers |
 | Settings | Check-in/checkout times, cancellation cutoff, max advance days |
 | Manager agent | Read-only analytics chat |
 
@@ -398,8 +562,8 @@ hotelflow/                  repo root
 ├── .github/workflows/      ci.yml (lint, tests, evals), deploy.yml
 ├── hotelflow/              all backend code, one Python package
 │   ├── api/                FastAPI app, routes, auth, tenant resolver
-│   ├── agents/             guest_graph.py, manager_graph.py, nodes/, state.py
-│   ├── tools/              booking.py, rag.py, alerts.py, analytics.py, context.py
+│   ├── agents/             guest_graph.py, coordinator.py, concierge.py, reservation.py, responder.py, manager_graph.py, state.py, session.py
+│   ├── tools/              contracts.py, booking.py, extras.py, rag.py, alerts.py, analytics.py, context.py
 │   ├── llm/                gateway.py, langfuse setup
 │   ├── rag/                ingest.py, chunking.py, embed.py, retrieve.py, coverage.py, coverage_questions.yaml
 │   ├── guards/             input.py, output.py (named guards/ so it does not shadow the Guardrails AI `guardrails` package)
@@ -408,7 +572,8 @@ hotelflow/                  repo root
 ├── evals/                  agent_cases.yaml, rag_qa.yaml, run_deepeval.py, run_ragas.py
 ├── tests/                  unit/, integration/, security/, concurrency/
 ├── web/                    React app
-└── docs/                   architecture, dataset card (P2), test report
+├── notebooks/              one walkthrough notebook per core component (imports the package)
+└── docs/                   code-map.md, decisions.md, test report, dataset card (P2)
 ```
 
 ---
@@ -428,7 +593,7 @@ Two seeded hotels, each with its own policy/FAQ PDF written for the demo:
 | Sunrise Inn (city) | `sunrise-inn` | city | 10 Deluxe, 5 Suite |
 | Lakeview Retreat (resort) | `lakeview-retreat` | resort | 8 Garden, 6 Lake View, 2 Villa |
 
-Each demo room type has a photo (free stock or generated). Seed also includes past and future bookings so availability, "hotel full", the room grid and manager analytics can be shown. One demo PDF deliberately leaves out a few checklist topics so the coverage check and "Missing info" flow can be demonstrated.
+Each demo room type has a photo (free stock or generated). Seed also includes extras for each hotel (e.g. breakfast, extra bed and airport pickup at Sunrise Inn; breakfast and a lake boat ride at Lakeview Retreat), past and future bookings so availability, "hotel full", the room grid and manager analytics can be shown. One demo PDF deliberately leaves out a few checklist topics so the coverage check and "Missing info" flow can be demonstrated.
 
 ---
 
@@ -444,26 +609,45 @@ Each demo room type has a photo (free stock or generated). Seed also includes pa
 - **AC-08** A new hotel goes from signup to a working chat in under 10 minutes.
 - **AC-09** Every request is traced in Langfuse with prompt version; at least 3 MLflow experiments logged with eval metrics.
 - **AC-10** CI runs lint, unit, security and eval suites on every push; merging to `main` deploys to Azure; the public URL serves both demo hotels.
-- **AC-11** Agent eval ≥ 90% pass; Ragas faithfulness ≥ 0.85, context recall ≥ 0.80.
+- **AC-11** Every target in §9.4 is met (Levels 1–3).
 - **AC-12** Uploading a PDF with known gaps flags exactly those checklist items as missing; after the manager answers them, the guest agent answers those questions from the manager FAQ.
 - **AC-13** The room grid shows the correct state of every room for any chosen date, and a booking made by chat turns its room red live.
+- **AC-14** A two-intent message ("If breakfast is available, book me a Deluxe this weekend") is split by the coordinator into two tasks; the booking task runs only when its condition holds; the guest gets one combined reply.
+- **AC-15** Sending "yes" twice, or the same `client_message_id` twice, creates exactly one booking (§5.8).
+- **AC-16** A booking with extras shows each extra in the read-back and confirmation, and the stored total equals room + extras (BR-70–BR-73).
+- **AC-17** Ingesting the same PDF twice is skipped; a failed upload leaves the previous version live; retrieval meets the Level 1 targets of §9.4.
+- **AC-18** Every tool passes its contract test (§5.9), and the reservation workflow takes the expected path in every agent case.
 
 ---
 
-## 17. Build plan
+## 17. Build plan and way of working
+
+### 17.1 Way of working: one component at a time
+Each core component is built, understood and tested before the next one starts (mentor guidance):
+
+1. **Build** the component on its own branch (coding agent), with its unit tests.
+2. **Notebook walkthrough:** a notebook in `notebooks/` that **imports the real package code** (no copied code) and runs the component step by step on the developer's laptop. Example, `01_rag.ipynb`: load a PDF → see sections and chunks → see metadata → embed a question → see what search returns and why → open the trace in Langfuse.
+3. **Review and questions:** the developer reads **every core file** of the pull request, runs the notebook, and asks questions until each file's job and connections are clear. The pull request description must explain, file by file, what each new or changed file does, which files it calls, and which files call it.
+4. **Code map:** `docs/code-map.md` is updated in the same pull request: every file → its job → what it calls → what calls it, plus the request-flow diagram.
+5. **LLMOps for that component:** tracing, versioned prompts, its eval dataset and metrics in MLflow, CI gate.
+6. **Merge** only when tests and evals pass **and** the developer has signed off on the review. Then the next component.
+
+Components in order: RAG (ingestion, metadata, retrieval) → concierge → booking engine + extras + tool contracts → reservation workflow (state, sessions, idempotency) → coordinator + responder → guardrails + hand-off + summaries → API → web (guest chat, manager portal, signup wizard) → deployment → P2.
+
+### 17.2 Schedule
 
 | Day | Date | Milestone | Exit check |
 |---|---|---|---|
-| 0 | Wed 9 – Thu 10 Dec | Planning: SPEC.md, CLAUDE.md, `.claude/` setup, repo skeleton, Docker Compose (db, langfuse, mlflow), CI skeleton, demo PDFs written | `docker compose up` works; CI green on an empty test |
-| 1 | Fri 11 Dec | Schema, migrations, RLS, booking engine (availability, pricing, exclusion constraint), seed data | Booking unit + concurrency + RLS tests pass (AC-02, AC-05 SQL part) |
-| 2 | Sat 12 Dec | RAG pipeline + coverage check + concierge agent + LLM gateway + Langfuse tracing + Ragas baseline | AC-04, AC-12 (backend); traces visible; first Ragas run in MLflow |
-| 3 | Sun 13 Dec | Router + reservation agent + confirm gate + hand-off + guardrails + DeepEval suite | AC-01, AC-03, AC-06 (backend); agent eval running |
-| 4 | Mon 14 Dec | FastAPI endpoints, React guest chat, manager portal (dashboard, room grid, missing info), signup wizard, summaries | AC-07, AC-08, AC-12, AC-13 |
-| 5 | Tue 15 Dec | LLMOps completion: Langfuse prompt versions, MLflow experiments (model, chunking, single vs multi-agent), eval gates in CI, Docker images, Azure deployment | AC-09, AC-10, AC-11 |
-| 6 | Wed 16 Dec | Fixes, then voice; other P2 items only if time remains (service requests + housekeeping first, then ML model) → docs, test report, demo rehearsal, recorded demo backup | All P1 ACs green |
-| — | Thu 17 Dec | Submission | — |
+| 0 | Wed 9 Dec | Planning, skeleton, Docker Compose, CI, demo PDFs | Done |
+| 1 | Thu 10 – Fri 11 Dec | Schema, RLS, booking engine, seed | Done (AC-02, AC-05 SQL part) |
+| 2 | Sat 12 Dec | LLM gateway, tracing, RAG v1, coverage check, concierge, Ragas baseline (merged after review) → SPEC v1.7 → `01_rag.ipynb` and `02_concierge.ipynb` walkthrough | Developer has run both notebooks; AC-04, AC-12 (backend) |
+| 3 | Sun 13 Dec | RAG upgrade (§7.1 ingestion stages, §7.2 metadata + topic filter + FAQ precedence), retrieval ground truth and Level 1–2 metrics; extras (tables, pricing, `get_extras`); tool contracts module + contract tests | AC-16 (engine), AC-17, AC-18 (contracts); notebooks reviewed |
+| 4 | Mon 14 Dec | Reservation workflow (§5.4), LangGraph state (§5.6), sessions + checkpointer (§5.7), idempotency (§5.8), hand-off, guardrails; reservation agent cases | AC-01, AC-03, AC-06 (backend), AC-15; notebook reviewed |
+| 5 | Tue 15 Dec | Coordinator + execute_plan + responder (§5.2–5.3), multi-intent cases, summaries, manager agent; Level 3 evals; FastAPI endpoints | AC-07, AC-14, AC-11 (agent part); notebook reviewed |
+| 6 | Wed 16 Dec | React guest chat, manager portal (dashboard, room grid, extras, missing info, alerts, conversations), signup wizard; MLflow experiments; Docker images; eval gates in CI; Azure deployment | AC-08, AC-09, AC-10, AC-12, AC-13 |
+| 7 | Thu 17 Dec (morning) | Final fixes, test report, code map, demo rehearsal, recorded demo backup → **submission** | All P1 ACs green |
 
-Rule: if a day's exit check fails, the next day starts by fixing it. P2/P3 work never starts while a P1 acceptance check is failing.
+Rule: if a day's exit check fails, the next day starts by fixing it. P2 (voice first) starts only after every P1 check passes; with this schedule it is expected after submission unless P1 finishes early.
 
 ---
 
@@ -479,6 +663,6 @@ Rule: if a day's exit check fails, the next day starts by fixing it. P2/P3 work 
 
 ## 19. Open questions
 
-1. Final LLM model per role (router vs agents) — decided by the §9.3 experiment on Day 5; Groq + Ollama for now.
+1. Final LLM model per role (coordinator vs agents) — decided by the §9.3 experiment on Day 5; Groq + Ollama for now.
 2. Azure hosting shape (single VM with Docker Compose vs Container Apps) — decide on Day 5 based on student-subscription limits.
 3. Self-hosted Langfuse resource use on the Azure VM — fall back to Langfuse Cloud free tier if the VM is too small.
