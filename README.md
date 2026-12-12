@@ -46,6 +46,10 @@ docker compose ps             # wait until db, clickhouse, redis, minio show "he
 # Database: migrate (owner role) and seed the two demo hotels
 uv run alembic upgrade head
 uv run python -m hotelflow.db.seed          # add --reset to recreate them
+uv run python -m hotelflow.rag.ingest --demo   # embed both demo PDFs (downloads e5, ~470 MB, once)
+
+# Prompts: push prompts/*.yaml to Langfuse prompt management (label "production")
+uv run python -m hotelflow.llm.prompts sync
 
 # Backend API (new terminal)
 uv run uvicorn hotelflow.api.main:app --reload
@@ -79,13 +83,27 @@ Every tenant query goes through `hotelflow.db.session.tenant_session(hotel_id)`,
 `SET LOCAL app.hotel_id` first. The migration creates `hotelflow_app`; `alembic upgrade head`
 sets its password from `DATABASE_URL`, so an existing Docker volume needs no manual step.
 
+## LLM provider
+
+`LLM_PROVIDER` is `groq`, `ollama` or `azure`; `LLM_MODEL` names the model (Groq default
+`openai/gpt-oss-120b`). For Groq set `GROQ_API_KEY` in `.env`. Every model call goes through
+`hotelflow/llm/gateway.py` (retries on rate limits, per-conversation call budget
+`LLM_CALL_BUDGET`, Langfuse tracing when the `LANGFUSE_*` keys are set).
+
 ## Checks (same as CI)
 
 ```bash
 uv run ruff check . && uv run ruff format --check .
 uv run mypy                   # non-strict, report-only for now
-uv run pytest                 # unit + concurrency + security need the db service running
+uv run pytest                 # needs the db service; the LLM is mocked, no API key needed
 cd web && pnpm lint && pnpm build
+```
+
+Real-LLM evals (the `evals` CI job; need `GROQ_API_KEY`, the seeded + ingested demo hotels):
+
+```bash
+uv run pytest -m llm tests                           # AC-12 coverage judge on the real model
+uv run --group evals python evals/run_ragas.py       # Ragas baseline → MLflow (MLFLOW_TRACKING_URI)
 ```
 
 ## Repository layout

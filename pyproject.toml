@@ -15,6 +15,15 @@ dependencies = [
     "psycopg[binary]==3.3.10",
     "pgvector==0.5.1",
     "tzdata==2026.6",
+    # Day 2: LLM gateway, tracing, RAG, concierge (docs/decisions.md 2026-12-12)
+    "openai==3.68.0",
+    "langfuse==5.3.0",
+    "langgraph==1.3.3",
+    "langchain-core==1.9.4",
+    "pypdf==7.3.1",
+    "pyyaml==6.0.4",
+    "sentence-transformers==6.3.0",
+    "torch==2.15.0",
 ]
 
 [dependency-groups]
@@ -24,6 +33,21 @@ dev = [
     "pytest==9.2.0",
     "httpx2==2.18.1",
 ]
+# Real-LLM evals (Ragas baseline, MLflow logging). Only the `evals` CI job installs these.
+evals = [
+    "ragas==0.4.4",
+    "mlflow==3.18.1",
+    "langchain-openai==1.8.9",
+]
+
+# CPU-only torch (the embedder runs on CPU; the CUDA wheels add ~3 GB to CI and images).
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
 
 [build-system]
 requires = ["hatchling"]
@@ -31,6 +55,15 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["hotelflow"]
+
+[tool.uv]
+# Platforms we lock for: dev laptops, CI and the Linux images.
+environments = [
+    "sys_platform == 'linux' and platform_machine == 'x86_64'",
+    "sys_platform == 'linux' and platform_machine == 'aarch64'",
+    "sys_platform == 'darwin'",
+    "sys_platform == 'win32'",
+]
 
 [tool.ruff]
 line-length = 100
@@ -57,4 +90,7 @@ check_untyped_defs = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-ra"
+# Real-LLM tests (Groq + the e5 model) are deselected by default; the `evals` CI job runs
+# them with `-m llm` (CLAUDE.md: the normal test job never depends on Groq).
+addopts = "-ra -m 'not llm'"
+markers = ["llm: needs a real LLM provider and the embedding model (run with -m llm)"]

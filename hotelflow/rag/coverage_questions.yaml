@@ -1,0 +1,33 @@
+# BR-61: fixed checklist of must-know guest questions, run against retrieval after every policy
+# upload. `key` is coverage_checks.question_key (stable; never rename). `title` names the topic
+# in the portal's "Missing info" box and in the manager FAQ (BR-62).
+- key: pets
+  title: Pets
+  question: Are pets allowed at the hotel?
+- key: parking
+  title: Parking
+  question: Is there parking for guests?
+- key: smoking
+  title: Smoking
+  question: Is smoking allowed, and where?
+- key: breakfast
+  title: Breakfast
+  question: Is breakfast served, and at what time?
+- key: id_at_checkin
+  title: ID at check-in
+  question: What ID do guests need to show at check-in?
+- key: extra_bed
+  title: Extra bed
+  question: Can guests get an extra bed in the room?
+- key: airport_transfer
+  title: Airport transfer
+  question: Does the hotel offer an airport pickup or transfer?
+- key: wifi
+  title: Wi-Fi
+  question: Is there Wi-Fi for guests?
+- key: quiet_hours
+  title: Quiet hours
+  question: Does the hotel have quiet hours at night?
+- key: early_checkin_late_checkout
+  title: Early check-in and late checkout
+  question: Can guests check in early or check out late?
