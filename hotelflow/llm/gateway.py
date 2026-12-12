@@ -1,0 +1,322 @@
+"""The one LLM gateway (SPEC §9.1, CLAUDE.md §5.5). No other module calls a provider SDK.
+
+* One OpenAI-compatible client. ``LLM_PROVIDER`` ∈ {groq, ollama, azure} picks the base URL and
+  key; ``LLM_MODEL`` picks the model (or the Azure deployment).
+* Retries with exponential backoff + jitter on rate limits, timeouts, connection errors and 5xx,
+  honouring ``Retry-After``. Other errors (bad request, auth) are raised at once.
+* A per-conversation call budget (:class:`CallBudget`): each logical call uses one unit (retries
+  of the same call don't). Over budget raises :class:`BudgetExceededError`, which the graph turns
+  into a hand-off instead of looping forever.
+* Every call is a Langfuse ``generation`` with model, provider, prompt name + version, token usage
+  and latency; ``hotel_id``/``conversation_id`` come from the current trace scope.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import random
+import time
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
+from typing import Any, Literal, TypeVar
+
+import openai
+from pydantic import BaseModel, ValidationError
+
+from hotelflow.llm import tracing
+from hotelflow.llm.prompts import Prompt
+
+log = logging.getLogger(__name__)
+
+Provider = Literal["groq", "ollama", "azure"]
+T = TypeVar("T", bound=BaseModel)
+
+GROQ_BASE_URL = "https://api.groq.com/openai/v1"
+DEFAULT_MODELS: dict[str, str] = {"groq": "openai/gpt-oss-120b", "ollama": "llama3.1:8b"}
+RETRYABLE: tuple[type[Exception], ...] = (
+    openai.RateLimitError,
+    openai.APITimeoutError,
+    openai.APIConnectionError,
+    openai.InternalServerError,
+)
+
+
+class LLMError(RuntimeError):
+    """The model could not produce a usable answer (after retries)."""
+
+
+class BudgetExceededError(LLMError):
+    """The conversation used up its LLM-call budget (SPEC §9.1)."""
+
+
+@dataclass
+class CallBudget:
+    """LLM calls allowed for one conversation. ``used`` is persisted by the graph state."""
+
+    limit: int = field(default_factory=lambda: int(os.environ.get("LLM_CALL_BUDGET", "40")))
+    used: int = 0
+
+    @property
+    def remaining(self) -> int:
+        return max(self.limit - self.used, 0)
+
+    def consume(self) -> None:
+        if self.used >= self.limit:
+            raise BudgetExceededError(f"LLM call budget of {self.limit} used up")
+        self.used += 1
+
+
+@dataclass(frozen=True)
+class ChatResult:
+    message: Any  # openai ChatCompletionMessage (content, tool_calls)
+    model: str
+    usage: dict[str, int]
+
+    @property
+    def content(self) -> str:
+        return self.message.content or ""
+
+    @property
+    def tool_calls(self) -> list[Any]:
+        return list(self.message.tool_calls or [])
+
+
+def _settings() -> tuple[Provider, str]:
+    provider = os.environ.get("LLM_PROVIDER", "groq").lower()
+    if provider not in ("groq", "ollama", "azure"):
+        raise ValueError(f"LLM_PROVIDER must be groq, ollama or azure, not {provider!r}")
+    model = os.environ.get("LLM_MODEL") or DEFAULT_MODELS.get(provider, "")
+    if not model:
+        raise ValueError("LLM_MODEL must be set (for azure: the deployment name)")
+    return provider, model  # type: ignore[return-value]
+
+
+def make_client(provider: Provider, timeout: float = 60.0) -> openai.OpenAI:
+    """OpenAI-compatible client for the provider. SDK retries are off; the gateway retries."""
+    if provider == "groq":
+        key = os.environ.get("GROQ_API_KEY")
+        if not key:
+            raise ValueError("GROQ_API_KEY is not set")
+        return openai.OpenAI(api_key=key, base_url=GROQ_BASE_URL, max_retries=0, timeout=timeout)
+    if provider == "ollama":
+        base = os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434/v1")
+        return openai.OpenAI(api_key="ollama", base_url=base, max_retries=0, timeout=timeout)
+    endpoint = os.environ.get("AZURE_OPENAI_ENDPOINT", "").rstrip("/")
+    key = os.environ.get("AZURE_OPENAI_API_KEY")
+    if not endpoint or not key:
+        raise ValueError("AZURE_OPENAI_ENDPOINT and AZURE_OPENAI_API_KEY must be set")
+    # Azure OpenAI's v1 API is OpenAI-compatible at <endpoint>/openai/v1/.
+    return openai.OpenAI(
+        api_key=key, base_url=f"{endpoint}/openai/v1/", max_retries=0, timeout=timeout
+    )
+
+
+def make_async_client(provider: Provider | None = None, max_retries: int = 6) -> openai.AsyncOpenAI:
+    """Async client for eval libraries that call the model themselves (Ragas, DeepEval).
+
+    Same provider settings as the gateway; the SDK's own backoff handles rate limits here.
+    Their calls are not Langfuse-traced: they score the agent, they are not the agent.
+    """
+    provider = provider or _settings()[0]
+    sync = make_client(provider)
+    return openai.AsyncOpenAI(
+        api_key=sync.api_key, base_url=sync.base_url, max_retries=max_retries, timeout=120.0
+    )
+
+
+def _retry_after(exc: Exception) -> float | None:
+    response = getattr(exc, "response", None)
+    headers = getattr(response, "headers", None) or {}
+    value = headers.get("retry-after") if hasattr(headers, "get") else None
+    try:
+        return float(value) if value is not None else None
+    except ValueError:
+        return None
+
+
+def strict_schema(model: type[BaseModel]) -> dict[str, Any]:
+    """JSON schema for ``response_format``: no extra keys anywhere (structured output)."""
+
+    def close(node: Any) -> None:
+        if isinstance(node, dict):
+            if node.get("type") == "object":
+                node["additionalProperties"] = False
+                node["required"] = list(node.get("properties", {}))
+            for value in node.values():
+                close(value)
+        elif isinstance(node, list):
+            for value in node:
+                close(value)
+
+    schema = model.model_json_schema()
+    close(schema)
+    return schema
+
+
+class LLMGateway:
+    def __init__(
+        self,
+        *,
+        provider: Provider | None = None,
+        model: str | None = None,
+        client: Any | None = None,
+        max_retries: int | None = None,
+        backoff_base: float = 1.0,
+        backoff_cap: float = 30.0,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        env_provider, env_model = _settings() if provider is None or model is None else ("", "")
+        self.provider: Provider = provider or env_provider  # type: ignore[assignment]
+        self.model = model or env_model
+        self._client = client
+        self.max_retries = (
+            int(os.environ.get("LLM_MAX_RETRIES", "5")) if max_retries is None else max_retries
+        )
+        self.backoff_base = backoff_base
+        self.backoff_cap = backoff_cap
+        self._sleep = sleep
+
+    @property
+    def client(self) -> Any:
+        if self._client is None:
+            self._client = make_client(self.provider)
+        return self._client
+
+    # ------------------------------------------------------------------ core call
+    def _create(self, **kwargs: Any) -> Any:
+        attempt = 0
+        while True:
+            try:
+                return self.client.chat.completions.create(model=self.model, **kwargs)
+            except RETRYABLE as exc:
+                if attempt >= self.max_retries:
+                    raise LLMError(f"{self.provider} failed after {attempt + 1} tries") from exc
+                delay = _retry_after(exc)
+                if delay is None:
+                    delay = min(self.backoff_cap, self.backoff_base * 2**attempt)
+                    delay *= random.uniform(0.5, 1.0)  # noqa: S311 - jitter, not crypto
+                log.warning("LLM %s, retry %d in %.1fs", type(exc).__name__, attempt + 1, delay)
+                self._sleep(min(delay, self.backoff_cap))
+                attempt += 1
+
+    def chat(
+        self,
+        messages: Sequence[dict[str, Any]],
+        *,
+        prompt: Prompt,
+        budget: CallBudget | None = None,
+        tools: list[dict[str, Any]] | None = None,
+        response_format: dict[str, Any] | None = None,
+        temperature: float | None = None,
+        name: str | None = None,
+    ) -> ChatResult:
+        """One logical LLM call, traced as a Langfuse generation."""
+        if budget is not None:
+            budget.consume()
+        kwargs: dict[str, Any] = {"messages": list(messages)}
+        if tools:
+            kwargs["tools"] = tools
+            kwargs["tool_choice"] = "auto"
+        if response_format is not None:
+            kwargs["response_format"] = response_format
+        temp = temperature if temperature is not None else prompt.config.get("temperature")
+        if temp is not None:
+            kwargs["temperature"] = temp
+
+        meta = {
+            "provider": self.provider,
+            "prompt_name": prompt.name,
+            "prompt_version": prompt.version,
+            "prompt_source": prompt.source,
+        }
+        if budget is not None:
+            meta["budget_used"] = str(budget.used)
+        with tracing.observe(
+            name or f"llm.{prompt.name}",
+            "generation",
+            input=list(messages),
+            metadata=meta,
+            model=self.model,
+            model_parameters={k: v for k, v in kwargs.items() if k == "temperature"},
+            prompt=prompt.langfuse_prompt,
+        ) as gen:
+            try:
+                response = self._create(**kwargs)
+            except Exception as exc:
+                gen.update(level="ERROR", status_message=str(exc))
+                raise
+            choice = response.choices[0]
+            usage = getattr(response, "usage", None)
+            usage_details = {
+                "input": int(getattr(usage, "prompt_tokens", 0) or 0),
+                "output": int(getattr(usage, "completion_tokens", 0) or 0),
+            }
+            out: Any = choice.message.content
+            if choice.message.tool_calls:
+                out = {
+                    "content": choice.message.content,
+                    "tool_calls": [
+                        {"name": tc.function.name, "arguments": tc.function.arguments}
+                        for tc in choice.message.tool_calls
+                    ],
+                }
+            gen.update(output=out, usage_details=usage_details)
+        return ChatResult(
+            message=choice.message,
+            model=getattr(response, "model", self.model),
+            usage=usage_details,
+        )
+
+    def structured(
+        self,
+        messages: Sequence[dict[str, Any]],
+        schema: type[T],
+        *,
+        prompt: Prompt,
+        budget: CallBudget | None = None,
+        name: str | None = None,
+    ) -> T:
+        """Structured output: JSON-schema response, validated by Pydantic, one repair try."""
+        response_format = {
+            "type": "json_schema",
+            "json_schema": {"name": schema.__name__, "schema": strict_schema(schema)},
+        }
+        convo = list(messages)
+        for attempt in range(2):
+            result = self.chat(
+                convo, prompt=prompt, budget=budget, response_format=response_format, name=name
+            )
+            try:
+                return schema.model_validate_json(_strip_fences(result.content))
+            except (ValidationError, json.JSONDecodeError) as exc:
+                if attempt == 1:
+                    raise LLMError(f"{schema.__name__}: invalid structured output") from exc
+                convo += [
+                    {"role": "assistant", "content": result.content},
+                    {
+                        "role": "user",
+                        "content": "That was not valid JSON for the schema. "
+                        f"Errors: {exc}. Reply with the JSON object only.",
+                    },
+                ]
+        raise AssertionError("unreachable")
+
+
+def _strip_fences(text: str) -> str:
+    text = text.strip()
+    if text.startswith("```"):
+        text = text.split("\n", 1)[1] if "\n" in text else ""
+        text = text.rsplit("```", 1)[0]
+    return text.strip()
+
+
+_default: LLMGateway | None = None
+
+
+def default_gateway() -> LLMGateway:
+    global _default
+    if _default is None:
+        _default = LLMGateway()
+    return _default

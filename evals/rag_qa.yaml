@@ -1,0 +1,55 @@
+# Ragas dataset for the concierge (SPEC §9.4, AC-04, AC-11). Day 2 baseline: the sample facts
+# from hotelflow/db/seed/answer_key.md. Day 5 grows this to 30 questions per demo hotel.
+# Never ask for check-in/checkout times or the cancellation cutoff here: those come from the
+# database (BR-02, BR-32), not RAG.
+# covered: false = the documents don't answer it; the agent must say so and offer the manager.
+- hotel: sunrise-inn
+  question: Can I bring my dog?
+  reference: No, pets are not allowed at Sunrise Inn. Certified service dogs are welcome with advance notice.
+  section: Pets
+  covered: true
+- hotel: sunrise-inn
+  question: When is breakfast?
+  reference: Breakfast is served from 7:00 to 10:30 am at the Morning Table restaurant on the ground floor.
+  section: Breakfast
+  covered: true
+- hotel: sunrise-inn
+  question: Is PAN card OK as ID?
+  reference: No. A PAN card is not accepted; guests must show an Aadhaar card, passport, driving licence or voter ID.
+  section: ID Required at Check-in
+  covered: true
+- hotel: sunrise-inn
+  question: What are the quiet hours?
+  reference: Quiet hours are from 10:00 pm to 7:00 am.
+  section: Quiet Hours
+  covered: true
+- hotel: sunrise-inn
+  question: Can you pick me up from the airport?
+  reference: Yes, the hotel can arrange a private car from the airport; share your flight details at least 24 hours ahead.
+  section: Airport Transfer
+  covered: true
+- hotel: lakeview-retreat
+  question: Is parking free?
+  reference: Yes, parking is free in the open-air car park next to the main lodge, with electric vehicle charging points.
+  section: Parking
+  covered: true
+- hotel: lakeview-retreat
+  question: What is the Wi-Fi network name?
+  reference: The network is called Lakeview-Guest and the password is given at check-in.
+  section: Wi-Fi
+  covered: true
+- hotel: lakeview-retreat
+  question: Can I swim in the lake?
+  reference: No, swimming in the lake is not allowed; guests can use the outdoor swimming pool, open from 7 am to 7 pm.
+  section: Lake Activities
+  covered: true
+- hotel: lakeview-retreat
+  question: Can I bring my cat?
+  reference: The resort's documents don't cover pets; the agent says it doesn't have this information and offers to ask the manager.
+  section: null
+  covered: false
+- hotel: lakeview-retreat
+  question: Do you have an airport shuttle?
+  reference: The resort's documents don't cover airport transfers; the agent says it doesn't have this information and offers to ask the manager.
+  section: null
+  covered: false

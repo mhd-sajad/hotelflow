@@ -141,12 +141,15 @@ If a day's exit check fails, the next day starts by fixing it. At the end of eac
 docker compose up -d db langfuse mlflow   # infra
 uv run alembic upgrade head               # hotelflow/db/migrations
 uv run python -m hotelflow.db.seed                  # 2 demo hotels
+uv run python -m hotelflow.rag.ingest --demo        # embed both demo PDFs
+uv run python -m hotelflow.llm.prompts sync         # prompts/ → Langfuse prompt management
 uv run uvicorn hotelflow.api.main:app --reload      # API on :8000, docs at /docs
 uv run ruff check . && uv run ruff format --check .
 uv run mypy hotelflow                     # non-strict, report-only for now
-uv run pytest tests/unit tests/security tests/concurrency tests/integration
+uv run pytest tests/unit tests/security tests/concurrency tests/integration   # LLM mocked
+uv run pytest -m llm tests                # real-LLM tests (GROQ_API_KEY), CI `evals` job
 uv run python evals/run_deepeval.py       # agent evals → MLflow
-uv run python evals/run_ragas.py          # RAG evals → MLflow
+uv run --group evals python evals/run_ragas.py   # RAG evals → MLflow
 cd web && pnpm dev | pnpm lint | pnpm build
 ```
 
