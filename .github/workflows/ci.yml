@@ -92,7 +92,7 @@ jobs:
       DATABASE_URL: postgresql+psycopg://hotelflow_app:hotelflow_app@localhost:5432/hotelflow
       LANGFUSE_TRACING_ENABLED: "false"
       LLM_PROVIDER: groq
-      LLM_MODEL: openai/gpt-oss-120b
+      LLM_MODEL: openai/gpt-oss-20b
       LLM_MAX_RETRIES: "8"  # Groq free tier: 8k tokens/min, shared by every step of this job
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
       MLFLOW_TRACKING_URI: sqlite:///evals/results/mlflow.db
