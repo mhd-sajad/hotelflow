@@ -2,7 +2,7 @@
 
 Working rules for the coding agent. Read this first, every session.
 
-> v1.2, 12 Dec 2026. Matches SPEC.md v1.7.
+> v1.3, 12 Dec 2026. Matches SPEC.md v1.8.
 
 ## 1. Source of truth
 
@@ -65,7 +65,7 @@ prompts/  evals/  tests/{unit,integration,security,concurrency}/  notebooks/  we
 - Guest graph never gets manager tools; manager graph tools are read-only (SEC-05).
 
 ### 5.2 Agent design (SPEC §5)
-- **Guest graph:** `load_context → input_guard → coordinator → execute_plan → (concierge | reservation | handoff) → responder → output_guard`.
+- **Guest graph:** `load_context → input_guard → coordinator → execute_plan → (concierge | reservation | handoff) → responder → output_guard`. `smalltalk` tasks go straight to the responder (no tools).
 - **Coordinator** (SPEC §5.3): structured output only, 1–3 tasks, run in order, conditional tasks checked against earlier results. It never calls tools.
 - **Reservation is a fixed workflow, not ReAct** (SPEC §5.4). The LLM only classifies the task, extracts details and phrases messages, always with structured output. **Code decides every transition and every write.** Each step is its own node.
 - **Concierge is ReAct** (SPEC §5.5): tool loop with `MAX_TOOL_ROUNDS`.
@@ -94,7 +94,7 @@ prompts/  evals/  tests/{unit,integration,security,concurrency}/  notebooks/  we
 ### 5.5 Tool contracts (SPEC §5.9)
 - Every tool's input, success output and error models live in `hotelflow/tools/contracts.py` and match the SPEC §5.9 table. A contract test checks every tool (AC-18).
 - Every tool takes `ToolContext`, validates with Pydantic, returns a typed result or a typed error `{code, message, alternatives?}` from the **closed list of error codes** in SPEC §5.9 (adding a code = spec change), opens a tenant transaction, and is a Langfuse span logged to `tool_calls`. No raw exceptions reach the LLM.
-- Keep each agent to 3–6 tools.
+- Keep each ReAct agent (concierge, manager) to 3–6 **LLM-callable** tools. Workflow tools called by code (reservation) are exempt (SPEC §5.1).
 
 ### 5.6 RAG (SPEC §7)
 - Ingestion follows the 10 stages of SPEC §7.1; each stage is a Langfuse span and updates `documents.status`. A failed upload never replaces the live version: switch versions in one transaction.
@@ -147,11 +147,13 @@ Eval gates in CI: the targets in SPEC §9.4 (all three levels), plus coverage ju
 | Day | Date | Exit check (must pass before moving on) |
 |---|---|---|
 | 2 | Sat 12 Dec | Day 2 PR merged after owner review; `01_rag.ipynb` + `02_concierge.ipynb` run by the owner; AC-04, AC-12 (backend) |
-| 3 | Sun 13 Dec | RAG upgrade + extras + tool contracts: AC-16 (engine), AC-17, AC-18 (contracts) |
-| 4 | Mon 14 Dec | Reservation workflow, state, sessions, idempotency: AC-01, AC-03, AC-06 (backend), AC-15 |
-| 5 | Tue 15 Dec | Coordinator, responder, summaries, manager agent, API: AC-07, AC-14, AC-11 (agent part) |
+| 3 | Sun 13 Dec | RAG upgrade + extras + tool contracts: AC-11 (RAG part), AC-16 (engine), AC-17, AC-18 (contracts) |
+| 4 | Mon 14 Dec | Reservation workflow, state, sessions, idempotency: AC-01, AC-03, AC-05 (prompt part), AC-06 (backend), AC-15, AC-16 (agent part), AC-18 (workflow part) |
+| 5 | Tue 15 Dec | Coordinator, responder, summaries, manager agent, API: AC-05 (API part), AC-07, AC-14, AC-11 (agent part) |
 | 6 | Wed 16 Dec | Web, signup wizard, experiments, Docker, CI gates, Azure: AC-08, AC-09, AC-10, AC-12, AC-13 |
 | 7 | Thu 17 Dec (morning) | All P1 ACs green; test report, code map, demo backup; submission |
+
+Day 3 and Day 4 also carry the schema migrations and the code-comment updates listed under SPEC §17.2.
 
 If a day's exit check fails, the next day starts by fixing it. At the end of each day, update `docs/test-report.md` with which ACs are green. Once all P1 checks pass, start voice (§2).
 

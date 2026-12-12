@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Final for build (v1.7: coordinator agent for multi-intent messages, reservation as a fixed workflow, concierge stays ReAct, LangGraph state, session management, idempotency, full tool contracts, ingestion pipeline stages, chunk metadata and topic filtering, three-level evaluation with ground truth, bookable extras, component-by-component build with notebooks and code review, revised build plan; v1.6: date/room-type changes follow the cancel cutoff, manager email unique across hotels, SECURITY DEFINER lookups for slug and login, `MIGRATION_DATABASE_URL`; v1.5: voice moved to first P2 item, P3 is Razorpay demo only; v1.4: backend in one `hotelflow/` package with `guards/`; v1.3: nightly only, Razorpay demo in P3, PDF coverage check, room grid, room-type photos, guest page layout) |
+| **Status** | Final for build (v1.8: 3–6 tool limit only for LLM-callable tools of ReAct agents, smalltalk branch, missing AC parts scheduled, expected Day 3–4 migrations noted; v1.7: coordinator agent for multi-intent messages, reservation as a fixed workflow, concierge stays ReAct, LangGraph state, session management, idempotency, full tool contracts, ingestion pipeline stages, chunk metadata and topic filtering, three-level evaluation with ground truth, bookable extras, component-by-component build with notebooks and code review, revised build plan; v1.6: date/room-type changes follow the cancel cutoff, manager email unique across hotels, SECURITY DEFINER lookups for slug and login, `MIGRATION_DATABASE_URL`; v1.5: voice moved to first P2 item, P3 is Razorpay demo only; v1.4: backend in one `hotelflow/` package with `guards/`; v1.3: nightly only, Razorpay demo in P3, PDF coverage check, room grid, room-type photos, guest page layout) |
 | **Planning review** | Thu 10 Dec 2026 |
 | **Build window** | Fri 11 Dec – Thu 17 Dec 2026 (revised in v1.7, see §17) |
 | **Submission** | Thu 17 Dec 2026 |
@@ -160,6 +160,7 @@ PostgreSQL 16 + pgvector + row-level security
 - **Each specialist uses the pattern its job needs:**
   - **Reservation = fixed workflow.** The steps are always the same (understand → collect details → check → quote → read back → wait for "yes" → write → reply), so they are a LangGraph state machine. The LLM only extracts details from the guest's words and phrases replies; code decides every transition and every write.
   - **Concierge = ReAct.** Questions vary and the right tools depend on the question, so the LLM decides which tools to call in a loop (as built on Day 2).
+- **Small tool sets:** each ReAct agent (concierge, manager) has **3–6 LLM-callable tools**, which keeps tool choice accurate. Workflow tools that code calls (reservation) are exempt from this limit, because the LLM never chooses them.
 - Guest and manager need **different permissions**; separate graphs make that structural (SEC-05).
 - **Safety-critical steps are code, not LLM choice:** identity check → read-back → confirmation → write (BR-20).
 - The design is **measured**: the eval suite also runs a single-agent baseline (one ReAct agent with all guest tools) and both results are logged to MLflow (§9.3).
@@ -174,7 +175,8 @@ START
  → execute_plan    (code: runs tasks in order, checks each task's condition)
       ├─ concierge        (ReAct subgraph)
       ├─ reservation      (workflow subgraph; may pause at confirm_gate)
-      └─ handoff          (code + LLM apology text)
+      ├─ handoff          (code + LLM apology text)
+      └─ smalltalk        (no node: goes straight to the responder, which replies with no tools)
  → responder       (LLM: one combined reply from all task results)
  → output_guard    (Guardrails: PII, claim check against the tool log)
  → END
@@ -641,13 +643,18 @@ Components in order: RAG (ingestion, metadata, retrieval) → concierge → book
 | 0 | Wed 9 Dec | Planning, skeleton, Docker Compose, CI, demo PDFs | Done |
 | 1 | Thu 10 – Fri 11 Dec | Schema, RLS, booking engine, seed | Done (AC-02, AC-05 SQL part) |
 | 2 | Sat 12 Dec | LLM gateway, tracing, RAG v1, coverage check, concierge, Ragas baseline (merged after review) → SPEC v1.7 → `01_rag.ipynb` and `02_concierge.ipynb` walkthrough | Developer has run both notebooks; AC-04, AC-12 (backend) |
-| 3 | Sun 13 Dec | RAG upgrade (§7.1 ingestion stages, §7.2 metadata + topic filter + FAQ precedence), retrieval ground truth and Level 1–2 metrics; extras (tables, pricing, `get_extras`); tool contracts module + contract tests | AC-16 (engine), AC-17, AC-18 (contracts); notebooks reviewed |
-| 4 | Mon 14 Dec | Reservation workflow (§5.4), LangGraph state (§5.6), sessions + checkpointer (§5.7), idempotency (§5.8), hand-off, guardrails; reservation agent cases | AC-01, AC-03, AC-06 (backend), AC-15; notebook reviewed |
-| 5 | Tue 15 Dec | Coordinator + execute_plan + responder (§5.2–5.3), multi-intent cases, summaries, manager agent; Level 3 evals; FastAPI endpoints | AC-07, AC-14, AC-11 (agent part); notebook reviewed |
+| 3 | Sun 13 Dec | RAG upgrade (§7.1 ingestion stages, §7.2 metadata + topic filter + FAQ precedence), retrieval ground truth and Level 1–2 metrics; extras (tables, pricing, `get_extras`); tool contracts module + contract tests | AC-11 (RAG part: Levels 1–2), AC-16 (engine), AC-17, AC-18 (contracts); notebooks reviewed |
+| 4 | Mon 14 Dec | Reservation workflow (§5.4), LangGraph state (§5.6), sessions + checkpointer (§5.7), idempotency (§5.8), hand-off, guardrails; reservation agent cases | AC-01, AC-03, AC-05 (prompt part), AC-06 (backend), AC-15, AC-16 (agent part), AC-18 (workflow part); notebook reviewed |
+| 5 | Tue 15 Dec | Coordinator + execute_plan + responder (§5.2–5.3), multi-intent cases, summaries, manager agent; Level 3 evals; FastAPI endpoints | AC-05 (API part), AC-07, AC-14, AC-11 (agent part); notebook reviewed |
 | 6 | Wed 16 Dec | React guest chat, manager portal (dashboard, room grid, extras, missing info, alerts, conversations), signup wizard; MLflow experiments; Docker images; eval gates in CI; Azure deployment | AC-08, AC-09, AC-10, AC-12, AC-13 |
 | 7 | Thu 17 Dec (morning) | Final fixes, test report, code map, demo rehearsal, recorded demo backup → **submission** | All P1 ACs green |
 
 Rule: if a day's exit check fails, the next day starts by fixing it. P2 (voice first) starts only after every P1 check passes; with this schedule it is expected after submission unless P1 finishes early.
+
+**Expected changes to code already built** (done in the component that owns them, not as separate work):
+- **Day 3:** migrations for `extras` and `booking_extras` and for document versions (`documents.content_hash`, `superseded` status, the new `doc_chunks` metadata columns); the §7.1 version switch replaces PR 4's rule of deleting the old document rows on a new upload.
+- **Day 4:** migrations for `bookings.idempotency_key`, `messages.client_message_id` and the new `conversations` fields (`status`, `last_message_at`, `previous_conversation_id`).
+- Code comments that cite old section numbers (e.g. SPEC §5.4 for the confirm gate, now §5.8; §5.5 for tool contracts, now §5.9) are updated when those files are next touched.
 
 ---
 
