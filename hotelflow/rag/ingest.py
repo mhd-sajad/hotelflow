@@ -49,6 +49,8 @@ def ingest_chunks(
     embedder: Embedder,
     engine: Engine | None = None,
 ) -> IngestResult:
+    if ctx.role not in ("manager", "system"):
+        raise PermissionError(f"role {ctx.role!r} may not ingest documents (SEC-05)")
     if not chunks:
         raise ValueError(f"{filename}: no text found to ingest")
     with tracing.observe(

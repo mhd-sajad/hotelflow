@@ -22,6 +22,8 @@ from typing import Any, Literal
 
 from langfuse import Langfuse, propagate_attributes
 
+from hotelflow.guards.pii import langfuse_mask
+
 ObservationType = Literal["span", "generation", "retriever", "tool", "agent", "chain", "evaluator"]
 
 
@@ -65,6 +67,7 @@ def configure(*, span_exporter: Any | None = None, enabled: bool | None = None) 
         base_url=os.environ.get("LANGFUSE_HOST", "http://localhost:3000"),
         tracing_enabled=on,
         span_exporter=span_exporter,
+        mask=langfuse_mask,  # SEC-08: no full phone numbers in traces
         environment=os.environ.get("LANGFUSE_ENVIRONMENT", "development"),
     )
     return _client

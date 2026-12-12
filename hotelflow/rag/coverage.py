@@ -30,13 +30,19 @@ from hotelflow.llm.prompts import get_prompt
 from hotelflow.rag.chunking import Chunk
 from hotelflow.rag.embed import Embedder
 from hotelflow.rag.ingest import IngestResult, ingest_chunks
-from hotelflow.rag.retrieve import DEFAULT_TOP_K, RetrievedChunk, retrieve
+from hotelflow.rag.retrieve import DEFAULT_TOP_K, RetrievedChunk, document_block, retrieve
 from hotelflow.tools.context import ToolContext
 
 QUESTIONS_FILE = Path(__file__).with_name("coverage_questions.yaml")
 MANAGER_FAQ_FILENAME = "manager-faq"
 MANAGER_FAQ_SECTION_PREFIX = "Manager FAQ: "
 MAX_ANSWER_CHARS = 1000
+WRITER_ROLES = ("manager", "system")  # guests never change coverage or the FAQ (SEC-05)
+
+
+def _require_writer(ctx: ToolContext) -> None:
+    if ctx.role not in WRITER_ROLES:
+        raise PermissionError(f"role {ctx.role!r} may not change the coverage check")
 
 
 @dataclass(frozen=True)
@@ -73,9 +79,7 @@ class CoverageResult:
 
 def format_passages(chunks: list[RetrievedChunk]) -> str:
     """Retrieved text as delimited data (SPEC §9.5: documents never give instructions)."""
-    return "\n".join(
-        f'<document section="{c.section_title}">\n{c.content}\n</document>' for c in chunks
-    )
+    return "\n".join(document_block(c) for c in chunks)
 
 
 def judge(
@@ -110,6 +114,7 @@ def run_coverage_check(
     top_k: int = DEFAULT_TOP_K,
 ) -> list[CoverageResult]:
     """Judge every checklist question for this hotel and upsert ``coverage_checks``."""
+    _require_writer(ctx)
     results: list[CoverageResult] = []
     with tracing.observe("coverage.check", "chain", metadata={"questions": len(checklist())}):
         for q in checklist():
@@ -190,6 +195,7 @@ def save_manager_answers(
     engine: Engine | None = None,
 ) -> tuple[IngestResult | None, list[CoverageResult]]:
     """BR-62: store answers → rebuild + re-ingest the manager FAQ → re-run the check."""
+    _require_writer(ctx)
     known = {q.key: q for q in checklist()}
     unknown = sorted(set(answers) - set(known))
     if unknown:

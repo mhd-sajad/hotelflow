@@ -70,7 +70,7 @@ class KeywordJudge:
         user = messages[-1]["content"]
         question = re.search(r"Question: (.+)", user).group(1).strip()  # type: ignore[union-attr]
         for section, body in re.findall(
-            r'<document section="([^"]*)">\n(.*?)\n</document>', user, re.S
+            r'<document section="([^"]*)"[^>]*>\n(.*?)\n</document>', user, re.S
         ):
             if any(w in body.lower() for w in TOPIC_WORDS[_QUESTION_TO_KEY[question]]):
                 return JudgeVerdict(status="covered", section_title=section, reason="keyword")

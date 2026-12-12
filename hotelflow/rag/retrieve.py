@@ -11,6 +11,7 @@ passages and the agent says it doesn't know (AC-04).
 
 from __future__ import annotations
 
+import html
 import os
 import uuid
 from dataclasses import dataclass
@@ -95,3 +96,15 @@ def retrieve(
             metadata={"dropped_below_threshold": len(ranked) - len(kept)},
         )
     return kept
+
+
+def document_block(chunk: RetrievedChunk) -> str:
+    """One retrieved chunk as delimited data for a prompt (SPEC §9.5).
+
+    Title and text are HTML-escaped, so a document containing ``</document>`` or quotes can't
+    close the block and pose as instructions.
+    """
+    title = html.escape(chunk.section_title, quote=True)
+    kind = html.escape(chunk.document_kind, quote=True)
+    body = html.escape(chunk.content, quote=False)
+    return f'<document section="{title}" source="{kind}">\n{body}\n</document>'

@@ -71,7 +71,7 @@ jobs:
         run: uv run pytest tests/integration
 
   evals:
-    name: evals (real LLM: AC-12 judge, Ragas baseline)
+    name: "evals (real LLM: AC-12 judge, Ragas baseline)"
     runs-on: ubuntu-latest
     needs: backend
     services:
