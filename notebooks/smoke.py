@@ -1,10 +1,11 @@
 """Run the review notebooks end to end with no real LLM and no model download (CI smoke test).
 
 The LLM is :class:`tests.fakes.OfflineLLM` and the embedder is :class:`tests.fakes.HashEmbedder`,
-patched in by a setup cell before the notebook's own cells; ``GROQ_API_KEY`` is removed from the
-kernel's environment and Hugging Face is set offline, so a real call fails instead of running.
-Outputs are not saved. This only proves the notebooks still run against the package code; their
-answers are meaningless. Quality is measured by the real-LLM evals job (SPEC §9.4).
+patched in by a setup cell before the notebook's own cells. ``GROQ_API_KEY`` is set empty in the
+kernel's environment (so the notebooks' ``.env`` loading can't refill it) and Hugging Face is set
+offline, so a real call fails instead of running. Outputs are not saved. This only proves the
+notebooks still run against the package code; their answers are meaningless. Quality is measured
+by the real-LLM evals job (SPEC §9.4).
 
 Notebook 01 re-ingests the Lakeview PDF with hash vectors, which would replace a developer's real
 e5 embeddings, so it runs only in CI unless ``--force`` is given (then re-run
@@ -52,9 +53,12 @@ def main() -> int:
         print("Refusing outside CI: notebook 01 re-ingests Lakeview with hash vectors (--force).")
         return 2
 
-    os.environ.pop("GROQ_API_KEY", None)
-    os.environ.pop("AZURE_OPENAI_API_KEY", None)
     os.environ.update(
+        # Empty, not removed: the notebooks' load_dotenv(override=False) must not refill them.
+        GROQ_API_KEY="",
+        AZURE_OPENAI_API_KEY="",
+        LANGFUSE_PUBLIC_KEY="",
+        LANGFUSE_SECRET_KEY="",
         LLM_PROVIDER="groq",
         LLM_MODEL="offline-mock",
         HF_HUB_OFFLINE="1",

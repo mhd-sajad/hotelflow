@@ -91,8 +91,14 @@ Each component has a walkthrough notebook that imports the real package code (SP
 setup above and `python -m hotelflow.rag.ingest --demo`:
 
 ```bash
-uv run --env-file .env --group notebooks jupyter lab
+uv sync --group notebooks                 # once: notebook tools into .venv
+uv run --group notebooks jupyter lab      # Jupyter Lab
 ```
+
+**VS Code:** open the repo folder, open a notebook, and pick the kernel `.venv/bin/python`
+(Select Kernel → Python Environments) after the `uv sync` above. The first cell of each notebook
+loads `.env` from the repo root (python-dotenv) before importing `hotelflow`, so the same keys work
+in VS Code and Jupyter Lab; variables already set in the environment win over the file.
 
 CI runs both notebooks as a smoke test with a mocked LLM and hash embeddings
 (`notebooks/smoke.py`; it refuses to run outside CI without `--force`, because it re-ingests

@@ -1066,6 +1066,7 @@ notebooks = [
     { name = "ipykernel" },
     { name = "jupyterlab" },
     { name = "nbclient" },
+    { name = "python-dotenv" },
 ]
 
 [package.metadata]
@@ -1103,6 +1104,7 @@ notebooks = [
     { name = "ipykernel", specifier = "==7.4.0" },
     { name = "jupyterlab", specifier = "==4.6.7" },
     { name = "nbclient", specifier = "==0.11.0" },
+    { name = "python-dotenv", specifier = "==1.2.4" },
 ]
 
 [[package]]
