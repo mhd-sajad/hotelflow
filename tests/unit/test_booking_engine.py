@@ -27,8 +27,8 @@ def _book(engine: Engine, hotel, room_type="Deluxe", ci=3, co=5, adults=2, child
         guest_name=kw.pop("guest_name", "Asha Rao"),
         phone=kw.pop("phone", PHONE),
         room_type=room_type,
-        check_in_date=d(ci),
-        check_out_date=d(co),
+        check_in=d(ci),
+        check_out=d(co),
         adults=adults,
         children=children,
     )
@@ -37,8 +37,8 @@ def _book(engine: Engine, hotel, room_type="Deluxe", ci=3, co=5, adults=2, child
 
 def _avail(engine: Engine, hotel, ci=3, co=5, adults=2, children=0, room_type=None):  # type: ignore[no-untyped-def]
     args = bk.CheckAvailabilityArgs(
-        check_in_date=d(ci),
-        check_out_date=d(co),
+        check_in=d(ci),
+        check_out=d(co),
         adults=adults,
         children=children,
         room_type=room_type,
@@ -145,7 +145,7 @@ def test_br13_price_quote_from_db(app_engine: Engine, make_hotel) -> None:  # ty
     hotel = make_hotel()
     q = bk.get_price_quote(
         hotel.ctx(),
-        bk.PriceQuoteArgs(room_type="suite", check_in_date=d(1), check_out_date=d(4)),
+        bk.PriceQuoteArgs(room_type="suite", check_in=d(1), check_out=d(4), adults=2),
         engine=app_engine,
     )
     assert isinstance(q, bk.PriceQuote)
@@ -161,7 +161,7 @@ def test_br13_price_quote_from_db(app_engine: Engine, make_hotel) -> None:  # ty
 
 
 def test_br16_required_fields_and_phone_validation() -> None:
-    base = dict(room_type="Deluxe", check_in_date=d(1), check_out_date=d(2), adults=1)
+    base = dict(room_type="Deluxe", check_in=d(1), check_out=d(2), adults=1)
     with pytest.raises(ValidationError):
         bk.NewBookingArgs(guest_name="", phone=PHONE, **base)
     with pytest.raises(ValidationError):
@@ -263,9 +263,7 @@ def test_br30_change_dates_as_if_current_booking_released(app_engine: Engine, ma
     hotel = make_hotel({"Solo": (2, 0, "2000.00", ["1"])})
     b = _book(app_engine, hotel, room_type="Solo", ci=3, co=5)
     # The only room is taken by this very booking; shifting by one night must still work.
-    quote, res = _change(
-        app_engine, hotel, b.reference, new_check_in_date=d(4), new_check_out_date=d(7)
-    )
+    quote, res = _change(app_engine, hotel, b.reference, new_check_in=d(4), new_check_out=d(7))
     assert isinstance(quote, bk.ChangeQuote) and quote.same_room
     assert quote.price_total == Decimal("6000.00") and quote.previous_price_total == Decimal(
         "4000.00"
@@ -302,8 +300,8 @@ def test_br30_change_not_available_keeps_booking(app_engine: Engine, make_hotel)
         hotel,
         mine.reference,
         new_room_type="Suite",
-        new_check_in_date=d(10),
-        new_check_out_date=d(12),
+        new_check_in=d(10),
+        new_check_out=d(12),
     )
     for r in (quote, res):
         assert isinstance(r, bk.BookingError) and r.code == "not_available"
@@ -320,7 +318,7 @@ def test_br30_change_needs_identity_and_confirmed_status(app_engine: Engine, mak
     b = _book(app_engine, hotel)
     bad = bk.change_booking(
         hotel.ctx(),
-        bk.ChangeBookingArgs(reference=b.reference, phone="9000000000", new_check_out_date=d(6)),
+        bk.ChangeBookingArgs(reference=b.reference, phone="9000000000", new_check_out=d(6)),
         now=NOW,
         engine=app_engine,
     )
@@ -331,7 +329,7 @@ def test_br30_change_needs_identity_and_confirmed_status(app_engine: Engine, mak
         now=NOW,
         engine=app_engine,
     )
-    _, res = _change(app_engine, hotel, b.reference, new_check_out_date=d(6))
+    _, res = _change(app_engine, hotel, b.reference, new_check_out=d(6))
     assert isinstance(res, bk.BookingError) and res.code == "invalid_status"
     with pytest.raises(ValidationError):
         bk.ChangeBookingArgs(reference=b.reference, phone=PHONE)  # nothing to change
@@ -341,7 +339,7 @@ def test_br30_change_needs_identity_and_confirmed_status(app_engine: Engine, mak
 
 
 def _extend(engine, hotel, ref, co):  # type: ignore[no-untyped-def]
-    args = bk.ExtendBookingArgs(reference=ref, phone=PHONE, new_check_out_date=d(co))
+    args = bk.ExtendBookingArgs(reference=ref, phone=PHONE, new_check_out=d(co))
     return (
         bk.quote_extend(hotel.ctx(), args, now=NOW, engine=engine),
         bk.extend_booking(hotel.ctx(), args, now=NOW, engine=engine),
@@ -448,7 +446,7 @@ def test_br30_br32_change_follows_cancel_cutoff(app_engine: Engine, make_hotel) 
     hotel = make_hotel(cutoff_h=24)
     b = _book(app_engine, hotel, ci=2, co=3)
     deadline = b.start_at - timedelta(hours=24)
-    for kw in ({"new_check_out_date": d(4)}, {"new_room_type": "Suite"}):
+    for kw in ({"new_check_out": d(4)}, {"new_room_type": "Suite"}):
         args = bk.ChangeBookingArgs(reference=b.reference, phone=PHONE, **kw)
         late = deadline + timedelta(minutes=1)
         for fn in (bk.quote_change, bk.change_booking):
@@ -461,7 +459,7 @@ def test_br30_br32_change_follows_cancel_cutoff(app_engine: Engine, make_hotel) 
     assert (unchanged.room_type, unchanged.check_out_date) == ("Deluxe", d(3))
     ok = bk.change_booking(
         hotel.ctx(),
-        bk.ChangeBookingArgs(reference=b.reference, phone=PHONE, new_check_out_date=d(4)),
+        bk.ChangeBookingArgs(reference=b.reference, phone=PHONE, new_check_out=d(4)),
         now=deadline,
         engine=app_engine,
     )
@@ -471,7 +469,7 @@ def test_br30_br32_change_follows_cancel_cutoff(app_engine: Engine, make_hotel) 
 def test_br31_extend_is_not_bound_by_cutoff(app_engine: Engine, make_hotel) -> None:  # type: ignore[no-untyped-def]
     hotel = make_hotel(cutoff_h=24)
     b = _book(app_engine, hotel, ci=2, co=3)
-    args = bk.ExtendBookingArgs(reference=b.reference, phone=PHONE, new_check_out_date=d(5))
+    args = bk.ExtendBookingArgs(reference=b.reference, phone=PHONE, new_check_out=d(5))
     res = bk.extend_booking(
         hotel.ctx(), args, now=b.start_at + timedelta(hours=1), engine=app_engine
     )

@@ -218,3 +218,14 @@ def test_no_headings_means_one_section_per_page():
 
 def test_markdown_heading_has_no_section_number():
     assert [s.number for s in split_sections("# Spa\nOpen.\n4. Pool\nWarm.")] == [None, "4"]
+
+
+def test_extract_falls_back_to_pdfplumber_when_pypdf_fails(monkeypatch):
+    import hotelflow.rag.chunking as chunking
+
+    def broken(*_a, **_k):
+        raise ValueError("pypdf can't read this")
+
+    monkeypatch.setattr(chunking, "PdfReader", broken)
+    pages = chunking.extract_pages(SEED / "lakeview-retreat-policies.pdf")
+    assert len(pages) == 2 and "5. Parking" in pages[0]

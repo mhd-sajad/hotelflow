@@ -11,6 +11,7 @@ import secrets
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import ROUND_HALF_UP, Decimal
+from typing import Literal
 from zoneinfo import ZoneInfo
 
 ACTIVE_STATUSES = ("confirmed", "checked_in")  # BR-11, BR-12
@@ -74,10 +75,39 @@ def local_dates(start_at: datetime, end_at: datetime, rules: HotelRules) -> tupl
 def price_total(nightly_price: Decimal, n_nights: int) -> Decimal:
     """BR-13: nights x nightly price, INR, two decimals, never floats."""
     if not isinstance(nightly_price, Decimal):
-        raise TypeError("nightly_price must be a Decimal (CLAUDE.md §5.6)")
+        raise TypeError("nightly_price must be a Decimal (CLAUDE.md §5.8)")
     if n_nights < 1:
         raise BookingRuleError("min_stay", "The stay must be at least 1 night.")
     return (nightly_price * n_nights).quantize(MONEY, rounding=ROUND_HALF_UP)
+
+
+ExtraUnit = Literal["per_stay", "per_night", "per_guest_per_night"]
+EXTRA_UNITS: tuple[ExtraUnit, ...] = ("per_stay", "per_night", "per_guest_per_night")
+
+
+def extra_units(unit: ExtraUnit, count: int, n_nights: int) -> int:
+    """BR-70: how many units of an extra are billed.
+
+    ``count`` is how many of the item (``per_stay``, ``per_night``) or how many guests
+    (``per_guest_per_night``) it is for. ``per_stay`` is charged once per item for the whole
+    stay; the other two are charged for every night.
+    """
+    if count < 1:
+        raise BookingRuleError("invalid_request", "An extra needs a quantity of at least 1.")
+    if n_nights < 1:
+        raise BookingRuleError("min_stay", "The stay must be at least 1 night.")
+    if unit == "per_stay":
+        return count
+    if unit in ("per_night", "per_guest_per_night"):
+        return count * n_nights
+    raise ValueError(f"unknown extra unit {unit!r}")
+
+
+def extra_total(unit_price: Decimal, units: int) -> Decimal:
+    """BR-73: unit price x billed units, INR, two decimals, never floats."""
+    if not isinstance(unit_price, Decimal):
+        raise TypeError("unit_price must be a Decimal (CLAUDE.md §5.8)")
+    return (unit_price * units).quantize(MONEY, rounding=ROUND_HALF_UP)
 
 
 def validate_stay_dates(check_in: date, check_out: date, today: date, rules: HotelRules) -> int:

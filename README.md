@@ -89,8 +89,9 @@ Each component has a walkthrough notebook that imports the real package code (SP
 `notebooks/01_rag.ipynb` (PDF → sections → chunks → embeddings → retrieval → coverage check),
 `notebooks/02_concierge.ipynb` (tools, prompt, graph, full turns, call budget, traces) and
 `notebooks/03_rag_upgrade.ipynb` (ingestion stages, statuses, dedupe, version switch, failed upload,
-topic filter, manager-FAQ precedence, Level 1 metrics; writes only to a scratch hotel). After the
-setup above and `python -m hotelflow.rag.ingest --demo`:
+topic filter, manager-FAQ precedence, Level 1 metrics; writes only to a scratch hotel) and
+`notebooks/04_extras_contracts.ipynb` (extras tables, pricing, quotes, tool contracts; no LLM). After
+the setup above and `python -m hotelflow.rag.ingest --demo`:
 
 ```bash
 uv sync --group notebooks                 # once: notebook tools into .venv
@@ -102,7 +103,7 @@ uv run --group notebooks jupyter lab      # Jupyter Lab
 loads `.env` from the repo root (python-dotenv) before importing `hotelflow`, so the same keys work
 in VS Code and Jupyter Lab; variables already set in the environment win over the file.
 
-CI runs both notebooks as a smoke test with a mocked LLM and hash embeddings
+CI runs the notebooks as a smoke test with a mocked LLM and hash embeddings
 (`notebooks/smoke.py`; it refuses to run outside CI without `--force`, because it re-ingests
 Lakeview with hash vectors). Clear outputs before committing a notebook. `docs/code-map.md` shows every file, what it calls and
 what calls it.

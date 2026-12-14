@@ -1,7 +1,7 @@
 """Document versions and chunk metadata (SPEC §6, §7.1, §7.2, AC-17).
 
 Revision ID: 0003_doc_versions
-Revises: 0001_p1_schema (re-pointed to 0002_extras once the Day 3B extras migration is on main)
+Revises: 0002_extras
 Create Date: 2026-12-14
 
 * ``documents`` gains ``content_hash``, ``error`` and ``page_count``; ``status`` gains
@@ -20,7 +20,7 @@ from collections.abc import Sequence
 from alembic import op
 
 revision: str = "0003_doc_versions"
-down_revision: str | None = "0001_p1_schema"
+down_revision: str | None = "0002_extras"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

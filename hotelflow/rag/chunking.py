@@ -1,7 +1,7 @@
 """PDF → pages → clean → sections → chunks (SPEC §7.1 stages 3–6, §7.2 metadata).
 
-* **Extract** (stage 3): :func:`extract_pages` returns one text per page (pypdf; pdfplumber as a
-  fallback when it is installed), so every chunk knows its page.
+* **Extract** (stage 3): :func:`extract_pages` returns one text per page (pypdf; pdfplumber as the
+  fallback when pypdf fails), so every chunk knows its page.
 * **Clean** (stage 4): :func:`clean_pages` normalises whitespace and removes page-number lines
   and header/footer lines repeated on every page.
 * **Section** (stage 5): :func:`split_page_sections` starts a section at every heading
@@ -66,16 +66,14 @@ def estimate_tokens(text: str) -> int:
 
 
 def extract_pages(source: Path | bytes) -> list[str]:
-    """Text of every page, line breaks kept (pypdf; pdfplumber fallback if installed)."""
+    """Text of every page, line breaks kept (pypdf; pdfplumber if pypdf fails, SPEC §7.1)."""
     data = source if isinstance(source, bytes) else Path(source).read_bytes()
     try:
         reader = PdfReader(io.BytesIO(data))
         return [(page.extract_text() or "") for page in reader.pages]
     except Exception:
-        try:
-            import pdfplumber  # optional (SPEC §7.1 fallback)
-        except ImportError:
-            raise
+        import pdfplumber  # fallback only: slower, but reads some PDFs pypdf can't
+
         with pdfplumber.open(io.BytesIO(data)) as pdf:
             return [(page.extract_text() or "") for page in pdf.pages]
 
