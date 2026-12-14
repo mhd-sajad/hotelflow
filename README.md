@@ -54,7 +54,7 @@ uv run python -m hotelflow.llm.prompts sync
 # Backend API (new terminal)
 uv run uvicorn hotelflow.api.main:app --reload
 
-# Web app (new terminal)
+# Web app (new terminal). Mock data by default; VITE_API_MODE=http uses the API on :8000
 cd web && pnpm dev
 ```
 
@@ -118,7 +118,7 @@ what calls it.
 uv run ruff check . && uv run ruff format --check .
 uv run mypy                   # non-strict, report-only for now
 uv run pytest                 # needs the db service; the LLM is mocked, no API key needed
-cd web && pnpm lint && pnpm build
+cd web && pnpm lint && pnpm test && pnpm build
 ```
 
 Real-LLM evals (the `evals` CI job; need `GROQ_API_KEY`, the seeded + ingested demo hotels):
