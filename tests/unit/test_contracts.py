@@ -42,11 +42,6 @@ CONTEXT_FIELDS = {"hotel_id", "hotel", "tenant", "tenant_id", "role", "conversat
 NOT_BUILT_YET = {
     "search_hotel_docs": "built in tools/rag.py on its Day 2 args model; moves to the contract "
     "model once Day 3A (topic filter) is merged",
-    "propose_booking": "Day 4 reservation workflow (uses booking.quote_booking)",
-    "propose_change": "Day 4 reservation workflow (uses booking.quote_change)",
-    "propose_extend": "Day 4 reservation workflow (uses booking.quote_extend)",
-    "propose_cancel": "Day 4 reservation workflow (uses booking.quote_cancel)",
-    "create_alert": "Day 4 hand-off",
 }
 
 
@@ -291,7 +286,18 @@ VALID_ARGS: dict[str, dict[str, Any]] = {
         "adults": 2,
         "extras": [{"extra": "breakfast"}, {"extra": "airport pickup", "count": 2}],
     },
+    "propose_booking": {
+        "guest_name": "Asha Rao",
+        "phone": "98765 43210",
+        "room_type": "Deluxe",
+        "check_in": d(3).isoformat(),
+        "check_out": d(5).isoformat(),
+        "adults": 2,
+        "extras": [{"extra": "breakfast"}],
+    },
 }
+# Need an existing booking: covered by tests/unit/test_proposals.py.
+NEEDS_BOOKING = {"find_booking", "propose_change", "propose_extend", "propose_cancel"}
 BAD_ARGS: dict[str, dict[str, Any]] = {
     "check_availability": {"check_in": "next Friday", "check_out": "x", "adults": "two"},
     "get_price_quote": {"room_type": "Deluxe", "check_in": d(3).isoformat()},
@@ -301,7 +307,7 @@ BAD_ARGS: dict[str, dict[str, Any]] = {
 
 def test_ac18_every_built_llm_tool_has_sample_args() -> None:
     reads = {n for n in BUILT if c.TOOL_CONTRACTS[n].llm_callable}
-    assert reads - {"find_booking"} == set(VALID_ARGS)
+    assert reads - NEEDS_BOOKING == set(VALID_ARGS)
 
 
 @pytest.mark.parametrize("name", sorted(VALID_ARGS))

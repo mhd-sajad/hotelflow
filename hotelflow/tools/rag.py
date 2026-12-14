@@ -1,5 +1,9 @@
 """``search_hotel_docs`` and the read-only info tools for the concierge (SPEC §5.5, §5.9).
 
+Four LLM-callable tools (SPEC §5.5): ``search_hotel_docs``, ``get_hotel_rules``,
+``get_room_types`` and ``get_extras`` (Day 4; extras and prices come only from the database,
+BR-71).
+
 Each tool: takes a :class:`ToolContext` (hotel injected by code, SEC-02), validates its
 arguments with Pydantic, returns text for the model or a typed error (never raises to the LLM),
 runs in a tenant transaction (via the retriever / booking engine), is a Langfuse ``tool``
@@ -88,6 +92,12 @@ CONCIERGE_TOOLS: list[dict[str, Any]] = [
     _openai_tool(
         "get_room_types",
         "Room types with capacity, description (features) and nightly price in INR.",
+        NoArgs,
+    ),
+    _openai_tool(
+        "get_extras",
+        "Extras this hotel sells (breakfast, extra bed, airport pickup, ...) with price in INR "
+        "and pricing unit. The only source for whether an extra exists and what it costs.",
         NoArgs,
     ),
 ]
@@ -194,6 +204,31 @@ def get_room_types(
     )
 
 
+def get_extras(
+    ctx: ToolContext, raw_args: dict[str, Any], *, engine: Engine | None = None
+) -> ToolOutput:
+    """BR-70, BR-71: extras and prices from the database, never from the PDF."""
+    extras = booking.get_extras(ctx, engine=engine)
+    if isinstance(extras, BookingError):
+        return _error(extras.code, extras.message)
+    rows = [
+        {
+            "key": e.key,
+            "name": e.name,
+            "description": e.description,
+            "price_inr": str(e.price),
+            "unit": e.unit,
+        }
+        for e in extras
+    ]
+    return ToolOutput(
+        content=json.dumps({"extras": rows, "source": "hotel extras (database)"}),
+        ok=True,
+        data={"extras": [r["key"] for r in rows]},
+        chunks=[],
+    )
+
+
 def run_concierge_tool(
     ctx: ToolContext,
     name: str,
@@ -219,6 +254,8 @@ def run_concierge_tool(
             out = get_hotel_rules(ctx, raw, engine=engine)
         elif name == "get_room_types":
             out = get_room_types(ctx, raw, engine=engine)
+        elif name == "get_extras":
+            out = get_extras(ctx, raw, engine=engine)
         else:
             out = _error("unknown_tool", "No such tool. Use only the tools you were given.")
         obs.update(output=out.data, level="DEFAULT" if out.ok else "WARNING")
