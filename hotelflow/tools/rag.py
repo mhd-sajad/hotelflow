@@ -23,6 +23,7 @@ from hotelflow.guards.pii import mask_phone_numbers
 from hotelflow.llm import tracing
 from hotelflow.rag.embed import Embedder
 from hotelflow.rag.retrieve import RetrievedChunk, document_block, retrieve
+from hotelflow.rag.topics import TopicKey
 from hotelflow.tools import booking
 from hotelflow.tools.booking import BookingError
 from hotelflow.tools.context import ToolContext
@@ -39,6 +40,10 @@ class _Args(BaseModel):
 
 class SearchDocsArgs(_Args):
     query: str = Field(min_length=2, max_length=300, description="The guest's question, in full")
+    topic: TopicKey | None = Field(
+        default=None,
+        description="Optional checklist topic the question is about; narrows the search first",
+    )
 
 
 class NoArgs(_Args):
@@ -136,10 +141,13 @@ def search_hotel_docs(
         args = SearchDocsArgs.model_validate(raw_args)
     except ValidationError as exc:
         return _error("invalid_request", exc.errors()[0]["msg"])
-    chunks = retrieve(ctx, args.query, embedder=embedder, engine=engine)
+    chunks = retrieve(ctx, args.query, topic=args.topic, embedder=embedder, engine=engine)
     content = format_chunks(chunks) if chunks else NO_RESULTS
     data = {
         "sections": [c.section_title for c in chunks],
+        "section_numbers": [c.section_number for c in chunks],
+        "pages": [c.page for c in chunks],
+        "kinds": [c.document_kind for c in chunks],
         "similarities": [round(c.similarity, 4) for c in chunks],
     }
     return ToolOutput(content=content, ok=True, data=data, chunks=chunks)

@@ -171,7 +171,8 @@ uv run mypy hotelflow                     # non-strict, report-only for now
 uv run pytest tests/unit tests/security tests/concurrency tests/integration   # LLM mocked
 uv run pytest -m llm tests                # real-LLM tests (GROQ_API_KEY), CI `evals` job
 uv run python evals/run_deepeval.py       # agent evals → MLflow
-uv run --group evals python evals/run_ragas.py   # RAG evals → MLflow
+uv run --group evals python evals/run_retrieval.py  # Level 1 retrieval (no LLM) → MLflow
+uv run --group evals python evals/run_ragas.py   # RAG Levels 1–2 (core subset; --subset all) → MLflow
 uv run --group notebooks python notebooks/smoke.py  # notebooks on a mocked LLM (CI only; --force)
 cd web && pnpm dev | pnpm lint | pnpm build
 ```

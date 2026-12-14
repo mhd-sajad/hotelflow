@@ -143,8 +143,13 @@ def test_ac12_manager_answers_become_faq_and_clear_the_gaps(
     )
     assert faq2 is not None and faq2.version == 2 and faq2.chunks == 3
     with tenant_session(h.id, app_engine) as s:
-        docs = s.execute(select(Document.kind, Document.version)).all()
-    assert sorted(docs) == [("manager_faq", 2), ("policy_pdf", 1)]
+        docs = s.execute(select(Document.kind, Document.version, Document.status)).all()
+    # SPEC §7.1: the old FAQ version is kept as superseded, never deleted.
+    assert sorted(docs) == [
+        ("manager_faq", 1, "superseded"),
+        ("manager_faq", 2, "ready"),
+        ("policy_pdf", 1, "ready"),
+    ]
 
 
 def test_ac12_answered_but_not_found_stays_answered(offline, make_hotel, app_engine, hash_embedder):

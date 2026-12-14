@@ -2,8 +2,10 @@
 # backend: lint + unit, concurrency (AC-02), security (AC-05) and integration tests on Postgres 16
 #   + pgvector. The LLM is mocked and the embedder is a hash stand-in: no Groq, no model download.
 #   The review notebooks run here as a smoke test on the offline mock LLM (notebooks/smoke.py).
-# evals: the real-LLM suites (GROQ_API_KEY secret): AC-12 coverage judge (gate 100%), the
-#   concierge against the manager FAQ, and the Ragas baseline logged to MLflow (SPEC §9.4).
+# evals: the Level 1 retrieval suite (real e5, no LLM, gated: hit@5, MRR) and the real-LLM
+#   suites (GROQ_API_KEY secret): AC-12 coverage judge (gate 100%), the concierge against the
+#   manager FAQ, and Ragas Level 1-2 on the core subset, all logged to MLflow (SPEC §9.4).
+#   The Ragas targets gate only the runs that count for AC-11 (main pushes, manual runs).
 #   Runs only when hotelflow/{agents,rag,llm}/, prompts/ or evals/ change (or by hand).
 #   Pull requests use openai/gpt-oss-20b to save Groq quota; pushes to main and manual runs use
 #   the app model openai/gpt-oss-120b, and only those runs count for AC-11 (decisions.md).
@@ -77,7 +79,7 @@ jobs:
         run: uv run pytest tests/concurrency
       - name: Security tests (AC-05, SEC-01..SEC-05)
         run: uv run pytest tests/security
-      - name: Integration tests (AC-12 pipeline, concierge graph; LLM mocked)
+      - name: Integration tests (AC-12 pipeline, AC-17 ingestion, concierge graph; LLM mocked)
         run: uv run pytest tests/integration
       - name: Review notebooks run end to end (smoke test, offline mock LLM; SPEC §17.1)
         run: uv run python notebooks/smoke.py
@@ -165,6 +167,8 @@ jobs:
           uv run alembic upgrade head
           uv run python -m hotelflow.db.seed
           uv run python -m hotelflow.rag.ingest --demo
+      - name: Level 1 retrieval, topic filter on/off (no LLM; gate hit@5 >= 0.90, MRR >= 0.75)
+        run: uv run python evals/run_retrieval.py --gate --out-dir evals/results
       # Exit code 75 = Groq per-day limit (QuotaExhausted): record it and skip the rest.
       - name: Real-LLM tests (AC-12 coverage judge must be 100%)
         id: llm_tests
@@ -172,12 +176,14 @@ jobs:
           code=0; uv run pytest -m llm tests || code=$?
           if [ "$code" = 75 ]; then echo "quota=exhausted" >> "$GITHUB_OUTPUT"; exit 0; fi
           exit "$code"
-      - name: Ragas baseline (logged to MLflow)
+      - name: Ragas Level 1-2, core subset (logged to MLflow; gated when it counts for AC-11)
         id: ragas
         if: steps.llm_tests.outputs.quota != 'exhausted'
         run: |
           mkdir -p evals/results
-          code=0; uv run python evals/run_ragas.py --out evals/results/ragas.json || code=$?
+          gate=""
+          if [ "$EVAL_COUNTS_FOR_AC11" = "true" ]; then gate="--gate"; fi
+          code=0; uv run python evals/run_ragas.py --subset core $gate --out evals/results/ragas.json || code=$?
           if [ "$code" = 75 ]; then echo "quota=exhausted" >> "$GITHUB_OUTPUT"; exit 0; fi
           exit "$code"
       # PR runs: warning, job green. AC-11 runs (main, manual): error, job fails.

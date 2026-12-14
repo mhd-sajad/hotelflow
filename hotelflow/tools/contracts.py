@@ -41,6 +41,7 @@ from pydantic import (
 )
 
 from hotelflow.llm import tracing
+from hotelflow.rag.topics import TopicKey  # the coverage checklist keys, defined once
 from hotelflow.tools import booking_rules as rules
 from hotelflow.tools.booking_rules import ExtraUnit
 from hotelflow.tools.context import ToolContext
@@ -230,21 +231,6 @@ class CancelBookingArgs(IdentityArgs):
 
 
 ProposeCancelArgs = CancelBookingArgs
-
-# Same keys as hotelflow/rag/coverage_questions.yaml. Day 3A adds hotelflow.rag.topics.TopicKey;
-# once both are on main this Literal is replaced by an import of it.
-TopicKey = Literal[
-    "pets",
-    "parking",
-    "smoking",
-    "breakfast",
-    "id_at_checkin",
-    "extra_bed",
-    "airport_transfer",
-    "wifi",
-    "quiet_hours",
-    "early_checkin_late_checkout",
-]
 
 
 class SearchHotelDocsArgs(_Args):

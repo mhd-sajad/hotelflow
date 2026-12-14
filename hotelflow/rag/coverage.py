@@ -118,7 +118,10 @@ def run_coverage_check(
     results: list[CoverageResult] = []
     with tracing.observe("coverage.check", "chain", metadata={"questions": len(checklist())}):
         for q in checklist():
-            chunks = retrieve(ctx, q.question, k=top_k, embedder=embedder, engine=engine)
+            # The checklist key is the topic: search that topic's chunks first (SPEC §7.2).
+            chunks = retrieve(
+                ctx, q.question, k=top_k, topic=q.key, embedder=embedder, engine=engine
+            )
             verdict = judge(q, chunks, gateway)
             results.append(
                 CoverageResult(
@@ -181,6 +184,7 @@ def build_manager_faq(answers: dict[str, str]) -> list[Chunk]:
                     section_title=f"{MANAGER_FAQ_SECTION_PREFIX}{q.title}",
                     content=f"Q: {q.question}\nA: {answer}",
                     chunk_index=len(chunks),
+                    topic_tags=(key,),  # the FAQ knows its topic (SPEC §7.2 precedence)
                 )
             )
     return chunks
