@@ -340,9 +340,25 @@ class LLMGateway:
         }
         convo = list(messages)
         for attempt in range(2):
-            result = self.chat(
-                convo, prompt=prompt, budget=budget, response_format=response_format, name=name
-            )
+            try:
+                result = self.chat(
+                    convo, prompt=prompt, budget=budget, response_format=response_format, name=name
+                )
+            except openai.BadRequestError as exc:
+                if not is_schema_rejection(exc):
+                    raise
+                # The model answered, but not in the schema: a wrong answer, not a failed call.
+                _forget_failure(exc)
+                if attempt == 1:
+                    raise LLMError(f"{schema.__name__}: output did not match the schema") from exc
+                convo += [
+                    {
+                        "role": "user",
+                        "content": "Your last reply did not match the JSON schema. "
+                        "Reply with one JSON object that matches it exactly.",
+                    }
+                ]
+                continue
             try:
                 return schema.model_validate_json(_strip_fences(result.content))
             except (ValidationError, json.JSONDecodeError) as exc:
@@ -357,6 +373,21 @@ class LLMGateway:
                     },
                 ]
         raise AssertionError("unreachable")
+
+
+def is_schema_rejection(exc: BaseException) -> bool:
+    """Groq's 400 ``json_validate_failed``: the model's output did not fit the JSON schema."""
+    body = getattr(exc, "body", None)
+    err = body.get("error", body) if isinstance(body, dict) else None
+    code = err.get("code") if isinstance(err, dict) else None
+    return code == "json_validate_failed" or "json_validate_failed" in str(exc)
+
+
+def _forget_failure(exc: BaseException) -> None:
+    try:
+        _failures.remove(exc)  # type: ignore[arg-type]
+    except ValueError:
+        pass
 
 
 def _strip_fences(text: str) -> str:

@@ -144,3 +144,41 @@ class OfflineLLM:
         if kwargs.get("tools") and last.get("role") == "user":
             return completion(None, [tool_call("search_hotel_docs", {"query": last["content"]})])
         return completion("Mock answer from the offline test LLM (no model was called).")
+
+
+@dataclass
+class WorkflowLLM:
+    """Fake client for the reservation workflow: answers by structured-output schema name.
+
+    ``script[schema_name]`` is a queue of dicts (or exceptions) returned for that schema, e.g.
+    ``{"Classification": [{"task": "book", "language": "en"}], "ExtractedDetails": [{...}]}``.
+    ``Phrased`` with no scripted item echoes the code-built draft (the text after "Draft:").
+    Missing fields of an ``ExtractedDetails`` item default to null.
+    """
+
+    script: dict[str, list[Any]] = field(default_factory=dict)
+    calls: list[str] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
+
+    def push(self, schema: str, *items: Any) -> None:
+        self.script.setdefault(schema, []).extend(items)
+
+    def _create(self, **kwargs: Any) -> Any:
+        fmt = kwargs.get("response_format") or {}
+        name = fmt.get("json_schema", {}).get("name", "chat")
+        self.calls.append(name)
+        queue = self.script.get(name) or []
+        if queue:
+            item = queue.pop(0)
+            if isinstance(item, Exception):
+                raise item
+            if name == "ExtractedDetails":
+                schema = fmt["json_schema"]["schema"]
+                item = {k: item.get(k) for k in schema["properties"]}
+            return completion(json.dumps(item))
+        if name == "Phrased":
+            text = kwargs["messages"][-1]["content"].split("Draft:\n", 1)[-1].strip()
+            return completion(json.dumps({"message": text}))
+        raise AssertionError(f"WorkflowLLM: nothing scripted for {name}")
