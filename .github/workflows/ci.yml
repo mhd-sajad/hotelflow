@@ -182,7 +182,7 @@ jobs:
       - name: Groq daily quota exhausted, evals not run
         if: steps.llm_tests.outputs.quota == 'exhausted' || steps.ragas.outputs.quota == 'exhausted'
         run: |
-          msg="Groq daily quota exhausted, evals not run ($LLM_MODEL). Nothing was scored; re-run tomorrow or by hand."
+          msg="Groq daily quota exhausted, evals not run ($LLM_MODEL). Nothing was scored; re-run the job once the quota frees up."
           echo "::warning title=Evals not run::$msg"
           printf '## Groq daily quota exhausted, evals not run\n\n%s\n' "$msg" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload eval results and MLflow store
