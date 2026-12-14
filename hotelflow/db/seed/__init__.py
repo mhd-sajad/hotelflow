@@ -9,7 +9,11 @@
   "hotel full" date per hotel for BR-33.
 * Runs as the owner role (``MIGRATION_DATABASE_URL``) because ``--reset`` deletes; every write
   still goes through ``tenant_session`` so RLS ``WITH CHECK`` applies.
-* Idempotent: a hotel that already exists is left alone unless ``--reset`` is given.
+* Extras (BR-70, Day 3): each hotel gets its bookable extras; a demo hotel that already exists
+  gets any missing extras added, so an existing dev database needs no ``--reset``. About a third
+  of the generated bookings carry breakfast, priced like the engine does (BR-73).
+* Idempotent: a hotel that already exists is left alone (apart from missing extras) unless
+  ``--reset`` is given.
 
 The policy PDFs in this folder are ingested by the RAG pipeline (Day 2), not here.
 """
@@ -23,9 +27,10 @@ from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 
 from sqlalchemy import Engine, create_engine, delete, select
+from sqlalchemy.orm import Session
 
 from hotelflow.db.config import owner_database_url
-from hotelflow.db.models import Booking, Hotel, Room, RoomType
+from hotelflow.db.models import Booking, BookingExtra, Extra, Hotel, Room, RoomType
 from hotelflow.db.session import tenant_session
 from hotelflow.tools import booking_rules as rules
 
@@ -48,6 +53,16 @@ class RoomTypeSeed:
 
 
 @dataclass(frozen=True)
+class ExtraSeed:
+    key: str
+    name: str
+    price: Decimal
+    unit: rules.ExtraUnit
+    description: str
+    active: bool = True
+
+
+@dataclass(frozen=True)
 class HotelSeed:
     slug: str
     name: str
@@ -58,6 +73,7 @@ class HotelSeed:
     full_type: str  # this type is fully booked on `full_offset_days` (BR-33 demo)
     full_offset_days: int
     out_of_service: list[str] = field(default_factory=list)
+    extras: list[ExtraSeed] = field(default_factory=list)
     timezone: str = "Asia/Kolkata"
     max_advance_days: int = 90
 
@@ -92,6 +108,37 @@ HOTELS = [
         full_type="Suite",
         full_offset_days=10,
         out_of_service=["205"],
+        extras=[
+            ExtraSeed(
+                "breakfast",
+                "Breakfast",
+                Decimal("450.00"),
+                "per_guest_per_night",
+                "Buffet breakfast at Morning Table, 7:00 to 10:30 am.",
+            ),
+            ExtraSeed(
+                "extra_bed",
+                "Extra bed",
+                Decimal("800.00"),
+                "per_night",
+                "Folding bed with linen, set up before arrival.",
+            ),
+            ExtraSeed(
+                "airport_transfer",
+                "Airport transfer",
+                Decimal("1500.00"),
+                "per_stay",
+                "Private car, one way, airport to hotel or hotel to airport.",
+            ),
+            ExtraSeed(
+                "city_tour",
+                "Half-day city tour",
+                Decimal("1800.00"),
+                "per_stay",
+                "Guided half-day tour by car.",
+                active=False,  # switched off: shows BR-70 on/off and BR-74
+            ),
+        ],
     ),
     HotelSeed(
         slug="lakeview-retreat",
@@ -130,6 +177,30 @@ HOTELS = [
         ],
         full_type="Villa",
         full_offset_days=5,
+        # No airport extra: the Lakeview PDF deliberately says nothing about airports (AC-12).
+        extras=[
+            ExtraSeed(
+                "breakfast",
+                "Breakfast",
+                Decimal("600.00"),
+                "per_guest_per_night",
+                "Breakfast at the Lakeside Restaurant, 7:30 to 10:30 am.",
+            ),
+            ExtraSeed(
+                "extra_bed",
+                "Extra bed",
+                Decimal("1000.00"),
+                "per_night",
+                "Extra bed with linen, set up before arrival.",
+            ),
+            ExtraSeed(
+                "spa_massage",
+                "Ayurvedic massage",
+                Decimal("2500.00"),
+                "per_stay",
+                "One 60-minute Ayurvedic massage at the spa.",
+            ),
+        ],
     ),
 ]
 
@@ -193,17 +264,44 @@ def _status(rng: random.Random, today: date, ci: date, co: date) -> str:
     return rng.choices(["confirmed", "cancelled"], [12, 1])[0]
 
 
+def _add_missing_extras(s: Session, hotel_id: uuid.UUID, spec: HotelSeed) -> dict[str, Extra]:
+    existing = {e.key: e for e in s.scalars(select(Extra).where(Extra.hotel_id == hotel_id))}
+    for x in spec.extras:
+        if x.key in existing:
+            continue
+        extra = Extra(
+            hotel_id=hotel_id,
+            key=x.key,
+            name=x.name,
+            description=x.description,
+            price=x.price,
+            unit=x.unit,
+            active=x.active,
+        )
+        s.add(extra)
+        s.flush()
+        existing[x.key] = extra
+    return existing
+
+
+def seed_extras(engine: Engine, spec: HotelSeed) -> dict[str, Extra]:
+    """Add the hotel's extras whose key is missing (BR-70). Existing rows are left alone."""
+    with tenant_session(demo_hotel_id(spec.slug), engine, allow_owner=True) as s:
+        return _add_missing_extras(s, demo_hotel_id(spec.slug), spec)
+
+
 def seed_hotel(engine: Engine, spec: HotelSeed, *, today_utc: datetime, reset: bool) -> bool:
     """Create one demo hotel. Returns False if it already existed and ``reset`` is off."""
     hotel_id = demo_hotel_id(spec.slug)
     with tenant_session(hotel_id, engine, allow_owner=True) as s:
         existing = s.get(Hotel, hotel_id)
-        if existing is not None:
-            if not reset:
-                return False
+        if existing is not None and reset:
             # Booking -> room FKs are checked at statement end, so one cascade clears it all.
             s.execute(delete(Hotel).where(Hotel.id == hotel_id))
             s.flush()
+    if existing is not None and not reset:
+        seed_extras(engine, spec)  # Day 3: an existing dev database gets the new extras
+        return False
 
     hotel_rules = rules.HotelRules(
         timezone=spec.timezone,
@@ -230,6 +328,10 @@ def seed_hotel(engine: Engine, spec: HotelSeed, *, today_utc: datetime, reset: b
             )
         )
         s.flush()
+        extras = _add_missing_extras(s, hotel_id, spec)
+        breakfast = extras.get("breakfast")
+        # Separate RNG so adding extras doesn't change the Day 1 booking pattern.
+        xrng = random.Random(f"hotelflow-seed-extras-{spec.slug}")  # noqa: S311 - demo data
         refs: set[str] = set()
         full_ci = today + timedelta(days=spec.full_offset_days)
         full_range = (full_ci, full_ci + timedelta(days=2))
@@ -267,25 +369,44 @@ def seed_hotel(engine: Engine, spec: HotelSeed, *, today_utc: datetime, reset: b
                         ref = rules.new_reference()
                     refs.add(ref)
                     adults = rng.randint(1, rt_spec.capacity_adults)
-                    s.add(
-                        Booking(
-                            hotel_id=hotel_id,
-                            reference=ref,
-                            room_id=room.id,
-                            guest_name=rng.choice(GUESTS),
-                            phone=f"+9198{rng.randint(10_000_000, 99_999_999)}",
-                            start_at=start_at,
-                            end_at=end_at,
-                            adults=adults,
-                            children=rng.randint(0, rt_spec.capacity_children),
-                            status=booking_status,
-                            price_total=rules.price_total(rt_spec.nightly_price, (co - ci).days),
-                            channel=rng.choice(["chat", "chat", "manager"]),
-                        )
+                    booking = Booking(
+                        hotel_id=hotel_id,
+                        reference=ref,
+                        room_id=room.id,
+                        guest_name=rng.choice(GUESTS),
+                        phone=f"+9198{rng.randint(10_000_000, 99_999_999)}",
+                        start_at=start_at,
+                        end_at=end_at,
+                        adults=adults,
+                        children=rng.randint(0, rt_spec.capacity_children),
+                        status=booking_status,
+                        price_total=rules.price_total(rt_spec.nightly_price, (co - ci).days),
+                        channel=rng.choice(["chat", "chat", "manager"]),
                     )
+                    s.add(booking)
+                    if breakfast is not None and xrng.random() < 0.33:
+                        s.flush()
+                        units = rules.extra_units(
+                            "per_guest_per_night", booking.adults + booking.children, (co - ci).days
+                        )
+                        total = rules.extra_total(breakfast.price, units)
+                        s.add(
+                            BookingExtra(
+                                hotel_id=hotel_id,
+                                booking_id=booking.id,
+                                extra_id=breakfast.id,
+                                quantity=units,
+                                unit_price=breakfast.price,
+                                total_price=total,
+                            )
+                        )
+                        booking.price_total += total  # stored total = room + extras (AC-16)
         s.flush()
         n = len(s.scalars(select(Booking.id).where(Booking.hotel_id == hotel_id)).all())
-        print(f"seeded {spec.slug}: {n} bookings, full {spec.full_type} on {full_ci}")
+        print(
+            f"seeded {spec.slug}: {n} bookings, {len(extras)} extras, "
+            f"full {spec.full_type} on {full_ci}"
+        )
     return True
 
 

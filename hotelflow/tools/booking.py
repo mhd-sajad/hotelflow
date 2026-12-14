@@ -3,16 +3,21 @@
 Every public function:
 
 * takes a :class:`ToolContext` (hotel and role injected by code, SEC-02),
-* validates its arguments with Pydantic models that never carry ``hotel_id``,
+* validates its arguments with the Pydantic models of ``tools/contracts.py`` (SPEC §5.9), which
+  never carry ``hotel_id``,
 * runs in one ``tenant_session`` transaction (SEC-04) and also filters by ``hotel_id`` (SEC-03),
-* returns a typed result or a :class:`BookingError`; it never raises to the caller for a
-  broken business rule.
+* returns a typed result or a :class:`~hotelflow.tools.contracts.ToolError` (``BookingError``
+  here); it never raises to the caller for a broken business rule.
 
 Read/quote functions (``check_availability``, ``get_price_quote``, ``quote_*``) never write.
 Write functions (``create_booking``, ``change_booking``, ``extend_booking``, ``cancel_booking``)
-are for the confirm gate only (BR-20, SPEC §5.4); agents call ``propose_*`` (Day 3), which use
-the ``quote_*`` functions here. Every executed write adds an ``audit_log`` row and, inside a
-conversation, a ``tool_calls`` row (SEC-09) in the same transaction.
+are for the confirm gate only (BR-20, SPEC §5.8); the reservation workflow's ``propose_*``
+(Day 4) use the ``quote_*`` functions here. Every executed write adds an ``audit_log`` row and,
+inside a conversation, a ``tool_calls`` row (SEC-09) in the same transaction.
+
+Extras (BR-70..BR-73): ``get_extras`` lists what the hotel sells; quotes, bookings and changes
+price each requested extra from the ``extras`` table at quote time and store it in
+``booking_extras``, so ``bookings.price_total`` = room + extras (AC-16).
 """
 
 from __future__ import annotations
@@ -22,216 +27,61 @@ import uuid
 from collections.abc import Callable, Sequence
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
-from typing import Any, Literal, TypeVar
+from typing import Any, TypeVar
 
 from psycopg import errors as pg_errors
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-from sqlalchemy import Engine, and_, exists, func, select, text
+from pydantic import BaseModel
+from sqlalchemy import Engine, and_, delete, exists, func, select, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
-from hotelflow.db.models import AuditLog, Booking, Hotel, Room, RoomType, ToolCall
+from hotelflow.db.models import (
+    AuditLog,
+    Booking,
+    BookingExtra,
+    Extra,
+    Hotel,
+    Room,
+    RoomType,
+    ToolCall,
+)
 from hotelflow.db.session import tenant_session
 from hotelflow.tools import booking_rules as rules
 from hotelflow.tools.booking_rules import ACTIVE_STATUSES, BookingRuleError, HotelRules
 from hotelflow.tools.context import ToolContext
+from hotelflow.tools.contracts import (
+    Alternatives,
+    Availability,
+    BookingSummary,
+    CancelBookingArgs,
+    CancelQuote,
+    ChangeBookingArgs,
+    ChangeQuote,
+    CheckAvailabilityArgs,
+    DateOption,
+    ErrorCode,
+    ExtendBookingArgs,
+    ExtraInfo,
+    ExtraLine,
+    ExtraRequest,
+    HotelRulesInfo,
+    IdentityArgs,
+    NewBookingArgs,
+    PriceQuote,
+    PriceQuoteArgs,
+    RoomTypeAvailability,
+    RoomTypeInfo,
+    ToolError,
+)
+
+# Day 1 name, kept so existing callers (tools/rag.py, tests) need no change.
+BookingError = ToolError
 
 NOT_VERIFIED_MESSAGE = "Sorry, I couldn't verify those details."  # BR-22, exact text
 MAX_ATTEMPTS_PER_ROOM = 5
 ALTERNATIVE_DATE_WINDOW_DAYS = 14
 MAX_ALTERNATIVE_DATES = 3
 
-ErrorCode = Literal[
-    "invalid_request",
-    "invalid_phone",
-    "past_date",
-    "min_stay",
-    "too_far_ahead",
-    "unknown_room_type",
-    "party_too_large",
-    "not_available",
-    "no_longer_available",
-    "not_verified",
-    "after_cutoff",
-    "invalid_status",
-]
-
-
-# --------------------------------------------------------------------------- models
-
-
-class _Args(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, frozen=True)
-
-
-class StayArgs(_Args):
-    check_in_date: date
-    check_out_date: date
-
-
-class CheckAvailabilityArgs(StayArgs):
-    room_type: str | None = None
-    adults: int = Field(ge=1, le=20)
-    children: int = Field(default=0, ge=0, le=20)
-
-
-class PriceQuoteArgs(StayArgs):
-    room_type: str = Field(min_length=1, max_length=100)
-
-
-class NewBookingArgs(StayArgs):
-    """BR-16: everything required to book."""
-
-    guest_name: str = Field(min_length=1, max_length=120)
-    phone: str = Field(min_length=6, max_length=32)
-    email: str | None = Field(default=None, max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-    room_type: str = Field(min_length=1, max_length=100)
-    adults: int = Field(ge=1, le=20)
-    children: int = Field(default=0, ge=0, le=20)
-
-    @field_validator("phone")
-    @classmethod
-    def _norm_phone(cls, v: str) -> str:
-        return rules.normalize_phone(v)
-
-
-class IdentityArgs(_Args):
-    """BR-21: reference **and** phone."""
-
-    reference: str = Field(min_length=1, max_length=32)
-    phone: str = Field(min_length=1, max_length=32)
-
-
-class ChangeBookingArgs(IdentityArgs):
-    new_check_in_date: date | None = None
-    new_check_out_date: date | None = None
-    new_room_type: str | None = Field(default=None, max_length=100)
-
-    @model_validator(mode="after")
-    def _something_to_change(self) -> ChangeBookingArgs:
-        if (
-            self.new_check_in_date is None
-            and self.new_check_out_date is None
-            and (self.new_room_type is None)
-        ):
-            raise ValueError("nothing to change")
-        return self
-
-
-class ExtendBookingArgs(IdentityArgs):
-    new_check_out_date: date
-
-
-class CancelBookingArgs(IdentityArgs):
-    pass
-
-
-class BookingError(BaseModel):
-    """Typed error returned to tools and, through them, to the LLM."""
-
-    ok: Literal[False] = False
-    code: ErrorCode
-    message: str
-    alternatives: Alternatives | None = None
-
-
-class RoomTypeInfo(BaseModel):
-    name: str
-    capacity_adults: int
-    capacity_children: int
-    description: str
-    nightly_price: Decimal
-    image_url: str | None = None
-
-
-class RoomTypeAvailability(BaseModel):
-    room_type: str
-    available_rooms: int
-    nightly_price: Decimal
-    nights: int
-    price_total: Decimal
-    fits_party: bool
-
-
-class Availability(BaseModel):
-    ok: Literal[True] = True
-    check_in_date: date
-    check_out_date: date
-    nights: int
-    room_types: list[RoomTypeAvailability]
-
-
-class PriceQuote(BaseModel):
-    ok: Literal[True] = True
-    room_type: str
-    check_in_date: date
-    check_out_date: date
-    nights: int
-    nightly_price: Decimal
-    price_total: Decimal
-    currency: Literal["INR"] = "INR"
-
-
-class DateOption(BaseModel):
-    check_in_date: date
-    check_out_date: date
-    available_rooms: int
-
-
-class Alternatives(BaseModel):
-    """BR-33 / BR-30: what to offer when the request can't be met."""
-
-    other_room_types: list[RoomTypeAvailability] = Field(default_factory=list)
-    nearest_dates: list[DateOption] = Field(default_factory=list)
-
-
-class BookingSummary(BaseModel):
-    ok: Literal[True] = True
-    reference: str
-    status: str
-    guest_name: str
-    room_type: str
-    room_number: str
-    check_in_date: date
-    check_out_date: date
-    start_at: datetime
-    end_at: datetime
-    nights: int
-    adults: int
-    children: int
-    price_total: Decimal
-    currency: Literal["INR"] = "INR"
-    payment_status: str
-    cancel_deadline: datetime
-    extends_reference: str | None = None
-
-
-class ChangeQuote(BaseModel):
-    """Read-back for a change or extension before the guest says yes."""
-
-    ok: Literal[True] = True
-    reference: str
-    kind: Literal["change", "extend"]
-    room_type: str
-    room_number: str
-    same_room: bool
-    check_in_date: date
-    check_out_date: date
-    nights: int
-    price_total: Decimal
-    previous_price_total: Decimal
-    currency: Literal["INR"] = "INR"
-
-
-class CancelQuote(BaseModel):
-    ok: Literal[True] = True
-    reference: str
-    check_in_date: date
-    check_out_date: date
-    cancel_deadline: datetime
-
-
-BookingError.model_rebuild()
 
 T = TypeVar("T")
 
@@ -317,6 +167,185 @@ def _room_type_by_name(session: Session, ctx: ToolContext, name: str) -> RoomTyp
         # The guest's text is not echoed back into the model's context.
         raise _fail("unknown_room_type", "We don't have that room type.")
     return rt
+
+
+# --------------------------------------------------------------------------- extras (BR-70..73)
+
+
+def _active_extras(session: Session, ctx: ToolContext) -> list[Extra]:
+    return list(
+        session.scalars(
+            select(Extra)
+            .where(Extra.hotel_id == ctx.hotel_id, Extra.active.is_(True))
+            .order_by(Extra.name)
+        )
+    )
+
+
+def _match_key(text_: str) -> str:
+    return "_".join(text_.strip().lower().replace("-", " ").split())
+
+
+def _booked_extras(session: Session, ctx: ToolContext, booking_id: uuid.UUID) -> list[BookingExtra]:
+    return list(
+        session.scalars(
+            select(BookingExtra).where(
+                BookingExtra.hotel_id == ctx.hotel_id, BookingExtra.booking_id == booking_id
+            )
+        )
+    )
+
+
+def _price_extras(
+    session: Session,
+    ctx: ToolContext,
+    requests: Sequence[ExtraRequest],
+    n_nights: int,
+    guests: int,
+    booked: Sequence[BookingExtra] = (),
+) -> list[ExtraLine]:
+    """Price each requested extra from the database (BR-71, BR-73).
+
+    An extra already on the booking (``booked``) keeps the unit price the guest agreed to, and
+    may be kept even if the hotel has since switched it off; anything else must be an active
+    extra of this hotel, priced now. Unknown or switched-off extras are ``unknown_extra``
+    (BR-74); the guest's text is not echoed back into the model's context.
+    """
+    if not requests:
+        return []
+    booked_price = {b.extra_id: b.unit_price for b in booked}
+    candidates = _active_extras(session, ctx)
+    if booked_price:
+        known = {e.id for e in candidates}
+        candidates += list(
+            session.scalars(
+                select(Extra).where(
+                    Extra.hotel_id == ctx.hotel_id,
+                    Extra.id.in_([i for i in booked_price if i not in known]),
+                )
+            )
+        )
+    by_key = {e.key: e for e in candidates} | {_match_key(e.name): e for e in candidates}
+    lines: list[ExtraLine] = []
+    for req in requests:
+        extra = by_key.get(_match_key(req.extra))
+        if extra is None:
+            raise _fail(
+                "unknown_extra",
+                "We don't offer one of the requested extras. get_extras lists what we offer.",
+            )
+        if any(line.key == extra.key for line in lines):
+            raise _fail("invalid_request", f"{extra.name} is listed twice.")
+        unit = extra.unit
+        if unit == "per_guest_per_night":
+            count = req.count if req.count is not None else guests
+            if count > guests:
+                raise _fail(
+                    "invalid_request",
+                    f"{extra.name} can be added for at most {guests} guest(s) on this booking.",
+                )
+        else:
+            count = req.count if req.count is not None else 1
+        unit_price = booked_price.get(extra.id, extra.price)
+        units = rules.extra_units(unit, count, n_nights)  # type: ignore[arg-type]
+        lines.append(
+            ExtraLine(
+                key=extra.key,
+                name=extra.name,
+                unit=unit,  # type: ignore[arg-type]
+                count=count,
+                nights=n_nights,
+                quantity=units,
+                unit_price=unit_price,
+                total_price=rules.extra_total(unit_price, units),
+            )
+        )
+    return lines
+
+
+def _extras_total(lines: Sequence[ExtraLine]) -> Decimal:
+    return sum((line.total_price for line in lines), Decimal("0.00"))
+
+
+def _booked_lines(
+    session: Session, ctx: ToolContext, booking: Booking, n_nights: int
+) -> list[ExtraLine]:
+    """The extras stored on a booking, as quote lines (for summaries)."""
+    rows = session.execute(
+        select(BookingExtra, Extra)
+        .join(Extra, and_(Extra.id == BookingExtra.extra_id, Extra.hotel_id == ctx.hotel_id))
+        .where(BookingExtra.hotel_id == ctx.hotel_id, BookingExtra.booking_id == booking.id)
+        .order_by(Extra.name)
+    ).all()
+    lines = []
+    for be, extra in rows:
+        per_stay = extra.unit == "per_stay"
+        lines.append(
+            ExtraLine(
+                key=extra.key,
+                name=extra.name,
+                unit=extra.unit,  # type: ignore[arg-type]
+                count=be.quantity if per_stay else be.quantity // max(n_nights, 1),
+                nights=n_nights,
+                quantity=be.quantity,
+                unit_price=be.unit_price,
+                total_price=be.total_price,
+            )
+        )
+    return lines
+
+
+def _keep_requests(
+    session: Session, ctx: ToolContext, booked: Sequence[BookingExtra], n_nights: int
+) -> list[ExtraRequest]:
+    """The booking's current extras as requests, so a date change keeps them (BR-72)."""
+    if not booked:
+        return []
+    extras = {
+        e.id: e
+        for e in session.scalars(
+            select(Extra).where(
+                Extra.hotel_id == ctx.hotel_id, Extra.id.in_([b.extra_id for b in booked])
+            )
+        )
+    }
+    out = []
+    for b in booked:
+        extra = extras[b.extra_id]
+        count = b.quantity if extra.unit == "per_stay" else b.quantity // max(n_nights, 1)
+        out.append(ExtraRequest(extra=extra.key, count=max(count, 1)))
+    return out
+
+
+def _store_extras(
+    session: Session, ctx: ToolContext, booking: Booking, lines: Sequence[ExtraLine]
+) -> None:
+    """Replace the booking's extras with ``lines`` (same transaction as the booking write)."""
+    session.execute(
+        delete(BookingExtra).where(
+            BookingExtra.hotel_id == ctx.hotel_id, BookingExtra.booking_id == booking.id
+        )
+    )
+    if not lines:
+        return
+    rows = session.execute(
+        select(Extra.key, Extra.id).where(
+            Extra.hotel_id == ctx.hotel_id, Extra.key.in_([line.key for line in lines])
+        )
+    )
+    ids = {key: extra_id for key, extra_id in rows}
+    for line in lines:
+        session.add(
+            BookingExtra(
+                hotel_id=ctx.hotel_id,
+                booking_id=booking.id,
+                extra_id=ids[line.key],
+                quantity=line.quantity,
+                unit_price=line.unit_price,
+                total_price=line.total_price,
+            )
+        )
+    session.flush()
 
 
 def _free_rooms(
@@ -447,6 +476,7 @@ def _summary(session: Session, ctx: ToolContext, hotel: HotelRules, b: Booking) 
                 Booking.hotel_id == ctx.hotel_id, Booking.id == b.extends_booking_id
             )
         )
+    lines = _booked_lines(session, ctx, b, (co - ci).days)
     return BookingSummary(
         reference=b.reference,
         status=b.status,
@@ -460,6 +490,8 @@ def _summary(session: Session, ctx: ToolContext, hotel: HotelRules, b: Booking) 
         nights=(co - ci).days,
         adults=b.adults,
         children=b.children,
+        extras=lines,
+        extras_total=_extras_total(lines),
         price_total=b.price_total,
         payment_status=b.payment_status,
         cancel_deadline=rules.cancel_deadline(b.start_at, hotel),
@@ -590,8 +622,23 @@ def _record_write(
 # --------------------------------------------------------------------------- read tools
 
 
-def get_hotel_rules(ctx: ToolContext, *, engine: Engine | None = None) -> HotelRules | BookingError:
-    return _run(ctx, lambda s: _hotel_rules(s, ctx), engine)
+def get_hotel_rules(
+    ctx: ToolContext, *, now: datetime | None = None, engine: Engine | None = None
+) -> HotelRulesInfo | BookingError:
+    """BR-02, BR-15, BR-32 settings and the hotel's local date and time (BR-51)."""
+
+    def fn(s: Session) -> HotelRulesInfo:
+        hotel = _hotel_rules(s, ctx)
+        return HotelRulesInfo(
+            timezone=hotel.timezone,
+            checkin_time=hotel.checkin_time,
+            checkout_time=hotel.checkout_time,
+            cancel_cutoff_h=hotel.cancel_cutoff_h,
+            max_advance_days=hotel.max_advance_days,
+            local_now=_now(now).astimezone(hotel.tz),
+        )
+
+    return _run(ctx, fn, engine)
 
 
 def get_room_types(
@@ -613,6 +660,24 @@ def get_room_types(
     return _run(ctx, fn, engine)
 
 
+def get_extras(ctx: ToolContext, *, engine: Engine | None = None) -> list[ExtraInfo] | BookingError:
+    """BR-70, BR-71: the extras this hotel offers now, with price and unit, from the database."""
+
+    def fn(s: Session) -> list[ExtraInfo]:
+        return [
+            ExtraInfo(
+                key=e.key,
+                name=e.name,
+                description=e.description,
+                price=e.price,
+                unit=e.unit,  # type: ignore[arg-type]
+            )
+            for e in _active_extras(s, ctx)
+        ]
+
+    return _run(ctx, fn, engine)
+
+
 def check_availability(
     ctx: ToolContext,
     args: CheckAvailabilityArgs,
@@ -620,19 +685,43 @@ def check_availability(
     now: datetime | None = None,
     engine: Engine | None = None,
 ) -> Availability | BookingError:
-    """BR-11, BR-13, BR-14, BR-15: free rooms per type with price and party fit."""
+    """BR-11, BR-13, BR-14, BR-15: free rooms per type with price and party fit.
+
+    Without ``room_type``: every type with its free-room count and party fit. With one: that
+    type, or ``party_too_large`` / ``not_available`` with alternatives (BR-14, BR-33).
+    """
 
     def fn(s: Session) -> Availability:
         hotel = _hotel_rules(s, ctx)
         today = rules.hotel_today(_now(now), hotel)
-        n = rules.validate_stay_dates(args.check_in_date, args.check_out_date, today, hotel)
+        n = rules.validate_stay_dates(args.check_in, args.check_out, today, hotel)
         only = _room_type_by_name(s, ctx, args.room_type) if args.room_type else None
         types = _availability(
-            s, ctx, hotel, args.check_in_date, args.check_out_date, args.adults, args.children, only
+            s, ctx, hotel, args.check_in, args.check_out, args.adults, args.children, only
         )
+        if only is not None and not (types[0].fits_party and types[0].available_rooms > 0):
+            alts = _alternatives(
+                s,
+                ctx,
+                hotel,
+                only,
+                args.check_in,
+                args.check_out,
+                args.adults,
+                args.children,
+                today,
+            )
+            if not types[0].fits_party:
+                raise _fail(
+                    "party_too_large",
+                    f"A {only.name} room holds up to {only.capacity_adults} adults and "
+                    f"{only.capacity_children} children.",
+                    Alternatives(other_room_types=alts.other_room_types),
+                )
+            raise _fail("not_available", f"No {only.name} rooms are free for those dates.", alts)
         return Availability(
-            check_in_date=args.check_in_date,
-            check_out_date=args.check_out_date,
+            check_in_date=args.check_in,
+            check_out_date=args.check_out,
             nights=n,
             room_types=types,
         )
@@ -643,21 +732,41 @@ def check_availability(
 def get_price_quote(
     ctx: ToolContext, args: PriceQuoteArgs, *, engine: Engine | None = None
 ) -> PriceQuote | BookingError:
-    """BR-13: price breakdown from the database."""
+    """BR-13, BR-73: room + each extra, priced from the database now. Writes nothing."""
 
     def fn(s: Session) -> PriceQuote:
         rt = _room_type_by_name(s, ctx, args.room_type)
-        n = rules.nights(args.check_in_date, args.check_out_date)
-        return PriceQuote(
-            room_type=rt.name,
-            check_in_date=args.check_in_date,
-            check_out_date=args.check_out_date,
-            nights=n,
-            nightly_price=rt.nightly_price,
-            price_total=rules.price_total(rt.nightly_price, n),
-        )
+        n = rules.nights(args.check_in, args.check_out)
+        lines = _price_extras(s, ctx, args.extras, n, args.adults + args.children)
+        return _quote(rt, args.check_in, args.check_out, n, args.adults, args.children, lines)
 
     return _run(ctx, fn, engine)
+
+
+def _quote(
+    rt: RoomType,
+    ci: date,
+    co: date,
+    n: int,
+    adults: int,
+    children: int,
+    lines: list[ExtraLine],
+) -> PriceQuote:
+    room_total = rules.price_total(rt.nightly_price, n)
+    extras_total = _extras_total(lines)
+    return PriceQuote(
+        room_type=rt.name,
+        check_in_date=ci,
+        check_out_date=co,
+        nights=n,
+        adults=adults,
+        children=children,
+        nightly_price=rt.nightly_price,
+        room_total=room_total,
+        extras=lines,
+        extras_total=extras_total,
+        price_total=room_total + extras_total,
+    )
 
 
 def find_booking(
@@ -676,10 +785,10 @@ def find_booking(
 
 def _plan_new(
     s: Session, ctx: ToolContext, args: NewBookingArgs, now: datetime
-) -> tuple[HotelRules, RoomType, list[Room], int]:
+) -> tuple[HotelRules, RoomType, list[Room], int, list[ExtraLine]]:
     hotel = _hotel_rules(s, ctx)
     today = rules.hotel_today(now, hotel)
-    n = rules.validate_stay_dates(args.check_in_date, args.check_out_date, today, hotel)
+    n = rules.validate_stay_dates(args.check_in, args.check_out, today, hotel)
     rt = _room_type_by_name(s, ctx, args.room_type)
     if not rules.fits_party(rt.capacity_adults, rt.capacity_children, args.adults, args.children):
         alts = _alternatives(
@@ -687,8 +796,8 @@ def _plan_new(
             ctx,
             hotel,
             rt,
-            args.check_in_date,
-            args.check_out_date,
+            args.check_in,
+            args.check_out,
             args.adults,
             args.children,
             today,
@@ -699,7 +808,7 @@ def _plan_new(
             f"{rt.capacity_children} children. Consider a larger room type or a second booking.",
             Alternatives(other_room_types=alts.other_room_types),
         )
-    start_at, end_at = rules.stay_range(args.check_in_date, args.check_out_date, hotel)
+    start_at, end_at = rules.stay_range(args.check_in, args.check_out, hotel)
     free = _free_rooms(s, ctx, rt.id, start_at, end_at)
     if not free:
         raise _fail(
@@ -710,14 +819,31 @@ def _plan_new(
                 ctx,
                 hotel,
                 rt,
-                args.check_in_date,
-                args.check_out_date,
+                args.check_in,
+                args.check_out,
                 args.adults,
                 args.children,
                 today,
             ),
         )
-    return hotel, rt, free, n
+    lines = _price_extras(s, ctx, args.extras, n, args.adults + args.children)
+    return hotel, rt, free, n, lines
+
+
+def quote_booking(
+    ctx: ToolContext,
+    args: NewBookingArgs,
+    *,
+    now: datetime | None = None,
+    engine: Engine | None = None,
+) -> PriceQuote | BookingError:
+    """Read-back for ``propose_booking``: every create check, room + extras. Writes nothing."""
+
+    def fn(s: Session) -> PriceQuote:
+        _, rt, _, n, lines = _plan_new(s, ctx, args, _now(now))
+        return _quote(rt, args.check_in, args.check_out, n, args.adults, args.children, lines)
+
+    return _run(ctx, fn, engine)
 
 
 def create_booking(
@@ -727,11 +853,14 @@ def create_booking(
     now: datetime | None = None,
     engine: Engine | None = None,
 ) -> BookingSummary | BookingError:
-    """Confirm-gate write: book one room (BR-10..BR-19). Double booking is stopped by BR-12."""
+    """Confirm-gate write: book one room (BR-10..BR-19) with its extras (BR-73).
+
+    Double booking is stopped by BR-12. The stored total is room + extras (AC-16).
+    """
 
     def fn(s: Session) -> BookingSummary:
-        hotel, rt, free, n = _plan_new(s, ctx, args, _now(now))
-        start_at, end_at = rules.stay_range(args.check_in_date, args.check_out_date, hotel)
+        hotel, rt, free, n, lines = _plan_new(s, ctx, args, _now(now))
+        start_at, end_at = rules.stay_range(args.check_in, args.check_out, hotel)
         booking = _insert_booking(
             s,
             free,
@@ -744,11 +873,12 @@ def create_booking(
             adults=args.adults,
             children=args.children,
             status="confirmed",
-            price_total=rules.price_total(rt.nightly_price, n),
+            price_total=rules.price_total(rt.nightly_price, n) + _extras_total(lines),
             payment_status="pay_at_hotel",  # BR-19
             channel=ctx.channel,
             conversation_id=ctx.conversation_id,
         )
+        _store_extras(s, ctx, booking, lines)
         summary = _summary(s, ctx, hotel, booking)
         _record_write(
             s,
@@ -769,7 +899,14 @@ def create_booking(
 
 def _plan_change(
     s: Session, ctx: ToolContext, args: ChangeBookingArgs, now: datetime, *, lock: bool
-) -> tuple[HotelRules, Booking, RoomType, list[Room], date, date, Decimal]:
+) -> tuple[HotelRules, Booking, RoomType, list[Room], date, date, Decimal, list[ExtraLine]]:
+    """BR-30 + BR-72. Returns the new room total and the new extras lines.
+
+    Whatever the guest does not change keeps the price they agreed to: the room total stays as
+    booked when room type and dates are unchanged (an extras-only change), and an extra already
+    on the booking keeps its booked unit price. New dates or a new room type are priced now, as
+    in Day 1; new extras are priced now (BR-73).
+    """
     hotel = _hotel_rules(s, ctx)
     booking = _verify(s, ctx, args, lock=lock)
     if booking.status != "confirmed":
@@ -784,8 +921,8 @@ def _plan_change(
         select(Room).where(Room.hotel_id == ctx.hotel_id, Room.id == booking.room_id)
     ).one()
     cur_ci, cur_co = rules.local_dates(booking.start_at, booking.end_at, hotel)
-    ci = args.new_check_in_date or cur_ci
-    co = args.new_check_out_date or cur_co
+    ci = args.new_check_in or cur_ci
+    co = args.new_check_out or cur_co
     today = rules.hotel_today(now, hotel)
     n = rules.validate_stay_dates(ci, co, today, hotel)
     if args.new_room_type:
@@ -823,7 +960,44 @@ def _plan_change(
         )
     # Keep the guest's current room when it is still free and of the right type.
     free.sort(key=lambda r: (r.id != cur_room.id, r.number))
-    return hotel, booking, rt, free, ci, co, rules.price_total(rt.nightly_price, n)
+    booked = _booked_extras(s, ctx, booking.id)
+    booked_total = sum((b.total_price for b in booked), Decimal("0.00"))
+    cur_n = (cur_co - cur_ci).days
+    if rt.id == cur_room.room_type_id and (ci, co) == (cur_ci, cur_co):
+        room_total = booking.price_total - booked_total
+    else:
+        room_total = rules.price_total(rt.nightly_price, n)
+    requests = args.extras if args.extras is not None else _keep_requests(s, ctx, booked, cur_n)
+    lines = _price_extras(s, ctx, requests, n, booking.adults + booking.children, booked)
+    return hotel, booking, rt, free, ci, co, room_total, lines
+
+
+def _change_quote(
+    kind: str,
+    booking: Booking,
+    rt: RoomType,
+    room: Room,
+    ci: date,
+    co: date,
+    room_total: Decimal,
+    lines: list[ExtraLine],
+) -> ChangeQuote:
+    extras_total = _extras_total(lines)
+    return ChangeQuote(
+        reference=booking.reference,
+        kind=kind,  # type: ignore[arg-type]
+        room_type=rt.name,
+        room_number=room.number,
+        same_room=room.id == booking.room_id,
+        check_in_date=ci,
+        check_out_date=co,
+        nights=(co - ci).days,
+        room_total=room_total,
+        extras=lines,
+        extras_total=extras_total,
+        price_total=room_total + extras_total,
+        previous_price_total=booking.price_total,
+    )
 
 
 def quote_change(
@@ -836,19 +1010,9 @@ def quote_change(
     """BR-30 read-back for ``propose_change``. Writes nothing."""
 
     def fn(s: Session) -> ChangeQuote:
-        _, booking, rt, free, ci, co, price = _plan_change(s, ctx, args, _now(now), lock=False)
-        return ChangeQuote(
-            reference=booking.reference,
-            kind="change",
-            room_type=rt.name,
-            room_number=free[0].number,
-            same_room=free[0].id == booking.room_id,
-            check_in_date=ci,
-            check_out_date=co,
-            nights=(co - ci).days,
-            price_total=price,
-            previous_price_total=booking.price_total,
-        )
+        plan = _plan_change(s, ctx, args, _now(now), lock=False)
+        _, booking, rt, free, ci, co, room_total, lines = plan
+        return _change_quote("change", booking, rt, free[0], ci, co, room_total, lines)
 
     return _run(ctx, fn, engine)
 
@@ -863,17 +1027,19 @@ def change_booking(
     """Confirm-gate write for BR-30: one transaction, booking row locked, re-checked."""
 
     def fn(s: Session) -> BookingSummary:
-        hotel, booking, rt, free, ci, co, price = _plan_change(s, ctx, args, _now(now), lock=True)
+        plan = _plan_change(s, ctx, args, _now(now), lock=True)
+        hotel, booking, rt, free, ci, co, room_total, lines = plan
         start_at, end_at = rules.stay_range(ci, co, hotel)
 
         def write(room: Room) -> Booking:
             booking.room_id = room.id
             booking.start_at = start_at
             booking.end_at = end_at
-            booking.price_total = price
+            booking.price_total = room_total + _extras_total(lines)
             return booking
 
         _on_first_free_room(s, free, write)
+        _store_extras(s, ctx, booking, lines)  # same transaction as the booking (BR-30)
         summary = _summary(s, ctx, hotel, booking)
         _record_write(
             s,
@@ -908,7 +1074,7 @@ def _plan_extend(
         )
     ).one()
     _, cur_co = rules.local_dates(booking.start_at, booking.end_at, hotel)
-    ci, co = cur_co, args.new_check_out_date
+    ci, co = cur_co, args.new_check_out
     if co <= ci:
         raise _fail("min_stay", f"The new checkout must be after {ci.isoformat()}.")
     today = rules.hotel_today(now, hotel)
@@ -932,22 +1098,15 @@ def quote_extend(
     now: datetime | None = None,
     engine: Engine | None = None,
 ) -> ChangeQuote | BookingError:
-    """BR-31 read-back for ``propose_change`` (extension). Writes nothing."""
+    """BR-31 read-back for ``propose_extend``. Writes nothing.
+
+    The extension is a new booking with no extras of its own (decisions.md, 2026-12-14); the
+    guest can add extras to it like to any booking (BR-72).
+    """
 
     def fn(s: Session) -> ChangeQuote:
         _, booking, rt, free, ci, co, price = _plan_extend(s, ctx, args, _now(now), lock=False)
-        return ChangeQuote(
-            reference=booking.reference,
-            kind="extend",
-            room_type=rt.name,
-            room_number=free[0].number,
-            same_room=free[0].id == booking.room_id,
-            check_in_date=ci,
-            check_out_date=co,
-            nights=(co - ci).days,
-            price_total=price,
-            previous_price_total=booking.price_total,
-        )
+        return _change_quote("extend", booking, rt, free[0], ci, co, price, [])
 
     return _run(ctx, fn, engine)
 
