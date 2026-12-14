@@ -1,7 +1,8 @@
 """SQLAlchemy 2 models for the P1 tables (SPEC §6).
 
-The migration in ``migrations/versions/0001_p1_schema.py`` is the source of truth for
-constraints, RLS policies and grants; these models mirror the columns for queries.
+The migrations in ``migrations/versions/`` (``0001_p1_schema.py``, ``0003_doc_versions.py``) are
+the source of truth for constraints, RLS policies and grants; these models mirror the columns for
+queries.
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ from typing import Any
 
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, Numeric, Text, Time, func
-from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 EMBEDDING_DIM = 384
@@ -139,7 +140,11 @@ class Document(Base):
     filename: Mapped[str] = mapped_column(Text)
     kind: Mapped[str] = mapped_column(Text)
     version: Mapped[int] = mapped_column(Integer, server_default="1")
+    # uploaded → processing → ready | failed; ready → superseded when a newer version goes live
     status: Mapped[str] = mapped_column(Text, server_default="uploaded")
+    content_hash: Mapped[str | None] = mapped_column(Text)  # sha256 hex of the uploaded bytes
+    error: Mapped[str | None] = mapped_column(Text)
+    page_count: Mapped[int | None] = mapped_column(Integer)
     uploaded_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
@@ -151,7 +156,12 @@ class DocChunk(Base):
     id: Mapped[uuid.UUID] = _id()
     hotel_id: Mapped[uuid.UUID] = _hotel_id()
     document_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("documents.id"))
+    document_version: Mapped[int] = mapped_column(Integer, server_default="1")
+    section_number: Mapped[str | None] = mapped_column(Text)
     section_title: Mapped[str] = mapped_column(Text, server_default="")
+    page: Mapped[int] = mapped_column(Integer, server_default="1")
+    topic_tags: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{}")
+    language: Mapped[str] = mapped_column(Text, server_default="en")
     content: Mapped[str] = mapped_column(Text)
     embedding: Mapped[Any] = mapped_column(Vector(EMBEDDING_DIM))
     chunk_index: Mapped[int] = mapped_column(Integer)

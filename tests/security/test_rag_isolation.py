@@ -84,11 +84,17 @@ def test_sec02_search_tool_rejects_a_hotel_id_argument(twins, app_engine, hash_e
     assert not out.ok and "[hotel B]" not in out.content
 
 
-def test_sec03_vector_query_filters_by_hotel_before_ranking(twins, app_engine, hash_embedder):
-    """The hotel filter sits inside a MATERIALIZED CTE, ahead of ORDER BY distance."""
-    from hotelflow.rag.retrieve import _SQL
+@pytest.mark.parametrize("variant", ["all_chunks", "topic_filter"])
+def test_sec03_vector_query_filters_by_hotel_before_ranking(
+    variant, twins, app_engine, hash_embedder
+):
+    """The hotel filter sits inside a MATERIALIZED CTE, ahead of ORDER BY distance (both the
+    plain query and the §7.2 topic-filtered one)."""
+    from hotelflow.rag.retrieve import _SQL, _SQL_TOPIC
 
-    sql = str(_SQL)
+    stmt = _SQL if variant == "all_chunks" else _SQL_TOPIC
+    sql = str(stmt)
+    extra = {} if variant == "all_chunks" else {"topics": ["pets"]}
     cte, ranked = sql.split("SELECT id, document_id", 1)
     assert "MATERIALIZED" in cte and "c.hotel_id = :hotel_id" in cte
     assert "ORDER BY embedding <=> :query" in ranked and "hotel_id" not in ranked
@@ -97,11 +103,31 @@ def test_sec03_vector_query_filters_by_hotel_before_ranking(twins, app_engine, h
     vector = hash_embedder.embed_query("dogs")
     with tenant_session(a.id, app_engine) as s:
         plan = "\n".join(
-            s.execute(text(f"EXPLAIN {sql}"), {"hotel_id": a.id, "query": str(vector), "k": 5})
+            s.execute(
+                text(f"EXPLAIN {sql}"),
+                {"hotel_id": a.id, "query": str(vector), "k": 5, **extra},
+            )
             .scalars()
             .all()
         )
     assert "CTE hotel_chunks" in plan
+
+
+def test_sec03_topic_filtered_search_never_returns_other_hotel(twins, app_engine, hash_embedder):
+    """Both hotels have a chunk tagged `pets`; the topic filter still stays inside one hotel."""
+    a, b = twins
+    for hotel, tag in ((a, "A"), (b, "B")):
+        hits = retrieve(
+            hotel.ctx(),
+            "Can I bring my dog?",
+            topic="pets",
+            k=10,
+            threshold=0.0,
+            embedder=hash_embedder,
+            engine=app_engine,
+        )
+        assert hits and all(f"[hotel {tag}]" in h.content for h in hits)
+        assert all("pets" in h.topic_tags for h in hits)
 
 
 def test_ac05_direct_sql_as_app_role_sees_only_own_chunks(twins, app_engine):
@@ -211,3 +237,22 @@ def test_sec05_guests_cannot_change_coverage_or_documents(
                 embedder=hash_embedder,
                 engine=app_engine,
             )
+
+
+def test_sec03_dedupe_is_per_hotel(make_hotel, app_engine, hash_embedder):
+    """The same PDF in two hotels is ingested in both: the hash check can't see across hotels."""
+    from hotelflow.rag.ingest import ingest_pdf
+    from tests.conftest import DEMO_PDF
+
+    a, b = make_hotel(), make_hotel()
+    for h in (a, b):
+        result = ingest_pdf(
+            h.ctx("manager"), DEMO_PDF["sunrise"], embedder=hash_embedder, engine=app_engine
+        )
+        assert result.status == "ready"
+
+
+def test_search_args_accept_only_checklist_topics():
+    assert SearchDocsArgs(query="dogs?", topic="pets").topic == "pets"
+    with pytest.raises(ValueError):
+        SearchDocsArgs(query="dogs?", topic="hotel_id")  # type: ignore[arg-type]

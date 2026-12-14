@@ -1,4 +1,4 @@
-"""Heading-first chunking that keeps section_title (SPEC §7)."""
+"""Heading-first chunking with page, section number and cleaning (SPEC §7.1 stages 3–6, §7.2)."""
 
 from __future__ import annotations
 
@@ -8,10 +8,14 @@ import pytest
 
 from hotelflow.rag.chunking import (
     TOKENS_PER_WORD,
+    chunk_pages,
     chunk_sections,
     chunk_text,
+    clean_pages,
     estimate_tokens,
+    extract_pages,
     extract_pdf_text,
+    split_page_sections,
     split_sections,
 )
 from hotelflow.rag.chunking import Section as S
@@ -89,8 +93,12 @@ def test_wrapped_lines_are_joined_and_times_are_not_headings():
     )
     sections = split_sections(text)
     assert sections == [
-        S("Breakfast", "Breakfast is served from 7:00 am to 10:30 am. 10:30 is the last order."),
-        S("Wi-Fi", "Free."),
+        S(
+            "Breakfast",
+            "Breakfast is served from 7:00 am to 10:30 am. 10:30 is the last order.",
+            number="1",
+        ),
+        S("Wi-Fi", "Free.", number="2"),
     ]
 
 
@@ -139,3 +147,74 @@ def test_token_estimate_is_word_based():
 def test_overlap_must_be_smaller_than_chunk():
     with pytest.raises(ValueError):
         chunk_sections([S("T", "x")], chunk_tokens=50, overlap_tokens=50)
+
+
+# --------------------------------------------------------------- Day 3: §7.1 stages 3-6, §7.2
+
+
+@pytest.mark.parametrize(
+    ("pdf", "expected"),
+    [
+        # (section number, title, page) from answer_key.md and the PDF layout.
+        (
+            "sunrise-inn-policies.pdf",
+            {("5", "Pets", 1), ("6", "Parking", 2), ("12", "Quiet Hours", 2), ("14", "Contact", 3)},
+        ),
+        (
+            "lakeview-retreat-policies.pdf",
+            {("5", "Parking", 1), ("6", "Smoking", 2), ("13", "Contact", 2)},
+        ),
+    ],
+)
+def test_demo_chunks_carry_section_number_and_page(pdf, expected):
+    chunks = chunk_pages(extract_pages(SEED / pdf))
+    meta = {(c.section_number, c.section_title, c.page) for c in chunks}
+    assert expected <= meta
+    intro = chunks[0]
+    assert intro.section_number is None and intro.page == 1
+
+
+def test_demo_pdf_pages_match_page_count():
+    assert len(extract_pages(SEED / "sunrise-inn-policies.pdf")) == 3
+
+
+def test_clean_removes_page_numbers_and_repeated_headers_and_footers():
+    pages = [
+        "Grand Hotel   Policies\n1. Pets\nNo   pets.\nPage 1 of 2\nConfidential",
+        "Grand Hotel Policies\n2. Parking\nFree parking.\nPage 2 of 2\nConfidential",
+    ]
+    assert clean_pages(pages) == ["1. Pets\nNo pets.", "2. Parking\nFree parking."]
+
+
+def test_clean_keeps_everything_on_a_single_page():
+    assert clean_pages(["Title\n1. Pets\nNo pets."]) == ["Title\n1. Pets\nNo pets."]
+
+
+def test_section_spanning_pages_starts_where_its_heading_is():
+    pages = ["Doc\n1. Pets\nNo pets.", "Service dogs welcome.\n2. Parking\nFree."]
+    sections = split_page_sections(pages)
+    assert [(s.number, s.title, s.page) for s in sections] == [
+        ("1", "Pets", 1),
+        ("2", "Parking", 2),
+    ]
+    assert sections[0].text == "No pets. Service dogs welcome."
+
+
+def test_window_page_is_the_page_of_its_first_sentence():
+    page1 = " ".join(f"Pool rule {i} is short." for i in range(40))
+    page2 = " ".join(f"Towel rule {i} is short." for i in range(40))
+    chunks = chunk_pages([f"Doc\n1. Pool\n{page1}", page2], chunk_tokens=100, overlap_tokens=10)
+    assert chunks[0].page == 1 and chunks[-1].page == 2
+    assert all(c.section_number == "1" for c in chunks)
+
+
+def test_no_headings_means_one_section_per_page():
+    sections = split_page_sections(["Inn rules\nBe kind to staff.", "Breakfast at eight."])
+    assert [(s.title, s.page, s.text) for s in sections] == [
+        ("Inn rules (page 1)", 1, "Be kind to staff."),
+        ("Inn rules (page 2)", 2, "Breakfast at eight."),
+    ]
+
+
+def test_markdown_heading_has_no_section_number():
+    assert [s.number for s in split_sections("# Spa\nOpen.\n4. Pool\nWarm.")] == [None, "4"]
