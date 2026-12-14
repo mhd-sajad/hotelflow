@@ -205,7 +205,7 @@ jobs:
           if-no-files-found: ignore
 
   web:
-    name: web (lint, build)
+    name: web (lint, test, build)
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -224,5 +224,7 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Lint
         run: pnpm lint
+      - name: Unit tests (vitest)
+        run: pnpm test
       - name: Build (includes tsc)
         run: pnpm build

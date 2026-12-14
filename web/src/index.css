@@ -1,21 +1,131 @@
-:root {
-  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  color: #1f2937;
-  background: #f9fafb;
+/*
+ * HotelFlow design tokens: "an Indian hotel's front desk" (see .claude/skills/hotelflow-ui/SKILL.md).
+ * Every colour is a CSS variable; the theme is `data-theme` on <html> ("light" | "dark"), set
+ * before first paint by the script in index.html and switched by <ThemeToggle>.
+ * Contrast (WCAG 2.1) was checked for every text/background pair listed in the skill.
+ */
+@import 'tailwindcss';
+@import '@fontsource/spectral/500.css';
+@import '@fontsource/spectral/600.css';
+@import '@fontsource/spectral/700.css';
+@import '@fontsource-variable/figtree';
+
+:root,
+[data-theme='light'] {
+  color-scheme: light;
+  --bg: #f3f5f4;
+  --surface: #ffffff;
+  --surface-2: #e8ecea; /* wells, hover, the key-rack board */
+  --ink: #1b2140; /* main text */
+  --muted: #545b76; /* secondary text, 6.1:1 on bg */
+  --line: #cdd3d0; /* dividers (decorative) */
+  --line-strong: #878da6; /* input borders, 3:1 on bg */
+  --primary: #e3a21a; /* marigold: primary actions only, never text on light */
+  --primary-hover: #cf9012;
+  --on-primary: #1b2140;
+  --primary-soft: #fbefd3; /* marigold wash */
+  --accent-ink: #8a5a00; /* marigold-family text and links, 5.4:1 on bg */
+  --success: #5e7a55; /* henna fill */
+  --on-success: #ffffff;
+  --success-ink: #4a6343; /* henna text, 6.1:1 on bg */
+  --success-soft: #e3ebdf;
+  --error: #b83a2e; /* sindoor fill and text */
+  --on-error: #ffffff;
+  --error-ink: #a0442f;
+  --error-soft: #f6e0dd;
+  --focus: #8a5a00;
+  --brass: #b88a2e; /* key-rack hooks */
+  --stripe: #1b2140; /* key-card magnetic stripe */
+  --shadow: 0 1px 2px rgb(27 33 64 / 0.06), 0 2px 8px rgb(27 33 64 / 0.06);
 }
 
-body {
-  margin: 0;
-  min-height: 100vh;
-  display: grid;
-  place-items: center;
+[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #12162b;
+  --surface: #1c2140;
+  --surface-2: #262c52;
+  --ink: #edeef5;
+  --muted: #a6abc8;
+  --line: #363d6b;
+  --line-strong: #6a71a3;
+  --primary: #f0b43c;
+  --primary-hover: #f5c463;
+  --on-primary: #12162b;
+  --primary-soft: #3a3326;
+  --accent-ink: #f0b43c;
+  --success: #9dbf91;
+  --on-success: #12162b;
+  --success-ink: #9dbf91;
+  --success-soft: #24332a;
+  --error: #f08a7e;
+  --on-error: #12162b;
+  --error-ink: #f08a7e;
+  --error-soft: #3f2530;
+  --focus: #f0b43c;
+  --brass: #d6a94a;
+  --stripe: #070914;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 2px 10px rgb(0 0 0 / 0.25);
 }
 
-.placeholder {
-  text-align: center;
-  padding: 2rem;
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-on-primary: var(--on-primary);
+  --color-primary-soft: var(--primary-soft);
+  --color-accent-ink: var(--accent-ink);
+  --color-success: var(--success);
+  --color-on-success: var(--on-success);
+  --color-success-ink: var(--success-ink);
+  --color-success-soft: var(--success-soft);
+  --color-error: var(--error);
+  --color-on-error: var(--on-error);
+  --color-error-ink: var(--error-ink);
+  --color-error-soft: var(--error-soft);
+  --color-focus: var(--focus);
+  --color-brass: var(--brass);
+  --color-stripe: var(--stripe);
+  --shadow-card: var(--shadow);
+  --font-sans: 'Figtree Variable', 'Figtree', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-display: 'Spectral', Georgia, 'Times New Roman', serif;
 }
 
-.placeholder h1 {
-  margin-bottom: 0.5rem;
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    @apply bg-bg font-sans text-ink antialiased;
+    transition: background-color 150ms ease;
+  }
+  h1,
+  h2,
+  h3 {
+    @apply font-display;
+  }
+  :focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@utility num {
+  /* Prices, references, room numbers: digits line up (tabular figures). */
+  font-variant-numeric: tabular-nums lining-nums;
 }
