@@ -2,14 +2,14 @@
 
 Working rules for the coding agent. Read this first, every session.
 
-> v1.3, 12 Dec 2026. Matches SPEC.md v1.9.
+> v1.4, 14 Dec 2026. Matches SPEC.md v1.9.
 
 ## 1. Source of truth
 
 - **`SPEC.md` is the source of truth.** If code and spec disagree, the spec wins until the spec is changed on purpose. Never "fix" the spec silently to match code.
 - Rules are numbered: `BR-` (business), `SEC-` (security), `AC-` (acceptance). Cite them in tests, commit messages and PR descriptions (e.g. `test_br12_exclusion_constraint`, `feat(booking): BR-30 change dates`).
 - **Tests first.** For any BR/SEC/AC rule, write the failing test, then the code.
-- **Decision log:** every implementation choice that the spec does not dictate goes in `docs/decisions.md` with date, choice, reason, alternatives. Do this in the same commit as the change.
+- **Decision log:** every implementation choice that the spec does not dictate goes in `docs/decisions.md` with date, choice, reason, alternatives. Do this in the same commit as the change. Add new rows at the **bottom** of the table (rows up to Day 3 stay newest first; don't re-sort them).
 - If the spec is ambiguous or silent, stop and ask; do not invent business behaviour.
 
 ## 2. Scope and priority
@@ -170,7 +170,7 @@ uv run ruff check . && uv run ruff format --check .
 uv run mypy hotelflow                     # non-strict, report-only for now
 uv run pytest tests/unit tests/security tests/concurrency tests/integration   # LLM mocked
 uv run pytest -m llm tests                # real-LLM tests (GROQ_API_KEY), CI `evals` job
-uv run python evals/run_deepeval.py       # agent evals → MLflow
+uv run --group evals python evals/run_agent_evals.py  # reservation Level 3 (core; --subset all; --dry-run) → MLflow
 uv run --group evals python evals/run_retrieval.py  # Level 1 retrieval (no LLM) → MLflow
 uv run --group evals python evals/run_ragas.py   # RAG Levels 1–2 (core subset; --subset all) → MLflow
 uv run --group notebooks python notebooks/smoke.py  # notebooks on a mocked LLM (CI only; --force)

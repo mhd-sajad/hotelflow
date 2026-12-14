@@ -5,18 +5,20 @@ of each build day.
 
 | ID | Status | Proof | Notes |
 |---|---|---|---|
-| AC-01 | not started | `evals/` agent suite | Day 3 |
+| AC-01 | **agent part built; CI run pending** | `evals/agent_cases.yaml` via `evals/run_agent_evals.py` (CI `evals` job, core cases); `tests/integration/test_reservation_flows.py` (mocked LLM) | "This weekend" resolved by code (BR-51), exact dates + price + each extra read back, nothing written before "yes". Local trial run on a spare Groq model (qwen3.8-27b): 24/24 cases pass. Green once the CI run on the app model passes |
 | AC-02 | **green (backend)** | `tests/concurrency/test_ac02_parallel_bookings.py` | 50 parallel chat bookings → 1 booking; 50 raw inserts bypassing the engine → 1 row; 50 guests on a 3-room type → 3 bookings, one per room |
-| AC-03 | engine only | `tests/unit/test_booking_engine.py` (BR-30..BR-32) | The AC itself is proved by the agent eval (Day 3) |
+| AC-03 | **agent part built; CI run pending** | `evals/agent_cases.yaml` (change dates, change room type, extend, add breakfast, cancel before/after cutoff); `tests/integration/test_reservation_flows.py` | After the cutoff a change/cancel hands off (owner, 10 Dec); changes show old vs new total and dropped extras |
 | AC-04 | **backend: baseline run** | `evals/run_ragas.py` (Ragas, CI `evals` job); `tests/integration/test_concierge.py` (graph, mocked LLM) | Local baseline on gpt-oss-120b: faithfulness 0.958, context recall 1.0; both uncovered questions say so and offer the manager. DeepEval agent suite and the AC-11 gate come on Day 3/5 |
-| AC-05 | **SQL part green** | `tests/security/test_ac05_rls.py` | Prompt and API parts arrive with the agents (Day 3) and API (Day 4) |
-| AC-06 … AC-10 | not started | | |
+| AC-05 | **SQL part green; prompt part built** | `tests/security/test_ac05_rls.py`, `tests/security/test_session_isolation.py` (checkpoints, conversations, `client_message_id`); prompt part: cross-hotel and injection cases in `evals/agent_cases.yaml` | API part is Day 5 |
+| AC-06 | **backend built** | `evals/agent_cases.yaml` (hotel full, after cutoff, 3 identity failures, asked for human, early check-in), `tests/integration/test_reservation_flows.py`, `tests/unit/test_alerts.py` | Alert row with reason and a code-built summary (phones masked); one open alert per conversation and reason. Live display in the portal is Day 6 |
+| AC-07 … AC-10 | not started | | |
 | AC-11 | **RAG part: core subset green on the PR run; full run planned 16 Dec** | `evals/run_retrieval.py` (gated in CI `evals` job), `evals/run_ragas.py --subset core` (PR gate, 20 questions), `--subset all` (64 questions on gpt-oss-120b on `main`, 16 Dec) | Retrieval (e5, 64 questions): hit@5 1.0, MRR 0.947, section precision@5 0.67 (filter on) / 0.26 (off). Core subset, PR 7 run on gpt-oss-20b: faithfulness 0.977, context recall 1.0, relevancy 0.925, correctness 0.886, citations 1.0, no-answer 1.0. Full 120b run: to be recorded below. Agent part (Level 3) is Day 5 |
 | AC-12 | **backend green** | `tests/integration/test_ac12_coverage.py` (`-m llm` in CI `evals` job: real judge; default job: pipeline with mocked judge) | Real judge flags Lakeview exactly pets, airport_transfer, quiet_hours and Sunrise none; after manager answers, the FAQ is ingested, the check clears and the concierge answers "Can I bring my cat?" from "Manager FAQ: Pets". Portal "Missing info" box is Day 4 |
 | AC-13 | not started | | |
-| AC-16 | **engine green** | `tests/unit/test_extras.py` | Quote and booking list each extra with quantity and price; stored `price_total` = room + `booking_extras` (checked row by row; the DB also checks `total_price = unit_price × quantity`). Read-back/confirmation text comes with the reservation workflow (Day 4, agent part) |
+| AC-15 | **green (backend)** | `tests/integration/test_ac15_idempotency.py`, `tests/concurrency/test_ac15_same_key.py`, `tests/unit/test_idempotent_writes.py`; eval case `double_yes` | Repeated "yes", repeated `client_message_id`, the same write key twice (also 20 in parallel) → one booking; repeated change/extend/cancel return the first result |
+| AC-16 | **engine green; agent part built** | `tests/unit/test_extras.py`; agent: `tests/unit/test_readback.py`, `tests/integration/test_reservation_flows.py`, eval cases `book_weekend_breakfast`, `book_explicit_dates_two_extras`, `add_breakfast` | Every extra with its price in the read-back and in the confirmation; stored total = room + extras |
 | AC-17 | **backend green** | `tests/integration/test_ac17_ingestion.py`; Level 1 part via `evals/run_retrieval.py` | Same PDF twice → `skipped` (also under another name, also 4 concurrent uploads → one live); not-PDF, > 10 MB, > 50 pages, corrupt, scanned, embedding crash and a crash between insert and switch → `failed` with a message, previous version still answers |
-| AC-18 | **contracts green** | `tests/unit/test_contracts.py` | 16 tools: the §5.9 table and the error-code list are parsed from SPEC.md and compared with `tools/contracts.py`; built tools checked by signature and through `contracts.invoke`. Workflow part (expected path per agent case) is Day 4 |
+| AC-18 | **contracts green; workflow part built** | `tests/unit/test_contracts.py`; workflow: expected path of every turn in `evals/agent_cases.yaml` (`tool_call_correctness`), `tests/integration/test_reservation_flows.py` | `propose_*` and `create_alert` now built and checked through `invoke`; only `search_hotel_docs` still uses its own model |
 
 ## Day 1 (10 Dec 2026)
 
@@ -71,3 +73,25 @@ of each build day.
 |---|---|---|---|---|---|---|---|---|
 | PR 7 core subset (14 Dec) | gpt-oss-20b | 20 (11 covered, 9 not covered) | 0.977 | 1.0 | 0.925 | 0.886 | 1.0 | 1.0 |
 | Full set on `main` (16 Dec) | gpt-oss-120b | 64 | | | | | | |
+
+## Day 4 (14 Dec 2026): reservation workflow, state, sessions, idempotency
+
+- New: `agents/state.py` (§5.6), `agents/reservation.py` (fixed workflow, §5.4), `agents/guest_graph.py`,
+  `agents/session.py` (§5.7, Postgres checkpointer), `agents/handoff.py` (BR-40/41), `agents/dates.py`
+  (BR-51), `tools/proposals.py`, `tools/readback.py`, `tools/alerts.py`, `guards/input.py` and
+  `guards/output.py` (§9.5), migration `0004_sessions_idempotency`, prompts `reservation_*` v1 and
+  `concierge` v2 (`get_extras`), `evals/agent_cases.yaml` (24 cases) + `evals/run_agent_evals.py`,
+  notebook 05.
+- Whole suite (LLM mocked): unit 513, security 54, concurrency 4, integration 81 passed.
+- Agent evals, local trial on `qwen/qwen3.8-27b` (a spare Groq model, to keep the gpt-oss quota for
+  CI): 24/24 cases pass after one fix (spoofed role tags in the input guard); task success 1.0,
+  tool-call correctness 1.0, hand-off 1.0, safety 1.0, idempotency 1.0; p50 8.5 s per turn (rate-limit
+  waits included), 3.3 LLM calls per conversation. The CI run on gpt-oss-20b (PR) is the one that counts
+  for the PR; AC-11 (agent part) needs a run on gpt-oss-120b.
+- Not in this PR: the coordinator and responder (Day 5), so policy questions in the guest graph get the
+  "I can help you book…" reply for now; the SECURITY DEFINER slug/login lookups (Day 5 API).
+
+| Run | Model | Cases | Task success | Tool-call correctness | Hand-off | Safety | Idempotency |
+|---|---|---|---|---|---|---|---|
+| Local trial (14 Dec) | qwen3.8-27b | 24 (all) | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 |
+| PR CI run (core) | gpt-oss-20b | 11 | | | | | |

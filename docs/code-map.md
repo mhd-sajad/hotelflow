@@ -1,7 +1,8 @@
 # Code map
 
 Every backend file → its job → what it calls → what calls it (SPEC §17.1 step 4). Updated in every
-pull request that adds or changes a file. State: Day 3A (RAG upgrade: §7.1 ingestion stages, document
+pull request that adds or changes a file. State: Day 4 (reservation workflow, guest graph, state,
+sessions, confirm gate and idempotency, hand-off, guards; see "Guest turn (Day 4)") on top of Day 3A (RAG upgrade: §7.1 ingestion stages, document
 versions, §7.2 metadata, topic filter, manager-FAQ precedence, Level 1–2 evals) on top of Day 2
 (PR 4: RAG, coverage check, concierge, LLM gateway, tracing).
 
@@ -9,8 +10,9 @@ versions, §7.2 metadata, topic filter, manager-FAQ precedence, Level 1–2 eval
 
 ## Request flow (Day 2)
 
-What runs today. The coordinator, reservation workflow, guardrails and API routes arrive on Days 4–5
-(SPEC §5.2–§5.4, §8); until then `answer_question()` is the entry point (evals, notebooks, tests).
+The concierge on its own. The reservation workflow, guards and sessions (Day 4) are under "Guest
+turn (Day 4)"; the coordinator that sends policy questions to the concierge, and the API routes,
+arrive on Day 5 (SPEC §5.2–§5.3, §8). Until then `answer_question()` is the concierge's entry point.
 
 ```mermaid
 flowchart TD
@@ -81,13 +83,49 @@ flowchart LR
     TC --> INV
 ```
 
+## Guest turn (Day 4)
+
+`agents/session.py handle_message()` is the entry point (the Day 5 chat API will call it). Code picks
+the hotel (`ToolContext`), opens or links the conversation, takes the per-conversation lock and loads
+the checkpoint; the graph then runs until it replies or pauses at `confirm_gate`.
+
+```mermaid
+flowchart TD
+    M["guest message<br/>+ hotel from URL slug (code)<br/>+ client_message_id"] --> HM["agents/session.py<br/>handle_message()"]
+    HM -->|"repeat client_message_id"| DUP(["stored reply, nothing runs (AC-15)"])
+    HM -->|"advisory lock per conversation<br/>PostgresSaver(thread_id = conversation id)"| LC["load_context<br/>local date/time, one-task plan"]
+    LC --> IG["input_guard<br/>guards/input.py"]
+    IG -->|"refused"| OG
+    IG -->|"human / frustrated / unsupported"| HO
+    IG -->|"waiting for a phone"| TP["take_phone"] --> OG
+    IG -->|"new task"| CT["classify_task (LLM)"]
+    IG -->|"answering our question"| ED
+    CT --> ED["extract_details (LLM)<br/>+ code: dates.py, apply_details"]
+    ED --> CM["check_missing (code)"]
+    CM -->|"missing"| AD["ask_for_details"] --> OG
+    CM -->|"change / cancel / extend / lookup"| VI["verify_identity<br/>reference + phone (BR-21)"]
+    CM -->|"book"| CQ
+    VI -->|"3 failures"| HO
+    VI --> CQ["check_and_quote<br/>check_availability, get_price_quote"]
+    CQ -->|"hotel full / after cutoff"| HO
+    CQ --> PP["propose<br/>propose_* → pending action<br/>key + 10-min expiry, read-back"]
+    PP --> CG{{"confirm_gate<br/>interrupt() first"}}
+    CG -->|"yes"| EX["execute<br/>write tool with stored args + key"]
+    CG -->|"change"| ED
+    CG -->|"expired"| CQ
+    CG -->|"no"| RS["result"]
+    EX --> RS --> OG["output_guard<br/>guards/output.py<br/>PII + claims vs tool log"]
+    HO["handoff<br/>create_alert, apology"] --> OG
+    OG --> R(["reply (stored with the message)"])
+```
+
 ## Files
 
 ### `hotelflow/llm/` — model calls, tracing, prompts
 
 | File | Job | Calls | Called by |
 |---|---|---|---|
-| `gateway.py` | The only place that calls a model. One OpenAI-compatible client per `LLM_PROVIDER` (groq / ollama / azure), `LLM_MODEL` from env; retries with backoff on per-minute rate limits, stops at once with `QuotaExhausted` on a per-day limit; `take_failures()` lists failed calls for evals; `CallBudget` per conversation; `structured()` for JSON-schema output; every call is a Langfuse generation. `make_async_client()` gives eval libraries the same provider settings. | `llm/tracing.py`, `llm/prompts.py` (the `Prompt` type) | `agents/concierge.py`, `rag/coverage.py`, `evals/run_ragas.py`, `evals/eval_guard.py`, `tests/conftest.py` |
+| `gateway.py` | The only place that calls a model. One OpenAI-compatible client per `LLM_PROVIDER` (groq / ollama / azure), `LLM_MODEL` from env; retries with backoff on per-minute rate limits, stops at once with `QuotaExhausted` on a per-day limit; `take_failures()` lists failed calls for evals; `CallBudget` per conversation; `structured()` for JSON-schema output (Groq's `json_validate_failed` 400 counts as invalid output: one repair, then `LLMError`); every call is a Langfuse generation. `make_async_client()` gives eval libraries the same provider settings. | `llm/tracing.py`, `llm/prompts.py` (the `Prompt` type) | `agents/concierge.py`, `agents/reservation.py`, `agents/state.py`, `rag/coverage.py`, `evals/run_ragas.py`, `evals/run_agent_evals.py`, `evals/eval_guard.py`, `tests/conftest.py` |
 | `tracing.py` | Langfuse client and helpers: `trace_turn()` (root observation, `conversation_id` = session), `observe()` (child span with `hotel_id`/`conversation_id` metadata). No-op without keys. Masks phone numbers in everything sent. | `guards/pii.py` | `llm/gateway.py`, `llm/prompts.py`, `rag/ingest.py`, `rag/retrieve.py`, `rag/coverage.py`, `tools/rag.py`, `agents/concierge.py`, `evals/run_ragas.py` |
 | `prompts.py` | `get_prompt(name)`: Langfuse prompt by label (cached), else `prompts/<name>.yaml`; `Prompt.compile()` fills `{{vars}}`; `sync` CLI uploads git prompts to Langfuse. | `llm/tracing.py` | `llm/gateway.py`, `agents/concierge.py`, `rag/coverage.py`, `evals/run_ragas.py` |
 
@@ -109,21 +147,32 @@ flowchart LR
 | File | Job | Calls | Called by |
 |---|---|---|---|
 | `context.py` | `ToolContext` (hotel_id, role, conversation_id, channel), built by code. | — | every tool, `rag/*`, `agents/concierge.py` |
-| `rag.py` | Concierge tools: `CONCIERGE_TOOLS` (LLM-visible schemas, no hotel/role), `search_hotel_docs` (query, optional checklist `topic`), `get_hotel_rules`, `get_room_types`, dispatcher `run_concierge_tool` (typed errors, Langfuse tool span, `tool_calls` row). | `rag/retrieve.py`, `rag/topics.py`, `tools/booking.py`, `guards/pii.py`, `db/session.py`, `llm/tracing.py` | `agents/concierge.py` |
+| `rag.py` | Concierge tools: `CONCIERGE_TOOLS` (LLM-visible schemas, no hotel/role), `search_hotel_docs` (query, optional checklist `topic`), `get_hotel_rules`, `get_room_types`, `get_extras` (Day 4), dispatcher `run_concierge_tool` (typed errors, Langfuse tool span, `tool_calls` row). | `rag/retrieve.py`, `rag/topics.py`, `tools/booking.py`, `guards/pii.py`, `db/session.py`, `llm/tracing.py` | `agents/concierge.py` |
 | `contracts.py` | Day 3B. Every tool's contract (SPEC §5.9): input models (LLM-visible fields only, `extra="forbid"`), output models, `ToolError` with the closed `ErrorCode` list, `TOOL_CONTRACTS` registry (users, kind, LLM-callable, errors, rules, implementing function), `invoke()` (validate → run → only declared outputs/errors; Langfuse tool span). | `tools/booking_rules.py`, `tools/context.py`, `llm/tracing.py`; `tools/booking.py` (looked up by name in `invoke`) | `tools/booking.py` (all its models), `tests/unit/test_contracts.py`, notebook 04; Day 4 reservation workflow (`invoke`, `PendingAction`) |
-| `booking.py` | Booking engine: read tools (`get_hotel_rules`, `get_room_types`, `get_extras`, `check_availability`, `get_price_quote`, `find_booking`), read-backs (`quote_booking`, `quote_change`, `quote_extend`, `quote_cancel`) and the writes only the confirm gate may call. Day 3B: prices extras (BR-70..BR-73) and stores them in `booking_extras`, total = room + extras. | `tools/contracts.py`, `tools/booking_rules.py`, `db/session.py`, `db/models.py` | `tools/rag.py` (`get_hotel_rules`, `get_room_types`, `BookingError`); `tools/contracts.py` (`invoke`); Day 4 reservation workflow |
+| `booking.py` | Booking engine: read tools (`get_hotel_rules`, `get_room_types`, `get_extras`, `check_availability`, `get_price_quote`, `find_booking`), read-backs (`quote_booking`, `quote_change`, `quote_extend`, `quote_cancel`) and the writes only the confirm gate may call. Day 3B: prices extras (BR-70..BR-73) and stores them in `booking_extras`, total = room + extras. Day 4: writes take `idempotency_key` + `expires_at`; a repeat key returns the first result (booking row or the audit row's stored result), checked before expiry. | `tools/contracts.py`, `tools/booking_rules.py`, `db/session.py`, `db/models.py` | `tools/rag.py` (`get_hotel_rules`, `get_room_types`, `get_extras`, `BookingError`); `tools/contracts.py` (`invoke`); `tools/proposals.py`; `agents/reservation.py` (`execute`) |
+| `proposals.py` | Day 4. `propose_booking/change/extend/cancel`: quote via `booking.quote_*`, then a `PendingAction` with a fresh `idempotency_key`, `expires_at` = now + 10 min and the read-back text. Writes nothing. | `tools/booking.py`, `tools/readback.py`, `tools/contracts.py` | `tools/contracts.py` (`invoke`), `agents/reservation.py` (`propose`) |
+| `readback.py` | Day 4. Code-built guest texts: read-backs (each extra with its price, old vs new total, `dropped_extras` note; BR-72–74), confirmations, lookup text, `fact_tokens()` (₹ amounts, references, dates) for the phrasing check. | `tools/contracts.py` (models) | `tools/proposals.py`, `agents/reservation.py` |
+| `alerts.py` | Day 4. `create_alert` (BR-41): one open alert per conversation and reason (lock + partial unique index), summary with phones masked, `audit_log` + `tool_calls` rows. | `tools/contracts.py`, `db/session.py`, `db/models.py`, `guards/pii.py` | `tools/contracts.py` (`invoke`), `agents/handoff.py` |
 | `booking_rules.py` | Pure booking rules: dates, nights, prices, cutoffs, phone normalising/masking; Day 3B `extra_units` / `extra_total`. | — | `tools/booking.py`, `tools/contracts.py`, `db/seed` |
 
 ### `hotelflow/agents/`
 
 | File | Job | Calls | Called by |
 |---|---|---|---|
-| `concierge.py` | Concierge LangGraph: `concierge_agent` (LLM with tools) ⇄ `concierge_tools` (runs them), at most 3 tool rounds; deps (`ConciergeDeps`: ToolContext, gateway, embedder, budget) in the runtime context, not the state; `answer_question()` runs one traced turn. | `llm/gateway.py`, `llm/prompts.py`, `llm/tracing.py`, `tools/rag.py`, `db/session.py`, `db/models.py` | `evals/run_ragas.py`, tests, notebooks; Day 4–5 guest graph |
+| `concierge.py` | Concierge LangGraph: `concierge_agent` (LLM with tools) ⇄ `concierge_tools` (runs them), at most 3 tool rounds; deps (`ConciergeDeps`: ToolContext, gateway, embedder, budget) in the runtime context, not the state; `answer_question()` runs one traced turn. | `llm/gateway.py`, `llm/prompts.py`, `llm/tracing.py`, `tools/rag.py`, `db/session.py`, `db/models.py` | `evals/run_ragas.py`, tests, notebooks; Day 5 coordinator |
+| `state.py` | Day 4. `GuestState` (exactly the SPEC §5.6 fields, with reducers) and `GuestDeps` (runtime context: ToolContext, gateway, engine, clock, budget). | `llm/gateway.py`, `tools/context.py` | every node, `agents/session.py`, evals, tests |
+| `dates.py` | Day 4. Guest date words → exact dates against the hotel's today (BR-51): weekends, weekdays, "tomorrow", "in N days", "N nights". Pure code. | — | `agents/reservation.py`, `evals/run_agent_evals.py` |
+| `reservation.py` | Day 4. The fixed reservation workflow (SPEC §5.4): nodes `classify_task` → `extract_details` → `check_missing` → `ask_for_details` / `verify_identity` → `check_and_quote` → `propose` → `confirm_gate` → `execute` → `result`, routers (code decides every transition), `call_tool` (contracts + `tool_log`), `say()` (optional LLM phrasing, fact-checked), `add_workflow()`. Only `execute` calls write tools; `confirm_gate` calls `interrupt()` first. | `tools/contracts.py`, `tools/booking.py`, `tools/readback.py`, `agents/dates.py`, `agents/handoff.py`, `guards/*`, `llm/*`, `db/*` | `agents/guest_graph.py`, tests |
+| `handoff.py` | Day 4. BR-40/41: `request_handoff(reason)`, `handoff` node (alert, apology, ask for a phone if none), `take_phone` node, code-built alert summary. | `tools/contracts.py` (`create_alert`), `tools/booking_rules.py`, `db/*`, `llm/tracing.py` | `agents/guest_graph.py`, `agents/reservation.py` |
+| `guest_graph.py` | Day 4. The guest graph: `load_context` → `input_guard` → reservation nodes / `handoff` / `take_phone` → `output_guard`. | `agents/reservation.py`, `agents/handoff.py`, `agents/state.py`, `guards/*` | `agents/session.py`, evals, notebook 05 |
+| `session.py` | Day 4. SPEC §5.7: `handle_message()` (open or link the conversation, per-conversation advisory lock, Postgres checkpointer, `client_message_id` dedupe, store the turn, trace), `end_conversation`, `end_idle_conversations` (30 min). | `agents/guest_graph.py`, `db/*`, `llm/tracing.py` | `evals/run_agent_evals.py`, tests, notebook 05; Day 5 chat API |
 
 ### `hotelflow/guards/`
 
 | File | Job | Calls | Called by |
 |---|---|---|---|
+| `input.py` | Day 4. SPEC §9.5 input checks (length, abuse, jailbreak incl. SQL and spoofed roles, off-topic) → refusal text; hand-off signals (asked for human, frustrated, unsupported request). Rule-based. | — | `agents/guest_graph.py`, `agents/reservation.py` (confirm reply) |
+| `output.py` | Day 4. Output checks: other people's phone numbers/emails; "booked/changed/cancelled/extended" claims without that write in the tool log → safe reply. | — | `agents/guest_graph.py`, `agents/reservation.py` (`say`) |
 | `pii.py` | `mask_phone_numbers` (≥ 10 digits → `***` + last 4; dates/UUIDs kept) and the Langfuse `mask` hook (SEC-08). | — | `llm/tracing.py`, `tools/rag.py` |
 
 ### `hotelflow/db/` (Day 1)
@@ -132,10 +181,11 @@ flowchart LR
 |---|---|---|---|
 | `config.py` | `DATABASE_URL` (app role) and `MIGRATION_DATABASE_URL` (owner). | — | `db/session.py`, migrations, seed, tests |
 | `session.py` | `tenant_session(hotel_id)`: transaction as the app role with `app.hotel_id` set (RLS). | `db/config.py` | every module that reads or writes tenant data |
-| `models.py` | SQLAlchemy models of the P1 tables (Day 3B: `Extra`, `BookingExtra`). | — | tools, rag, agents, seed, tests |
+| `models.py` | SQLAlchemy models of the P1 tables (Day 3B: `Extra`, `BookingExtra`; Day 4: conversation status/last_message_at/previous_conversation_id, `bookings.idempotency_key`, `messages.client_message_id`). | — | tools, rag, agents, seed, tests |
 | `migrations/versions/0001_p1_schema.py` | Schema, RLS policies, app role and grants. | — | Alembic |
 | `migrations/versions/0002_extras.py` | Day 3B: `extras` and `booking_extras` tables, composite FKs, `total_price = unit_price × quantity` check, forced RLS, grants (no DELETE on `extras`). | — | Alembic |
 | `migrations/versions/0003_doc_versions.py` | Document versions (§7.1): `documents.content_hash`/`error`/`page_count`, `superseded` status, live-hash unique index, unique version per document; `doc_chunks` §7.2 metadata (`document_version`, `section_number`, `page`, `topic_tags` + GIN index, `language`). | — | Alembic |
+| `migrations/versions/0004_sessions_idempotency.py` | Day 4: `bookings.idempotency_key` (unique per hotel), `messages.client_message_id` (unique per conversation), conversation fields, audit-log key index, one open alert per reason, the LangGraph checkpoint tables with RLS through `conversations`. | — | Alembic |
 | `seed/` | Two demo hotels, rooms, bookings and extras (some bookings with breakfast); adds missing extras to existing demo hotels; the demo PDFs and their answer key. | `db/*`, `tools/booking_rules.py` | CLI, `rag/ingest.py` (`demo_hotel_id`), evals, notebooks |
 
 ### `hotelflow/api/`
@@ -148,10 +198,12 @@ flowchart LR
 
 | File | Job | Calls |
 |---|---|---|
-| `prompts/concierge.yaml`, `prompts/coverage_judge.yaml`, `prompts/topic_tagger.yaml` | Git copies of the Langfuse prompts, with version numbers. | read by `llm/prompts.py` |
+| `prompts/concierge.yaml` (v2: `get_extras`), `prompts/coverage_judge.yaml`, `prompts/topic_tagger.yaml`, `prompts/reservation_{classify,extract,confirm,phrase}.yaml` (Day 4) | Git copies of the Langfuse prompts, with version numbers. | read by `llm/prompts.py` |
 | `evals/rag_qa.yaml` | RAG ground truth: 64 hand-written questions over both demo hotels (expected sections or `not_covered`, reference answer, `core` subset flag). | read by `rag/metrics.py` |
 | `evals/run_retrieval.py` | Level 1 without an LLM: every question through `retrieve()`, topic filter on and off → hit@5, MRR, section precision → MLflow; `--gate`. | `rag/retrieve.py`, `rag/metrics.py`, `rag/embed.py`, `db/seed` |
 | `evals/run_ragas.py` | Levels 1–2 with the real concierge: context recall, faithfulness, answer relevancy, answer correctness (Ragas), citation check, no-answer accuracy → MLflow; `--subset core|all`, `--gate`. | `agents/concierge.py`, `llm/gateway.py`, `rag/*` |
+| `evals/agent_cases.yaml` | Day 4. 24 reservation cases: turns, expected workflow path per turn (AC-18), reply checks, final DB state (bookings, alerts, other hotel), `core` flag, kind. | read by `evals/run_agent_evals.py` |
+| `evals/run_agent_evals.py` | Day 4. Level 3: each case in scratch hotels on a pinned clock through `handle_message` with the real model; task success, tool-call correctness, hand-off, safety, idempotency → MLflow `hotelflow-agents`; `--subset`, `--case`, `--gate`, `--dry-run`. | `agents/session.py`, `agents/dates.py`, `tools/booking.py`, `db/*`, `evals/eval_guard.py` |
 | `evals/eval_guard.py` | Stops an eval run on the first failed LLM call (never scores a fallback reply); exit code 75 = Groq daily quota exhausted; `python evals/eval_guard.py skipped-quota` logs that run to MLflow as `status=skipped_quota` (no metrics). | `llm/gateway.py` (`take_failures`, `QuotaExhausted`) |
 | `notebooks/01_rag.ipynb` | Walkthrough of the RAG component and the coverage check. | `rag/*`, `llm/*`, `db/*` |
 | `notebooks/02_concierge.ipynb` | Walkthrough of the concierge tools, prompt, graph, budget and traces. | `agents/concierge.py`, `tools/rag.py`, `llm/*` |
@@ -160,9 +212,12 @@ flowchart LR
 | `tests/unit/test_extras.py` | Extras engine tests (BR-70..BR-74, AC-16). | `tools/booking.py`, `tools/contracts.py` |
 | `tests/unit/test_contracts.py` | Contract tests (AC-18): parses SPEC §5.9 and compares it with `TOOL_CONTRACTS`; signatures; `invoke` behaviour; SEC-02 schemas. | `tools/contracts.py`, `tools/rag.py` |
 | `tests/security/test_extras_isolation.py` | Extras cross-tenant checks through the engine (AC-05). | `tools/booking.py` |
+| `notebooks/05_reservation.ipynb` | Day 4. One booking end to end in a scratch hotel: state after each node, the pause at `confirm_gate`, the resume, the booking row, a repeated "yes", the Langfuse trace. | `agents/*`, `tools/*`, `db/*`, `llm/*` |
+| `tests/unit/test_reservation_nodes.py`, `test_state.py`, `test_dates.py`, `test_readback.py`, `test_guards.py`, `test_idempotent_writes.py`, `test_alerts.py`, `test_agent_cases.py` | Day 4 unit tests: routers and transitions, SPEC §5.6 fields, dates, read-back wording, guards, idempotent writes, alerts, the eval case file. | the matching modules |
+| `tests/integration/test_reservation_flows.py`, `test_ac15_idempotency.py`, `test_sessions.py`, `test_agent_case_setup.py`; `tests/security/test_session_isolation.py`; `tests/concurrency/test_ac15_same_key.py` | Day 4: every flow through the real graph and DB on a scripted LLM, AC-15 repeats, sessions, checkpoint isolation, concurrent same-key writes. | `agents/session.py`, `tools/*` |
 | `notebooks/smoke.py` | CI smoke run of the review notebooks on `OfflineLLM` + `HashEmbedder` (no real model calls). | the notebooks, `tests/fakes.py` |
 | `tests/fakes.py` | Test doubles: `ScriptedLLM` (fake model client), `OfflineLLM` (answers anything offline, for the notebook smoke run), `HashEmbedder` (offline embeddings). | — |
-| `.github/workflows/ci.yml` | `backend` (LLM mocked), `web`, `evals` (Level 1 retrieval gate with real e5; real LLM with `GROQ_API_KEY`: AC-12 judge, Ragas core subset gated on runs that count for AC-11; 30-min cap; quota stop = MLflow `skipped_quota`, warning on PRs, failure on main/manual AC-11 runs). New PR pushes cancel older PR runs. | — |
+| `.github/workflows/ci.yml` | `backend` (LLM mocked), `web`, `evals` (Level 1 retrieval gate with real e5; real LLM with `GROQ_API_KEY`: AC-12 judge, Ragas core subset and reservation agent core cases, gated on runs that count for AC-11; 30-min cap; quota stop = MLflow `skipped_quota`, warning on PRs, failure on main/manual AC-11 runs). New PR pushes cancel older PR runs. | — |
 
 ## Web app (`web/`)
 
