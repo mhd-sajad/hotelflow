@@ -66,7 +66,7 @@ flowchart LR
 
 | File | Job | Calls | Called by |
 |---|---|---|---|
-| `gateway.py` | The only place that calls a model. One OpenAI-compatible client per `LLM_PROVIDER` (groq / ollama / azure), `LLM_MODEL` from env; retries with backoff on rate limits; `CallBudget` per conversation; `structured()` for JSON-schema output; every call is a Langfuse generation. `make_async_client()` gives eval libraries the same provider settings. | `llm/tracing.py`, `llm/prompts.py` (the `Prompt` type) | `agents/concierge.py`, `rag/coverage.py`, `evals/run_ragas.py` |
+| `gateway.py` | The only place that calls a model. One OpenAI-compatible client per `LLM_PROVIDER` (groq / ollama / azure), `LLM_MODEL` from env; retries with backoff on per-minute rate limits, stops at once with `QuotaExhausted` on a per-day limit; `take_failures()` lists failed calls for evals; `CallBudget` per conversation; `structured()` for JSON-schema output; every call is a Langfuse generation. `make_async_client()` gives eval libraries the same provider settings. | `llm/tracing.py`, `llm/prompts.py` (the `Prompt` type) | `agents/concierge.py`, `rag/coverage.py`, `evals/run_ragas.py`, `evals/eval_guard.py`, `tests/conftest.py` |
 | `tracing.py` | Langfuse client and helpers: `trace_turn()` (root observation, `conversation_id` = session), `observe()` (child span with `hotel_id`/`conversation_id` metadata). No-op without keys. Masks phone numbers in everything sent. | `guards/pii.py` | `llm/gateway.py`, `llm/prompts.py`, `rag/ingest.py`, `rag/retrieve.py`, `rag/coverage.py`, `tools/rag.py`, `agents/concierge.py`, `evals/run_ragas.py` |
 | `prompts.py` | `get_prompt(name)`: Langfuse prompt by label (cached), else `prompts/<name>.yaml`; `Prompt.compile()` fills `{{vars}}`; `sync` CLI uploads git prompts to Langfuse. | `llm/tracing.py` | `llm/gateway.py`, `agents/concierge.py`, `rag/coverage.py`, `evals/run_ragas.py` |
 
@@ -126,6 +126,7 @@ flowchart LR
 |---|---|---|
 | `prompts/concierge.yaml`, `prompts/coverage_judge.yaml` | Git copies of the Langfuse prompts, with version numbers. | read by `llm/prompts.py` |
 | `evals/run_ragas.py` + `evals/rag_qa.yaml` | Ragas baseline: concierge answers → faithfulness, context precision/recall, answer relevancy → MLflow. | `agents/concierge.py`, `llm/gateway.py`, `rag/*` |
+| `evals/eval_guard.py` | Stops an eval run on the first failed LLM call (never scores a fallback reply); exit code 75 = Groq daily quota exhausted; `python evals/eval_guard.py skipped-quota` logs that run to MLflow as `status=skipped_quota` (no metrics). | `llm/gateway.py` (`take_failures`, `QuotaExhausted`) |
 | `notebooks/01_rag.ipynb` | Walkthrough of the RAG component and the coverage check. | `rag/*`, `llm/*`, `db/*` |
 | `notebooks/02_concierge.ipynb` | Walkthrough of the concierge tools, prompt, graph, budget and traces. | `agents/concierge.py`, `tools/rag.py`, `llm/*` |
 | `notebooks/04_extras_contracts.ipynb` | Walkthrough of the extras tables, pricing, quotes, contracts and `invoke`; writes run in a scratch hotel. No LLM. | `tools/booking.py`, `tools/contracts.py`, `db/*`, `tests/unit/test_contracts.py` (spec parser) |
@@ -134,7 +135,7 @@ flowchart LR
 | `tests/security/test_extras_isolation.py` | Extras cross-tenant checks through the engine (AC-05). | `tools/booking.py` |
 | `notebooks/smoke.py` | CI smoke run of the review notebooks on `OfflineLLM` + `HashEmbedder` (no real model calls). | the notebooks, `tests/fakes.py` |
 | `tests/fakes.py` | Test doubles: `ScriptedLLM` (fake model client), `OfflineLLM` (answers anything offline, for the notebook smoke run), `HashEmbedder` (offline embeddings). | — |
-| `.github/workflows/ci.yml` | `backend` (LLM mocked), `web`, `evals` (real LLM, `GROQ_API_KEY`). | — |
+| `.github/workflows/ci.yml` | `backend` (LLM mocked), `web`, `evals` (real LLM, `GROQ_API_KEY`; 30-min cap; quota stop = MLflow `skipped_quota`, warning on PRs, failure on main/manual AC-11 runs). New PR pushes cancel older PR runs. | — |
 
 ## Web app (`web/`)
 

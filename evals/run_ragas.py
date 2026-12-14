@@ -29,6 +29,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+import eval_guard
 import yaml
 
 os.environ.setdefault("RAGAS_DO_NOT_TRACK", "true")
@@ -86,6 +87,7 @@ def run_agent(cases: list[dict[str, Any]], gateway: LLMGateway) -> list[dict[str
         answer = answer_question(
             case["question"], ConciergeDeps(ctx=ctx, gateway=gateway, embedder=embedder)
         )
+        eval_guard.check_agent_calls(f"the concierge on {case['question']!r}")
         rows.append(
             {
                 **case,
@@ -149,7 +151,8 @@ async def score(rows: list[dict[str, Any]], model: str) -> None:
             try:
                 result = await metric.ascore(**args[name])
                 row[name] = float(result.value)
-            except Exception as exc:  # one failed judgement must not lose the whole run
+            except Exception as exc:  # a failed LLM call stops the run; a bad verdict is NaN
+                eval_guard.check_judge_error(exc, f"{name} on {row['question']!r}")
                 print(f"  ! {name} failed on {row['question']!r}: {exc}", file=sys.stderr)
                 row[name] = float("nan")
         row["section_cited"] = float(
@@ -249,4 +252,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(eval_guard.run(main))
