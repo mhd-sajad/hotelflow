@@ -53,8 +53,8 @@ def test_ac02_fifty_parallel_chat_bookings_exactly_one_wins(app_engine: Engine, 
             guest_name=f"Guest {i}",
             phone=f"98{i:08d}",
             room_type="Villa",
-            check_in_date=d(7),
-            check_out_date=d(9),
+            check_in=d(7),
+            check_out=d(9),
             adults=2,
         )
         return bk.create_booking(hotel.ctx(), args, now=NOW, engine=app_engine)
@@ -116,8 +116,8 @@ def test_ac02_parallel_bookings_fill_a_room_type_without_overlap(
             guest_name=f"Guest {i}",
             phone=f"97{i:08d}",
             room_type="Garden",
-            check_in_date=d(3),
-            check_out_date=d(6),
+            check_in=d(3),
+            check_out=d(6),
             adults=1,
         )
         return bk.create_booking(hotel.ctx(), args, now=NOW, engine=app_engine)

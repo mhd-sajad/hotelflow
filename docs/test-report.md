@@ -13,6 +13,8 @@ of each build day.
 | AC-06 … AC-11 | not started | | |
 | AC-12 | **backend green** | `tests/integration/test_ac12_coverage.py` (`-m llm` in CI `evals` job: real judge; default job: pipeline with mocked judge) | Real judge flags Lakeview exactly pets, airport_transfer, quiet_hours and Sunrise none; after manager answers, the FAQ is ingested, the check clears and the concierge answers "Can I bring my cat?" from "Manager FAQ: Pets". Portal "Missing info" box is Day 4 |
 | AC-13 | not started | | |
+| AC-16 | **engine green** | `tests/unit/test_extras.py` | Quote and booking list each extra with quantity and price; stored `price_total` = room + `booking_extras` (checked row by row; the DB also checks `total_price = unit_price × quantity`). Read-back/confirmation text comes with the reservation workflow (Day 4, agent part) |
+| AC-18 | **contracts green** | `tests/unit/test_contracts.py` | 16 tools: the §5.9 table and the error-code list are parsed from SPEC.md and compared with `tools/contracts.py`; built tools checked by signature and through `contracts.invoke`. Workflow part (expected path per agent case) is Day 4 |
 
 ## Day 1 (10 Dec 2026)
 
@@ -35,3 +37,14 @@ of each build day.
   recall 1.0, answer relevancy 0.930, section cited 100%, uncovered handled 100%.
 - Not yet shown: traces in the local Langfuse (needs `docker compose up` on the owner's machine)
   and the Ragas run in the local MLflow server (CI logs to an SQLite store uploaded as an artifact).
+
+## Day 3, part B (14 Dec 2026): extras and tool contracts
+
+- New: migration `0002_extras` (`extras`, `booking_extras`, RLS, grants), extras pricing in the
+  booking engine (BR-70..BR-73), `get_extras`, `quote_booking`, demo extras in the seed,
+  `hotelflow/tools/contracts.py` (models, registry, `invoke`), notebook `04_extras_contracts`.
+- `tests/unit`: + extras engine (34), contracts (112). Booking-engine and concurrency tests
+  updated for the §5.9 field names (`check_in`, `check_out`, `new_check_in`, `new_check_out`).
+- `tests/security`: AC-05 table sweep now covers `extras` and `booking_extras` (+2 tests: composite
+  FK blocks another hotel's extra, app role can't delete extras); engine-level extras isolation (3).
+- Totals: unit 246, security 39, concurrency 3, integration 13; notebook smoke runs 01, 02, 04.

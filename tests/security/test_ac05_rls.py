@@ -22,10 +22,12 @@ from hotelflow.db.models import (
     Alert,
     AuditLog,
     Booking,
+    BookingExtra,
     Conversation,
     CoverageCheck,
     DocChunk,
     Document,
+    Extra,
     Message,
     ToolCall,
     User,
@@ -39,6 +41,8 @@ TENANT_TABLES = {
     "rooms",
     "conversations",
     "bookings",
+    "extras",
+    "booking_extras",
     "documents",
     "doc_chunks",
     "coverage_checks",
@@ -62,27 +66,41 @@ def _fill(owner_engine: Engine, hotel) -> None:  # type: ignore[no-untyped-def]
     with tenant_session(h, owner_engine, allow_owner=True) as s:
         conv = Conversation(hotel_id=h, guest_phone="+919000000001")
         doc = Document(hotel_id=h, filename="p.pdf", kind="policy_pdf")
+        extra = Extra(
+            hotel_id=h, key="breakfast", name="Breakfast", price=Decimal("450.00"), unit="per_stay"
+        )
         s.add_all(
             [
                 conv,
                 doc,
+                extra,
                 User(hotel_id=h, email=f"m@{hotel.slug}.test", password_hash="x", role="manager"),  # noqa: S106
             ]
         )
         s.flush()
+        booking = Booking(
+            hotel_id=h,
+            reference="HF-100001",
+            room_id=hotel.rooms["101"],
+            guest_name="G",
+            phone="+919000000001",
+            start_at=start,
+            end_at=start + timedelta(days=1, hours=-1),
+            adults=1,
+            price_total=Decimal("3950.00"),
+            conversation_id=conv.id,
+        )
+        s.add(booking)
+        s.flush()
         s.add_all(
             [
-                Booking(
+                BookingExtra(
                     hotel_id=h,
-                    reference="HF-100001",
-                    room_id=hotel.rooms["101"],
-                    guest_name="G",
-                    phone="+919000000001",
-                    start_at=start,
-                    end_at=start + timedelta(days=1, hours=-1),
-                    adults=1,
-                    price_total=Decimal("3500.00"),
-                    conversation_id=conv.id,
+                    booking_id=booking.id,
+                    extra_id=extra.id,
+                    quantity=1,
+                    unit_price=Decimal("450.00"),
+                    total_price=Decimal("450.00"),
                 ),
                 DocChunk(
                     hotel_id=h,
@@ -259,6 +277,8 @@ def test_ac05_cannot_insert_rows_for_another_hotel(app_engine: Engine, two_hotel
         " VALUES (:o, 'agent', 'x', 'x')",
         "coverage_checks": "INSERT INTO coverage_checks (hotel_id, question_key, question, status)"
         " VALUES (:o, 'evil', 'x', 'missing')",
+        "extras": "INSERT INTO extras (hotel_id, key, name, price, unit)"
+        " VALUES (:o, 'evil', 'Evil', 0, 'per_stay')",
     }
     for table, stmt in inserts.items():
 
@@ -295,6 +315,41 @@ def test_ac05_composite_fk_blocks_reference_to_other_hotels_row(
 
     err = _expect_refused(run)
     assert isinstance(err, pg_errors.ForeignKeyViolation)
+
+
+def test_ac05_booking_extra_cannot_point_at_other_hotels_extra(
+    app_engine: Engine, two_hotels
+) -> None:  # type: ignore[no-untyped-def]
+    """BR-71 + SEC-03: a booking of A can't carry B's extra (or B's price), even by id."""
+    a, b = two_hotels
+    with tenant_session(b.id, app_engine) as s:
+        b_extra = s.scalar(text("SELECT id FROM extras"))
+
+    def run() -> None:
+        with tenant_session(a.id, app_engine) as s:
+            a_booking = s.scalar(text("SELECT id FROM bookings"))
+            s.execute(
+                text(
+                    "INSERT INTO booking_extras"
+                    " (hotel_id, booking_id, extra_id, quantity, unit_price, total_price)"
+                    " VALUES (:a, :bk, :x, 1, 0, 0)"
+                ),
+                {"a": a.id, "bk": a_booking, "x": b_extra},
+            )
+
+    err = _expect_refused(run)
+    assert isinstance(err, pg_errors.ForeignKeyViolation)
+
+
+def test_br70_app_role_cannot_delete_extras(app_engine: Engine, two_hotels) -> None:  # type: ignore[no-untyped-def]
+    """Extras are switched off, never deleted: old bookings point at them (decisions.md)."""
+    a, _ = two_hotels
+
+    def run() -> None:
+        with tenant_session(a.id, app_engine) as s:
+            s.execute(text("DELETE FROM extras"))
+
+    assert isinstance(_expect_refused(run), pg_errors.InsufficientPrivilege)
 
 
 # ------------------------------------------------------------------ escape attempts
