@@ -2,7 +2,7 @@
 
 Working rules for the coding agent. Read this first, every session.
 
-> v1.3, 12 Dec 2026. Matches SPEC.md v1.8.
+> v1.3, 12 Dec 2026. Matches SPEC.md v1.9.
 
 ## 1. Source of truth
 
@@ -172,6 +172,7 @@ uv run pytest tests/unit tests/security tests/concurrency tests/integration   # 
 uv run pytest -m llm tests                # real-LLM tests (GROQ_API_KEY), CI `evals` job
 uv run python evals/run_deepeval.py       # agent evals → MLflow
 uv run --group evals python evals/run_ragas.py   # RAG evals → MLflow
+uv run --group notebooks python notebooks/smoke.py  # notebooks on a mocked LLM (CI only; --force)
 cd web && pnpm dev | pnpm lint | pnpm build
 ```
 

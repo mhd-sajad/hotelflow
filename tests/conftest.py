@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 import pytest
 from alembic import command
@@ -134,3 +135,68 @@ def make_hotel(owner_engine: Engine) -> Iterator[Callable[..., HotelFixture]]:
     for hotel_id in created:
         with tenant_session(hotel_id, owner_engine, allow_owner=True) as s:
             s.execute(delete(Hotel).where(Hotel.id == hotel_id))
+
+
+# --------------------------------------------------------------------------- Day 2: LLM / RAG
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _tracing_off() -> Iterator[None]:
+    """Tests never send traces to a real Langfuse, even if keys are in the environment."""
+    from hotelflow.llm import tracing
+
+    tracing.configure(enabled=False)
+    yield
+    tracing.configure(enabled=False)
+
+
+@pytest.fixture
+def spans(monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
+    """Langfuse on, exporting to memory: inspect what would be traced (SPEC §9.2)."""
+    # The SDK reads this itself and would override tracing_enabled=True (CI sets it to false).
+    monkeypatch.delenv("LANGFUSE_TRACING_ENABLED", raising=False)
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+
+    from hotelflow.llm import tracing
+
+    exporter = InMemorySpanExporter()
+    tracing.configure(span_exporter=exporter, enabled=True)
+    yield exporter
+    tracing.configure(enabled=False)
+
+
+@pytest.fixture(scope="session")
+def hash_embedder() -> Any:
+    from tests.fakes import HashEmbedder
+
+    return HashEmbedder()
+
+
+@pytest.fixture(scope="session")
+def e5_embedder() -> Any:
+    """The real multilingual-e5-small (downloads ~470 MB once). Only for `-m llm` tests."""
+    from hotelflow.rag.embed import default_embedder
+
+    return default_embedder()
+
+
+SEED_DIR = ROOT / "hotelflow" / "db" / "seed"
+DEMO_PDF = {
+    "sunrise": SEED_DIR / "sunrise-inn-policies.pdf",
+    "lakeview": SEED_DIR / "lakeview-retreat-policies.pdf",
+}
+
+
+@pytest.fixture
+def conversation(app_engine: Engine) -> Callable[[HotelFixture], uuid.UUID]:
+    """Create a conversation row so tool calls can be logged against it (BR-43)."""
+    from hotelflow.db.models import Conversation
+
+    def _make(hotel: HotelFixture) -> uuid.UUID:
+        with tenant_session(hotel.id, app_engine) as s:
+            conv = Conversation(hotel_id=hotel.id, channel="chat")
+            s.add(conv)
+            s.flush()
+            return conv.id
+
+    return _make
