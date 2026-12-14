@@ -57,6 +57,13 @@ class BudgetExceededError(LLMError):
     """The conversation used up its LLM-call budget (SPEC §9.1)."""
 
 
+class ModelOutputRejected(LLMError):
+    """The provider rejected the model's own output (an invalid tool call) twice in a row.
+
+    A wrong answer, not an infrastructure failure: not added to :func:`take_failures`.
+    """
+
+
 class QuotaExhausted(LLMError):  # noqa: N818 - name asked for by the owner
     """The provider's per-day limit is used up (Groq TPD/RPD). Retrying today will not help."""
 
@@ -255,6 +262,25 @@ class LLMGateway:
                 self._sleep(min(delay, self.backoff_cap))
                 attempt += 1
 
+    def _create_checked(self, **kwargs: Any) -> Any:
+        """``_create``, plus one retry when the provider rejects the model's own tool call.
+
+        Groq answers 400 ``tool_use_failed`` when the model calls a tool with arguments that
+        don't fit its schema (e.g. a ``topic`` outside the enum). That is the model's mistake,
+        not a failed call: try once more, then raise :class:`ModelOutputRejected` (an
+        ``LLMError``) so the agent falls back politely and an eval scores it as a wrong answer.
+        """
+        for attempt in range(2):
+            try:
+                return self._create(**kwargs)
+            except openai.BadRequestError as exc:
+                if not (kwargs.get("tools") and _error_code(exc) == "tool_use_failed"):
+                    raise
+                log.warning("model tool call rejected by the provider (try %d)", attempt + 1)
+                if attempt == 1:
+                    raise ModelOutputRejected(f"invalid tool call: {exc}") from exc
+        raise AssertionError("unreachable")
+
     def chat(
         self,
         messages: Sequence[dict[str, Any]],
@@ -297,10 +323,11 @@ class LLMGateway:
             prompt=prompt.langfuse_prompt,
         ) as gen:
             try:
-                response = self._create(**kwargs)
+                response = self._create_checked(**kwargs)
             except Exception as exc:
                 gen.update(level="ERROR", status_message=str(exc))
-                _failures.append(exc)
+                if not isinstance(exc, ModelOutputRejected):
+                    _failures.append(exc)
                 raise
             choice = response.choices[0]
             usage = getattr(response, "usage", None)
@@ -375,12 +402,25 @@ class LLMGateway:
         raise AssertionError("unreachable")
 
 
-def is_schema_rejection(exc: BaseException) -> bool:
-    """Groq's 400 ``json_validate_failed``: the model's output did not fit the JSON schema."""
+def _error_code(exc: BaseException) -> str | None:
+    """The provider's error code (``error.code`` in the body), or a known code in the text."""
     body = getattr(exc, "body", None)
     err = body.get("error", body) if isinstance(body, dict) else None
     code = err.get("code") if isinstance(err, dict) else None
-    return code == "json_validate_failed" or "json_validate_failed" in str(exc)
+    if code:
+        return str(code)
+    text = str(exc).lower()
+    for known in ("json_validate_failed", "tool_use_failed"):
+        if known in text:
+            return known
+    if "tool call validation failed" in text:
+        return "tool_use_failed"
+    return None
+
+
+def is_schema_rejection(exc: BaseException) -> bool:
+    """Groq's 400 ``json_validate_failed``: the model's output did not fit the JSON schema."""
+    return _error_code(exc) == "json_validate_failed"
 
 
 def _forget_failure(exc: BaseException) -> None:
