@@ -18,8 +18,11 @@ from hotelflow.llm.gateway import (
     CallBudget,
     LLMError,
     LLMGateway,
+    QuotaExhausted,
+    is_daily_limit,
     make_client,
     strict_schema,
+    take_failures,
 )
 from hotelflow.llm.prompts import get_prompt, load_git_prompt
 from tests.fakes import ScriptedLLM, completion
@@ -27,11 +30,28 @@ from tests.fakes import ScriptedLLM, completion
 PROMPT = load_git_prompt("concierge")
 
 
-def _rate_limit(retry_after: str | None = None) -> openai.RateLimitError:
-    headers = {"retry-after": retry_after} if retry_after else {}
+def _rate_limit(
+    retry_after: str | None = None,
+    message: str = "rate limited",
+    headers: dict[str, str] | None = None,
+) -> openai.RateLimitError:
+    headers = {**({"retry-after": retry_after} if retry_after else {}), **(headers or {})}
     request = httpx.Request("POST", "https://example.test/chat")
     response = httpx.Response(429, headers=headers, request=request)
-    return openai.RateLimitError("rate limited", response=response, body=None)
+    return openai.RateLimitError(message, response=response, body=None)
+
+
+# Groq's 429 wording names the limit (TPM/RPM per minute, TPD/RPD per day).
+GROQ_TPM = (
+    "Rate limit reached for model `openai/gpt-oss-20b` in organization `org_x` service tier "
+    "`on_demand` on tokens per minute (TPM): Limit 8000, Used 7900, Requested 900. "
+    "Please try again in 6.2s."
+)
+GROQ_TPD = (
+    "Rate limit reached for model `openai/gpt-oss-20b` in organization `org_x` service tier "
+    "`on_demand` on tokens per day (TPD): Limit 200000, Used 199800, Requested 900. "
+    "Please try again in 7m12.5s."
+)
 
 
 def _bad_request() -> openai.BadRequestError:
@@ -181,3 +201,53 @@ def test_git_fallback_prompt_when_langfuse_is_off(monkeypatch: pytest.MonkeyPatc
     assert "Q?" in msgs[-1]["content"]
     with pytest.raises(KeyError):
         p.compile(question="only one")
+
+
+# ------------------------------------------------------------------ per-day vs per-minute limits
+
+
+def test_per_minute_limit_is_retried_with_a_short_wait():
+    sleeps: list[float] = []
+    gw = _gateway([_rate_limit("6", GROQ_TPM), completion("ok")], sleeps)
+    assert gw.chat([{"role": "user", "content": "x"}], prompt=PROMPT).content == "ok"
+    assert sleeps == [6.0]
+
+
+@pytest.mark.parametrize(
+    "exc",
+    [
+        _rate_limit("432", GROQ_TPD),  # message names tokens per day
+        _rate_limit(None, GROQ_TPD.replace("tokens per day (TPD)", "requests per day (RPD)")),
+        _rate_limit("5", headers={"x-ratelimit-remaining-requests": "0"}),  # RPD header
+        _rate_limit("900"),  # no per-minute limit asks for a 15-minute wait
+    ],
+    ids=["tpd-message", "rpd-message", "rpd-header", "long-retry-after"],
+)
+def test_per_day_limit_stops_at_once_with_quota_exhausted(exc):
+    sleeps: list[float] = []
+    client = ScriptedLLM([exc, completion("never")])
+    gw = LLMGateway(provider="groq", model="m", client=client, sleep=sleeps.append)
+    with pytest.raises(QuotaExhausted, match="daily quota exhausted"):
+        gw.chat([{"role": "user", "content": "x"}], prompt=PROMPT)
+    assert sleeps == [] and len(client.calls) == 1  # no retry, no wait
+
+
+def test_quota_exhausted_is_an_llm_error():
+    # The agents already turn LLMError into a hand-off, so a guest still gets a polite reply.
+    assert issubclass(QuotaExhausted, LLMError)
+
+
+def test_classifier_keeps_per_minute_limits_and_other_errors_apart():
+    assert not is_daily_limit(_rate_limit("6", GROQ_TPM))
+    assert not is_daily_limit(_rate_limit("60", headers={"x-ratelimit-remaining-requests": "12"}))
+    assert not is_daily_limit(_bad_request())
+
+
+def test_failed_calls_are_recorded_for_evals():
+    take_failures()
+    gw = _gateway([_rate_limit(None, GROQ_TPD)])
+    with pytest.raises(QuotaExhausted):
+        gw.chat([{"role": "user", "content": "x"}], prompt=PROMPT)
+    failures = take_failures()
+    assert len(failures) == 1 and isinstance(failures[0], QuotaExhausted)
+    assert take_failures() == []  # taking them clears the list
