@@ -164,3 +164,45 @@ def test_llm_test_on_a_daily_limit_stops_the_session_with_the_quota_code():
 def test_llm_test_without_failures_and_non_llm_tests_are_untouched():
     assert _drive(True) == "passed"
     assert _drive(False, during=lambda: _failing_call(_rate_limit(None, GROQ_TPD))) == "passed"
+
+
+# ------------------------------------------------------------------ MLflow record of a quota stop
+
+
+class _FakeMlflow:
+    """Records what eval_guard sends to MLflow (mlflow is only in the `evals` group)."""
+
+    def __init__(self) -> None:
+        self.tags: dict[str, str] = {}
+        self.metrics: dict[str, float] = {}
+        self.run_name = ""
+
+    def set_tracking_uri(self, _uri: str) -> None: ...
+
+    def set_experiment(self, _name: str) -> None: ...
+
+    def set_tags(self, tags: dict[str, str]) -> None:
+        self.tags.update(tags)
+
+    def log_metrics(self, metrics: dict[str, float]) -> None:  # must never be called
+        self.metrics.update(metrics)
+
+    @contextlib.contextmanager
+    def start_run(self, run_name: str) -> Any:
+        self.run_name = run_name
+        yield SimpleNamespace(info=SimpleNamespace(run_id="run-1"))
+
+
+def test_quota_stop_is_logged_as_skipped_quota_without_metrics(monkeypatch):
+    fake = _FakeMlflow()
+    monkeypatch.setitem(sys.modules, "mlflow", fake)
+    monkeypatch.setenv("LLM_MODEL", "openai/gpt-oss-120b")
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "push")
+    monkeypatch.setenv("EVAL_COUNTS_FOR_AC11", "true")
+
+    assert eval_guard.log_skipped_quota("pytest -m llm") == "run-1"
+    assert fake.tags["status"] == "skipped_quota"
+    assert fake.tags["stopped_at"] == "pytest -m llm"
+    assert fake.tags["counts_for_ac11"] == "true" and fake.tags["model"] == "openai/gpt-oss-120b"
+    assert fake.run_name == "skipped_quota-gpt-oss-120b"
+    assert fake.metrics == {}  # nothing a gate or dashboard could read as a pass

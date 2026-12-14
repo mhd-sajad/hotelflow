@@ -126,7 +126,7 @@ flowchart LR
 |---|---|---|
 | `prompts/concierge.yaml`, `prompts/coverage_judge.yaml` | Git copies of the Langfuse prompts, with version numbers. | read by `llm/prompts.py` |
 | `evals/run_ragas.py` + `evals/rag_qa.yaml` | Ragas baseline: concierge answers → faithfulness, context precision/recall, answer relevancy → MLflow. | `agents/concierge.py`, `llm/gateway.py`, `rag/*` |
-| `evals/eval_guard.py` | Stops an eval run on the first failed LLM call (never scores a fallback reply); exit code 75 = Groq daily quota exhausted, which CI reports as "evals not run". | `llm/gateway.py` (`take_failures`, `QuotaExhausted`) |
+| `evals/eval_guard.py` | Stops an eval run on the first failed LLM call (never scores a fallback reply); exit code 75 = Groq daily quota exhausted; `python evals/eval_guard.py skipped-quota` logs that run to MLflow as `status=skipped_quota` (no metrics). | `llm/gateway.py` (`take_failures`, `QuotaExhausted`) |
 | `notebooks/01_rag.ipynb` | Walkthrough of the RAG component and the coverage check. | `rag/*`, `llm/*`, `db/*` |
 | `notebooks/02_concierge.ipynb` | Walkthrough of the concierge tools, prompt, graph, budget and traces. | `agents/concierge.py`, `tools/rag.py`, `llm/*` |
 | `notebooks/04_extras_contracts.ipynb` | Walkthrough of the extras tables, pricing, quotes, contracts and `invoke`; writes run in a scratch hotel. No LLM. | `tools/booking.py`, `tools/contracts.py`, `db/*`, `tests/unit/test_contracts.py` (spec parser) |
@@ -135,4 +135,4 @@ flowchart LR
 | `tests/security/test_extras_isolation.py` | Extras cross-tenant checks through the engine (AC-05). | `tools/booking.py` |
 | `notebooks/smoke.py` | CI smoke run of the review notebooks on `OfflineLLM` + `HashEmbedder` (no real model calls). | the notebooks, `tests/fakes.py` |
 | `tests/fakes.py` | Test doubles: `ScriptedLLM` (fake model client), `OfflineLLM` (answers anything offline, for the notebook smoke run), `HashEmbedder` (offline embeddings). | — |
-| `.github/workflows/ci.yml` | `backend` (LLM mocked), `web`, `evals` (real LLM, `GROQ_API_KEY`; 20-min cap; exit 75 = quota warning, not a failure). New PR pushes cancel older PR runs. | — |
+| `.github/workflows/ci.yml` | `backend` (LLM mocked), `web`, `evals` (real LLM, `GROQ_API_KEY`; 30-min cap; quota stop = MLflow `skipped_quota`, warning on PRs, failure on main/manual AC-11 runs). New PR pushes cancel older PR runs. | — |
