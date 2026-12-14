@@ -368,6 +368,15 @@ class BookingSummary(BaseModel):
     extends_reference: str | None = None
 
 
+class DroppedExtra(BaseModel):
+    """An extra on the booking that the hotel no longer offers, left out of a change or
+    extension (owner, 14 Dec). The read-back must tell the guest."""
+
+    key: str
+    name: str
+    reason: Literal["no_longer_offered"] = "no_longer_offered"
+
+
 class ChangeQuote(BaseModel):
     """Read-back for a change or extension before the guest says yes."""
 
@@ -385,6 +394,8 @@ class ChangeQuote(BaseModel):
     extras_total: Decimal = Decimal("0.00")
     price_total: Decimal
     previous_price_total: Decimal
+    # Switched-off extras dropped from the booking; the read-back says so with the new total.
+    dropped_extras: list[DroppedExtra] = Field(default_factory=list)
     currency: Literal["INR"] = "INR"
 
 

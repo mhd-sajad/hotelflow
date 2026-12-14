@@ -59,6 +59,7 @@ from hotelflow.tools.contracts import (
     ChangeQuote,
     CheckAvailabilityArgs,
     DateOption,
+    DroppedExtra,
     ErrorCode,
     ExtendBookingArgs,
     ExtraInfo,
@@ -288,12 +289,16 @@ def _keep_requests(
     booked: Sequence[BookingExtra],
     n_nights: int,
     *,
-    nightly_active_only: bool = False,
-) -> list[ExtraRequest]:
-    """The booking's current extras as requests: a date change keeps them (BR-72), an
-    extension copies them (BR-31; ``nightly_active_only``: per-night extras still on sale)."""
+    nightly_only: bool = False,
+) -> tuple[list[ExtraRequest], list[Extra]]:
+    """The booking's current extras as requests: a change keeps them (BR-72), an extension
+    copies them (BR-31; ``nightly_only`` leaves out one-off ``per_stay`` extras).
+
+    Extras the hotel has switched off since are returned separately: they are dropped, never a
+    reason to refuse the change or extension, and the read-back says so (owner, 14 Dec).
+    """
     if not booked:
-        return []
+        return [], []
     extras = {
         e.id: e
         for e in session.scalars(
@@ -302,14 +307,18 @@ def _keep_requests(
             )
         )
     }
-    out = []
+    keep: list[ExtraRequest] = []
+    dropped: list[Extra] = []
     for b in booked:
         extra = extras[b.extra_id]
-        if nightly_active_only and (extra.unit == "per_stay" or not extra.active):
+        if nightly_only and extra.unit == "per_stay":
+            continue
+        if not extra.active:
+            dropped.append(extra)
             continue
         count = b.quantity if extra.unit == "per_stay" else b.quantity // max(n_nights, 1)
-        out.append(ExtraRequest(extra=extra.key, count=max(count, 1)))
-    return out
+        keep.append(ExtraRequest(extra=extra.key, count=max(count, 1)))
+    return keep, dropped
 
 
 def _store_extras(
@@ -894,8 +903,11 @@ def create_booking(
 
 def _plan_change(
     s: Session, ctx: ToolContext, args: ChangeBookingArgs, now: datetime, *, lock: bool
-) -> tuple[HotelRules, Booking, RoomType, list[Room], date, date, Decimal, list[ExtraLine]]:
-    """BR-30 + BR-72. Returns the new room total and the new extras lines.
+) -> tuple[
+    HotelRules, Booking, RoomType, list[Room], date, date, Decimal, list[ExtraLine], list[Extra]
+]:
+    """BR-30 + BR-72. Returns the new room total, the new extras lines and the switched-off
+    extras that were dropped from the booking.
 
     A change re-prices the room and every extra at today's prices, like the Day 1 rule for rooms
     (owner, 14 Dec); the read-back shows the new total next to the old one.
@@ -955,12 +967,19 @@ def _plan_change(
     free.sort(key=lambda r: (r.id != cur_room.id, r.number))
     cur_n = (cur_co - cur_ci).days
     room_total = rules.price_total(rt.nightly_price, n)
+    kept, dropped = _keep_requests(s, ctx, _booked_extras(s, ctx, booking.id), cur_n)
     if args.extras is not None:
-        requests = list(args.extras)
+        # The guest's full new list. A switched-off extra that is already on the booking is
+        # dropped like a kept one; any other extra not on sale is still unknown_extra (BR-74).
+        off = {e.key for e in dropped} | {_match_key(e.name) for e in dropped}
+        requests = [r for r in args.extras if _match_key(r.extra) not in off]
+        listed = {_match_key(r.extra) for r in args.extras}
+        # Report only the ones the guest asked to keep; unlisted ones they removed themselves.
+        dropped = [e for e in dropped if {e.key, _match_key(e.name)} & listed]
     else:
-        requests = _keep_requests(s, ctx, _booked_extras(s, ctx, booking.id), cur_n)
+        requests = kept
     lines = _price_extras(s, ctx, requests, n, booking.adults + booking.children)
-    return hotel, booking, rt, free, ci, co, room_total, lines
+    return hotel, booking, rt, free, ci, co, room_total, lines, dropped
 
 
 def _change_quote(
@@ -972,6 +991,7 @@ def _change_quote(
     co: date,
     room_total: Decimal,
     lines: list[ExtraLine],
+    dropped: Sequence[Extra] = (),
 ) -> ChangeQuote:
     extras_total = _extras_total(lines)
     return ChangeQuote(
@@ -988,6 +1008,7 @@ def _change_quote(
         extras_total=extras_total,
         price_total=room_total + extras_total,
         previous_price_total=booking.price_total,
+        dropped_extras=[DroppedExtra(key=e.key, name=e.name) for e in dropped],
     )
 
 
@@ -1002,8 +1023,8 @@ def quote_change(
 
     def fn(s: Session) -> ChangeQuote:
         plan = _plan_change(s, ctx, args, _now(now), lock=False)
-        _, booking, rt, free, ci, co, room_total, lines = plan
-        return _change_quote("change", booking, rt, free[0], ci, co, room_total, lines)
+        _, booking, rt, free, ci, co, room_total, lines, dropped = plan
+        return _change_quote("change", booking, rt, free[0], ci, co, room_total, lines, dropped)
 
     return _run(ctx, fn, engine)
 
@@ -1019,7 +1040,7 @@ def change_booking(
 
     def fn(s: Session) -> BookingSummary:
         plan = _plan_change(s, ctx, args, _now(now), lock=True)
-        hotel, booking, rt, free, ci, co, room_total, lines = plan
+        hotel, booking, rt, free, ci, co, room_total, lines, _ = plan
         start_at, end_at = rules.stay_range(ci, co, hotel)
 
         def write(room: Room) -> Booking:
@@ -1051,7 +1072,9 @@ def change_booking(
 
 def _plan_extend(
     s: Session, ctx: ToolContext, args: ExtendBookingArgs, now: datetime, *, lock: bool
-) -> tuple[HotelRules, Booking, RoomType, list[Room], date, date, Decimal, list[ExtraLine]]:
+) -> tuple[
+    HotelRules, Booking, RoomType, list[Room], date, date, Decimal, list[ExtraLine], list[Extra]
+]:
     """BR-31. The extension copies the booking's per-night extras that are still on sale,
     priced at today's prices for the new nights (owner, 14 Dec). One-off ``per_stay`` extras
     (e.g. an airport transfer) are not copied."""
@@ -1083,9 +1106,10 @@ def _plan_extend(
         )
     free.sort(key=lambda r: (r.id != cur_room.id, r.number))  # same room if free (BR-31)
     booked = _booked_extras(s, ctx, booking.id)
-    requests = _keep_requests(s, ctx, booked, (cur_co - cur_ci).days, nightly_active_only=True)
+    requests, dropped = _keep_requests(s, ctx, booked, (cur_co - cur_ci).days, nightly_only=True)
     lines = _price_extras(s, ctx, requests, n, booking.adults + booking.children)
-    return hotel, booking, rt, free, ci, co, rules.price_total(rt.nightly_price, n), lines
+    room_total = rules.price_total(rt.nightly_price, n)
+    return hotel, booking, rt, free, ci, co, room_total, lines, dropped
 
 
 def quote_extend(
@@ -1099,8 +1123,8 @@ def quote_extend(
 
     def fn(s: Session) -> ChangeQuote:
         plan = _plan_extend(s, ctx, args, _now(now), lock=False)
-        _, booking, rt, free, ci, co, price, lines = plan
-        return _change_quote("extend", booking, rt, free[0], ci, co, price, lines)
+        _, booking, rt, free, ci, co, price, lines, dropped = plan
+        return _change_quote("extend", booking, rt, free[0], ci, co, price, lines, dropped)
 
     return _run(ctx, fn, engine)
 
@@ -1117,7 +1141,7 @@ def extend_booking(
 
     def fn(s: Session) -> BookingSummary:
         plan = _plan_extend(s, ctx, args, _now(now), lock=True)
-        hotel, booking, _, free, ci, co, price, lines = plan
+        hotel, booking, _, free, ci, co, price, lines, _ = plan
         start_at, end_at = rules.stay_range(ci, co, hotel)
         new = _insert_booking(
             s,
