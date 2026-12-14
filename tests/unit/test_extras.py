@@ -22,6 +22,7 @@ from hotelflow.tools.contracts import ExtraRequest
 from tests.conftest import NOW, TEST_EXTRAS, d
 
 PHONE = "98765 43210"
+# Owner-role updates below bypass RLS, so they always target this test hotel's row by id.
 
 
 def _x(extra: str, count: int | None = None) -> ExtraRequest:
@@ -117,7 +118,11 @@ def test_br71_price_change_in_db_changes_the_next_quote(
 ) -> None:  # type: ignore[no-untyped-def]
     hotel = make_hotel(extras=TEST_EXTRAS)
     with tenant_session(hotel.id, owner_engine, allow_owner=True) as s:
-        s.execute(update(Extra).where(Extra.key == "breakfast").values(price=Decimal("500.00")))
+        s.execute(
+            update(Extra)
+            .where(Extra.id == hotel.extras["breakfast"])
+            .values(price=Decimal("500.00"))
+        )
     q = _quote(app_engine, hotel, [_x("breakfast")])
     assert q.extras[0].unit_price == Decimal("500.00")
 
@@ -238,7 +243,11 @@ def test_br73_later_price_change_does_not_touch_stored_booking(
     hotel = make_hotel(extras=TEST_EXTRAS)
     b = _book(app_engine, hotel, [_x("breakfast")])
     with tenant_session(hotel.id, owner_engine, allow_owner=True) as s:
-        s.execute(update(Extra).where(Extra.key == "breakfast").values(price=Decimal("999.00")))
+        s.execute(
+            update(Extra)
+            .where(Extra.id == hotel.extras["breakfast"])
+            .values(price=Decimal("999.00"))
+        )
     found = bk.find_booking(
         hotel.ctx(), bk.IdentityArgs(reference=b.reference, phone=PHONE), engine=app_engine
     )
@@ -283,7 +292,10 @@ def test_br72_add_extras_keeps_room_price(
     b = _book(app_engine, hotel, [])
     # The manager raises the room price after the booking: an extras-only change keeps it.
     with tenant_session(hotel.id, owner_engine, allow_owner=True) as s:
-        s.execute(text("UPDATE room_types SET nightly_price = 4000 WHERE name = 'Deluxe'"))
+        s.execute(
+            text("UPDATE room_types SET nightly_price = 4000 WHERE id = :id"),
+            {"id": hotel.room_types["Deluxe"]},
+        )
     quote, res = _change(app_engine, hotel, b.reference, extras=[_x("breakfast")])
     assert isinstance(quote, bk.ChangeQuote) and isinstance(res, bk.BookingSummary), (quote, res)
     assert quote.room_total == Decimal("7000.00")
@@ -309,7 +321,11 @@ def test_br72_date_change_keeps_extras_and_reprices_nights(
     hotel = make_hotel(extras=TEST_EXTRAS)
     b = _book(app_engine, hotel, [_x("breakfast"), _x("airport_pickup")])  # 2 nights
     with tenant_session(hotel.id, owner_engine, allow_owner=True) as s:
-        s.execute(update(Extra).where(Extra.key == "breakfast").values(price=Decimal("999.00")))
+        s.execute(
+            update(Extra)
+            .where(Extra.id == hotel.extras["breakfast"])
+            .values(price=Decimal("999.00"))
+        )
     _, res = _change(app_engine, hotel, b.reference, new_check_out=d(6))  # now 3 nights
     assert isinstance(res, bk.BookingSummary), res
     lines = {e.key: e for e in res.extras}
@@ -327,7 +343,7 @@ def test_br72_kept_extra_survives_being_switched_off(
     hotel = make_hotel(extras=TEST_EXTRAS)
     b = _book(app_engine, hotel, [_x("breakfast")])
     with tenant_session(hotel.id, owner_engine, allow_owner=True) as s:
-        s.execute(update(Extra).where(Extra.key == "breakfast").values(active=False))
+        s.execute(update(Extra).where(Extra.id == hotel.extras["breakfast"]).values(active=False))
     _, res = _change(app_engine, hotel, b.reference, new_check_in=d(4), new_check_out=d(6))
     assert isinstance(res, bk.BookingSummary), res
     assert [e.key for e in res.extras] == ["breakfast"]

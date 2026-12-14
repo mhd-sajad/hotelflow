@@ -46,6 +46,20 @@ flowchart LR
     SA -->|"re-check"| CC
 ```
 
+Booking tools and contracts (Day 3B). The reservation workflow (Day 4) calls tools through
+`contracts.invoke`; the confirm gate's `execute` node calls the write functions with the stored args.
+
+```mermaid
+flowchart LR
+    WF["Day 4 reservation workflow<br/>(code decides each step)"] -->|"invoke(name, ctx, raw_args)"| INV["tools/contracts.py<br/>validate → run → declared output or ToolError"]
+    INV -->|"TOOL_CONTRACTS[name].impl"| BK["tools/booking.py<br/>get_extras, check_availability,<br/>get_price_quote, find_booking, quote_*"]
+    EX["execute node (after 'yes')"] -->|"create/change/extend/cancel_booking"| BK
+    BK -->|"extra_units, extra_total, price_total"| BR["tools/booking_rules.py"]
+    BK -->|"tenant_session(hotel_id)"| DB[("extras, booking_extras,<br/>bookings … (RLS)")]
+    TC["tests/unit/test_contracts.py"] -->|"parses §5.9"| SPEC["SPEC.md"]
+    TC --> INV
+```
+
 ## Files
 
 ### `hotelflow/llm/` — model calls, tracing, prompts
@@ -73,8 +87,9 @@ flowchart LR
 |---|---|---|---|
 | `context.py` | `ToolContext` (hotel_id, role, conversation_id, channel), built by code. | — | every tool, `rag/*`, `agents/concierge.py` |
 | `rag.py` | Concierge tools: `CONCIERGE_TOOLS` (LLM-visible schemas, no hotel/role), `search_hotel_docs`, `get_hotel_rules`, `get_room_types`, dispatcher `run_concierge_tool` (typed errors, Langfuse tool span, `tool_calls` row). | `rag/retrieve.py`, `tools/booking.py`, `guards/pii.py`, `db/session.py`, `llm/tracing.py` | `agents/concierge.py` |
-| `booking.py` | Booking engine (Day 1): read tools, quotes, and the writes only the confirm gate may call. | `tools/booking_rules.py`, `db/session.py`, `db/models.py` | `tools/rag.py` (`get_hotel_rules`, `get_room_types`); Day 4 reservation workflow |
-| `booking_rules.py` | Pure booking rules (Day 1): dates, nights, prices, cutoffs, phone normalising/masking. | — | `tools/booking.py`, `db/seed` |
+| `contracts.py` | Day 3B. Every tool's contract (SPEC §5.9): input models (LLM-visible fields only, `extra="forbid"`), output models, `ToolError` with the closed `ErrorCode` list, `TOOL_CONTRACTS` registry (users, kind, LLM-callable, errors, rules, implementing function), `invoke()` (validate → run → only declared outputs/errors; Langfuse tool span). | `tools/booking_rules.py`, `tools/context.py`, `llm/tracing.py`; `tools/booking.py` (looked up by name in `invoke`) | `tools/booking.py` (all its models), `tests/unit/test_contracts.py`, notebook 04; Day 4 reservation workflow (`invoke`, `PendingAction`) |
+| `booking.py` | Booking engine: read tools (`get_hotel_rules`, `get_room_types`, `get_extras`, `check_availability`, `get_price_quote`, `find_booking`), read-backs (`quote_booking`, `quote_change`, `quote_extend`, `quote_cancel`) and the writes only the confirm gate may call. Day 3B: prices extras (BR-70..BR-73) and stores them in `booking_extras`, total = room + extras. | `tools/contracts.py`, `tools/booking_rules.py`, `db/session.py`, `db/models.py` | `tools/rag.py` (`get_hotel_rules`, `get_room_types`, `BookingError`); `tools/contracts.py` (`invoke`); Day 4 reservation workflow |
+| `booking_rules.py` | Pure booking rules: dates, nights, prices, cutoffs, phone normalising/masking; Day 3B `extra_units` / `extra_total`. | — | `tools/booking.py`, `tools/contracts.py`, `db/seed` |
 
 ### `hotelflow/agents/`
 
@@ -94,9 +109,10 @@ flowchart LR
 |---|---|---|---|
 | `config.py` | `DATABASE_URL` (app role) and `MIGRATION_DATABASE_URL` (owner). | — | `db/session.py`, migrations, seed, tests |
 | `session.py` | `tenant_session(hotel_id)`: transaction as the app role with `app.hotel_id` set (RLS). | `db/config.py` | every module that reads or writes tenant data |
-| `models.py` | SQLAlchemy models of the P1 tables. | — | tools, rag, agents, seed, tests |
+| `models.py` | SQLAlchemy models of the P1 tables (Day 3B: `Extra`, `BookingExtra`). | — | tools, rag, agents, seed, tests |
 | `migrations/versions/0001_p1_schema.py` | Schema, RLS policies, app role and grants. | — | Alembic |
-| `seed/` | Two demo hotels, rooms and bookings; the demo PDFs and their answer key. | `db/*`, `tools/booking_rules.py` | CLI, `rag/ingest.py` (`demo_hotel_id`), evals, notebooks |
+| `migrations/versions/0002_extras.py` | Day 3B: `extras` and `booking_extras` tables, composite FKs, `total_price = unit_price × quantity` check, forced RLS, grants (no DELETE on `extras`). | — | Alembic |
+| `seed/` | Two demo hotels, rooms, bookings and extras (some bookings with breakfast); adds missing extras to existing demo hotels; the demo PDFs and their answer key. | `db/*`, `tools/booking_rules.py` | CLI, `rag/ingest.py` (`demo_hotel_id`), evals, notebooks |
 
 ### `hotelflow/api/`
 
@@ -112,6 +128,10 @@ flowchart LR
 | `evals/run_ragas.py` + `evals/rag_qa.yaml` | Ragas baseline: concierge answers → faithfulness, context precision/recall, answer relevancy → MLflow. | `agents/concierge.py`, `llm/gateway.py`, `rag/*` |
 | `notebooks/01_rag.ipynb` | Walkthrough of the RAG component and the coverage check. | `rag/*`, `llm/*`, `db/*` |
 | `notebooks/02_concierge.ipynb` | Walkthrough of the concierge tools, prompt, graph, budget and traces. | `agents/concierge.py`, `tools/rag.py`, `llm/*` |
-| `notebooks/smoke.py` | CI smoke run of both notebooks on `OfflineLLM` + `HashEmbedder` (no real model calls). | the two notebooks, `tests/fakes.py` |
+| `notebooks/04_extras_contracts.ipynb` | Walkthrough of the extras tables, pricing, quotes, contracts and `invoke`; writes run in a scratch hotel. No LLM. | `tools/booking.py`, `tools/contracts.py`, `db/*`, `tests/unit/test_contracts.py` (spec parser) |
+| `tests/unit/test_extras.py` | Extras engine tests (BR-70..BR-74, AC-16). | `tools/booking.py`, `tools/contracts.py` |
+| `tests/unit/test_contracts.py` | Contract tests (AC-18): parses SPEC §5.9 and compares it with `TOOL_CONTRACTS`; signatures; `invoke` behaviour; SEC-02 schemas. | `tools/contracts.py`, `tools/rag.py` |
+| `tests/security/test_extras_isolation.py` | Extras cross-tenant checks through the engine (AC-05). | `tools/booking.py` |
+| `notebooks/smoke.py` | CI smoke run of the review notebooks on `OfflineLLM` + `HashEmbedder` (no real model calls). | the notebooks, `tests/fakes.py` |
 | `tests/fakes.py` | Test doubles: `ScriptedLLM` (fake model client), `OfflineLLM` (answers anything offline, for the notebook smoke run), `HashEmbedder` (offline embeddings). | — |
 | `.github/workflows/ci.yml` | `backend` (LLM mocked), `web`, `evals` (real LLM, `GROQ_API_KEY`). | — |
