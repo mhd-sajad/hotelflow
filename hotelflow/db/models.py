@@ -1,8 +1,8 @@
 """SQLAlchemy 2 models for the P1 tables (SPEC §6).
 
 The migrations in ``migrations/versions/`` (0001 P1 schema, 0002 extras, 0003 document
-versions) are the source of truth for constraints, RLS policies and grants; these models mirror
-the columns for queries.
+versions, 0004 sessions and idempotency) are the source of truth for constraints, RLS policies
+and grants; these models mirror the columns for queries.
 """
 
 from __future__ import annotations
@@ -110,8 +110,16 @@ class Conversation(Base):
     id: Mapped[uuid.UUID] = _id()
     hotel_id: Mapped[uuid.UUID] = _hotel_id()
     channel: Mapped[str] = mapped_column(Text, server_default="chat")
+    status: Mapped[str] = mapped_column(Text, server_default="active")  # active | ended (§5.7)
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    last_message_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # A message to an ended conversation starts a new one linked to it (SPEC §5.7).
+    previous_conversation_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("conversations.id")
+    )
     guest_phone: Mapped[str | None] = mapped_column(Text)
     summary: Mapped[str | None] = mapped_column(Text)
     outcome: Mapped[str | None] = mapped_column(Text)
@@ -135,6 +143,8 @@ class Booking(Base):
     status: Mapped[str] = mapped_column(Text, server_default="confirmed")
     price_total: Mapped[Decimal] = mapped_column(Numeric(10, 2))
     payment_status: Mapped[str] = mapped_column(Text, server_default="pay_at_hotel")
+    # Unique per hotel: a repeated create with the same key returns this booking (SPEC §5.8).
+    idempotency_key: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     extends_booking_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("bookings.id")
     )
@@ -217,6 +227,8 @@ class Message(Base):
     conversation_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("conversations.id")
     )
+    # Unique per conversation: the same chat message twice is processed once (SPEC §5.8).
+    client_message_id: Mapped[str | None] = mapped_column(Text)
     role: Mapped[str] = mapped_column(Text)
     content: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = _created()
