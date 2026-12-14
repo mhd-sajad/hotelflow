@@ -81,6 +81,9 @@ LOG_BOOKED = [{"tool": "create_booking", "ok": True}]
         ("Shall I go ahead? Please reply yes or no.", [], True),
         ("Shall I cancel it? Please reply yes or no.", [], True),
         ("Here is booking HF-1 (status: confirmed):", [], True),
+        ("Booked! Deluxe this weekend.", [], False),
+        ("Great. All booked! See you Friday.", [], False),
+        ("Booked! Deluxe this weekend.", LOG_BOOKED, True),
     ],
 )
 def test_claim_check_needs_the_write_in_the_tool_log(reply: str, log: list, ok: bool) -> None:

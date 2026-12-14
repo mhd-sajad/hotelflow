@@ -275,3 +275,85 @@ def test_br20_only_execute_calls_a_write_tool() -> None:
             or 'pending["action"]' in src
         )
         assert calls_write == (name == "execute"), name
+
+
+# --------------------------------------------------------------------------- phrasing (BR-71)
+
+DRAFT = "Please confirm: Deluxe, Fri 8 Jan 2027 to Sun 10 Jan 2027. Total: ₹8,800.00."
+
+
+@pytest.mark.parametrize(
+    ("phrased", "kept"),
+    [
+        ("Shall I book the Deluxe, Fri 8 Jan 2027 to Sun 10 Jan 2027, ₹8,800.00 in all?", True),
+        ("Deluxe from Fri 8 Jan 2027 to Sun 10 Jan 2027?", False),  # dropped the total
+        # Added a price the code never quoted (security review, Day 4): rejected too.
+        ("Deluxe, Fri 8 Jan 2027 to Sun 10 Jan 2027, ₹8,800.00, or ₹7,000.00 today only!", False),
+        ("Booked! Deluxe, Fri 8 Jan 2027 to Sun 10 Jan 2027, ₹8,800.00.", False),  # unbacked claim
+    ],
+)
+def test_phrasing_may_reword_but_never_change_facts(
+    phrased: str, kept: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+    import uuid
+
+    from hotelflow.agents.state import GuestDeps
+    from hotelflow.llm.gateway import LLMGateway
+    from hotelflow.tools.context import ToolContext
+    from tests.fakes import ScriptedLLM, completion
+
+    monkeypatch.setenv("RESERVATION_PHRASING", "llm")
+    monkeypatch.setattr(r, "_hotel_name", lambda _deps: "Sunrise Inn")
+    deps = GuestDeps(
+        ctx=ToolContext(hotel_id=uuid.uuid4(), role="guest"),  # type: ignore[arg-type]
+        gateway=LLMGateway(
+            provider="groq",
+            model="fake",
+            client=ScriptedLLM([completion(json.dumps({"message": phrased}))]),
+            max_retries=0,
+        ),
+    )
+    text, _ = r.say(st(messages=[{"role": "user", "content": "book"}]), deps, "read_back", DRAFT)  # type: ignore[arg-type]
+    assert text == (phrased if kept else DRAFT)
+
+
+def test_claim_check_sees_only_this_turns_writes() -> None:
+    """A booking made two turns ago doesn't let a later reply claim a new one."""
+    state = st(
+        messages=[
+            {"role": "user", "content": "book"},
+            {"role": "assistant", "content": "read-back"},
+            {"role": "user", "content": "yes"},
+            {"role": "assistant", "content": "booked"},
+            {"role": "user", "content": "cancel it"},
+        ],
+        tool_log=[{"tool": "create_booking", "ok": True, "turn": 2}],
+    )
+    assert r.turn_number(state) == 3  # type: ignore[arg-type]
+    assert r.this_turn_log(state) == []  # type: ignore[arg-type]
+
+
+def test_not_verified_at_propose_counts_as_an_identity_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """BR-21/22: details that stop matching after verify_identity count too; 3 → hand-off."""
+    import uuid
+
+    from hotelflow.agents.state import GuestDeps
+    from hotelflow.tools.context import ToolContext
+    from hotelflow.tools.contracts import ToolError
+
+    monkeypatch.setenv("RESERVATION_PHRASING", "template")
+    deps = GuestDeps(ctx=ToolContext(hotel_id=uuid.uuid4(), role="guest"))  # type: ignore[arg-type]
+    err = ToolError(code="not_verified", message="x")
+    first = r._on_error(st(draft={"task": "cancel"}), deps, err, {"tool": "propose_cancel"})  # type: ignore[arg-type]
+    assert first["failed_identity_checks"] == 1
+    assert first["task_results"]["t1"]["reply"] == r.NOT_VERIFIED_MESSAGE
+    third = r._on_error(
+        st(draft={"task": "cancel"}, failed_identity_checks=2),  # type: ignore[arg-type]
+        deps,
+        err,
+        {"tool": "propose_cancel"},
+    )
+    assert third["handoff"]["reason"] == "identity_check_failed"

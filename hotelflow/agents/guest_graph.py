@@ -113,7 +113,7 @@ def output_guard(state: GuestState, runtime: Runtime[GuestDeps]) -> dict[str, An
     with tracing.observe("node.output_guard", "span") as obs:
         check = check_output(
             str(reply),
-            state.get("tool_log") or [],
+            reservation.this_turn_log(state),
             own_phones=reservation._own_phones(state),
             own_emails=[str((state.get("draft") or {}).get("email") or "")],
         )

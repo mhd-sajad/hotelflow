@@ -31,7 +31,8 @@ CLAIMS: list[tuple[re.Pattern[str], frozenset[str]]] = [
     (
         re.compile(
             r"\b(is|are|has been|have been|was|now|been|successfully)\s+(confirmed|booked|"
-            r"reserved)\b|\bi(?:'ve| have)\s+(booked|reserved|confirmed)\b",
+            r"reserved)\b|\bi(?:'ve| have)\s+(booked|reserved|confirmed)\b"
+            r"|(?:^|[.!?]\s+)(?:all\s+)?(?:booked|reserved|confirmed)\s*!",  # "Booked!"
             re.IGNORECASE,
         ),
         frozenset({"create_booking", "change_booking", "extend_booking"}),

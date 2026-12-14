@@ -18,6 +18,9 @@ from hotelflow.llm import tracing
         ("+91 98765 43210 please", "***3210 please"),
         ("my number is 098765-43210.", "my number is ***3210."),
         ("+91-98765-43210", "***3210"),
+        ("98765.43210", "***3210"),  # formats normalize_phone accepts (security review, Day 4)
+        ("call (98765) 43210 now", "call ***3210 now"),
+        ("+91 (987) 654 3210", "***3210"),
     ],
 )
 def test_phone_numbers_keep_last_four_digits(text, expected):
@@ -29,6 +32,7 @@ def test_phone_numbers_keep_last_four_digits(text, expected):
     [
         "check in 2027-01-04, out 2027-01-06",
         "breakfast 7:00 to 10:30",
+        "2 night(s) × ₹450.00 = ₹1,800.00 (total ₹8,800.00)",
         "HF-123456",
         "room 101",
         "cde06d13-8608-4954-a8a9-cefdc78a70eb",

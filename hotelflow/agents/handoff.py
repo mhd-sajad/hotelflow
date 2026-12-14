@@ -28,7 +28,7 @@ from hotelflow.db.session import tenant_session
 from hotelflow.guards.pii import mask_phone_numbers
 from hotelflow.llm import tracing
 from hotelflow.tools import contracts
-from hotelflow.tools.booking_rules import BookingRuleError, normalize_phone
+from hotelflow.tools.booking_rules import BookingRuleError, mask_phone, normalize_phone
 from hotelflow.tools.contracts import AlertReason, ToolError
 
 APOLOGY = "Sorry for the inconvenience. The manager will contact you shortly."  # BR-41, exact
@@ -104,6 +104,8 @@ def alert_summary(state: GuestState, reason: str) -> str:
     parts = [f"Hand-off: {REASON_TEXT.get(reason, reason)}."]
     if draft.get("task"):
         wanted = {k: v for k, v in draft.items() if k not in ("booking",) and v not in (None, [])}
+        if wanted.get("phone"):
+            wanted["phone"] = mask_phone(str(wanted["phone"]))  # SEC-08, whatever its format
         parts.append(f"Request: {wanted}.")
     done = [e["tool"] for e in state.get("tool_log") or [] if e.get("ok")]
     parts.append(f"Actions so far: {', '.join(done) if done else 'none'}.")

@@ -252,7 +252,12 @@ def call_tool(
         kwargs["now"] = _now(deps)
     result = contracts.invoke(name, deps.ctx, raw, **kwargs)
     ok = not isinstance(result, ToolError)
-    entry: dict[str, Any] = {"tool": name, "ok": ok, "at": _now(deps).isoformat()}
+    entry: dict[str, Any] = {
+        "tool": name,
+        "ok": ok,
+        "at": _now(deps).isoformat(),
+        "turn": turn_number(state),
+    }
     if not ok:
         entry["code"] = result.code
     elif hasattr(result, "reference"):
@@ -275,6 +280,17 @@ def call_tool(
                 )
             )
     return result, entry
+
+
+def turn_number(state: GuestState) -> int:
+    """The guest turn we are in: how many guest messages the conversation has so far."""
+    return sum(1 for m in state.get("messages") or [] if m.get("role") == "user")
+
+
+def this_turn_log(state: GuestState) -> list[dict[str, Any]]:
+    """Tool-log entries of the current turn only: a reply may only claim this turn's writes."""
+    turn = turn_number(state)
+    return [e for e in state.get("tool_log") or [] if e.get("turn") == turn]
 
 
 def _mask_args(raw: dict[str, Any]) -> dict[str, Any]:
@@ -323,9 +339,10 @@ def say(state: GuestState, deps: GuestDeps, kind: str, draft: str) -> tuple[str,
         return draft, {"llm_calls": deps.budget.used}
     update = _llm_update(state, deps, prompt.name, prompt.version)
     text = out.message.strip()
-    if not text or not readback.fact_tokens(draft) <= readback.fact_tokens(text):
+    # Same facts, no more and no fewer: the model may reword, never add a price, date or reference.
+    if not text or readback.fact_tokens(draft) != readback.fact_tokens(text):
         return draft, update
-    if not check_output(text, state.get("tool_log") or [], own_phones=_own_phones(state)).ok:
+    if not check_output(text, this_turn_log(state), own_phones=_own_phones(state)).ok:
         return draft, update
     return text, update
 
@@ -718,11 +735,20 @@ def _on_error(
         text = _alternatives_text(err)
         draft["status"] = "unavailable"
         return _merge(base, {"draft": draft}, _reply(state, text, "unavailable", code=err.code))
-    if err.code == "not_verified":
+    if err.code == "not_verified":  # details changed after verify_identity: counts too (BR-22)
+        failures = int(state.get("failed_identity_checks") or 0) + 1
+        if failures >= MAX_IDENTITY_FAILURES:
+            return _merge(
+                base, {"failed_identity_checks": failures}, request_handoff("identity_check_failed")
+            )
         draft.pop("reference", None)
         draft.pop("phone", None)
         draft["status"] = "not_verified"
-        return _merge(base, {"draft": draft}, _reply(state, NOT_VERIFIED_MESSAGE, "not_verified"))
+        return _merge(
+            base,
+            {"draft": draft, "failed_identity_checks": failures},
+            _reply(state, NOT_VERIFIED_MESSAGE, "not_verified"),
+        )
     if err.code == "invalid_status":
         draft = {k: v for k, v in draft.items() if k in ("guest_name", "phone", "email")}
         return _merge(base, {"draft": draft}, _reply(state, err.message, "failed", code=err.code))
