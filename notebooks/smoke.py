@@ -25,7 +25,7 @@ import nbformat
 from nbclient import NotebookClient
 
 ROOT = Path(__file__).resolve().parents[1]
-NOTEBOOKS = ["01_rag.ipynb", "02_concierge.ipynb"]
+NOTEBOOKS = ["01_rag.ipynb", "02_concierge.ipynb", "03_rag_upgrade.ipynb"]
 
 SETUP = """\
 import hotelflow.llm.gateway as _gateway

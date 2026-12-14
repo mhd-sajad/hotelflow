@@ -73,7 +73,7 @@ def extract_pages(source: Path | bytes) -> list[str]:
         return [(page.extract_text() or "") for page in reader.pages]
     except Exception:
         try:
-            import pdfplumber  # type: ignore[import-not-found]  # optional (SPEC §7.1 fallback)
+            import pdfplumber  # optional (SPEC §7.1 fallback)
         except ImportError:
             raise
         with pdfplumber.open(io.BytesIO(data)) as pdf:

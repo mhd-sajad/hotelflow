@@ -86,8 +86,10 @@ sets its password from `DATABASE_URL`, so an existing Docker volume needs no man
 ## Review notebooks
 
 Each component has a walkthrough notebook that imports the real package code (SPEC §17.1):
-`notebooks/01_rag.ipynb` (PDF → sections → chunks → embeddings → retrieval → coverage check) and
-`notebooks/02_concierge.ipynb` (tools, prompt, graph, full turns, call budget, traces). After the
+`notebooks/01_rag.ipynb` (PDF → sections → chunks → embeddings → retrieval → coverage check),
+`notebooks/02_concierge.ipynb` (tools, prompt, graph, full turns, call budget, traces) and
+`notebooks/03_rag_upgrade.ipynb` (ingestion stages, statuses, dedupe, version switch, failed upload,
+topic filter, manager-FAQ precedence, Level 1 metrics; writes only to a scratch hotel). After the
 setup above and `python -m hotelflow.rag.ingest --demo`:
 
 ```bash

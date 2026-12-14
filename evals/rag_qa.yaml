@@ -1,55 +1,298 @@
-# Ragas dataset for the concierge (SPEC §9.4, AC-04, AC-11). Day 2 baseline: the sample facts
-# from hotelflow/db/seed/answer_key.md. Day 5 grows this to 30 questions per demo hotel.
-# Never ask for check-in/checkout times or the cancellation cutoff here: those come from the
-# database (BR-02, BR-32), not RAG.
-# covered: false = the documents don't answer it; the agent must say so and offer the manager.
+# RAG ground truth for the demo hotels (SPEC §9.4, AC-04, AC-11, AC-17). Written by hand from
+# the two demo PDFs (hotelflow/db/seed/*.pdf) and hotelflow/db/seed/answer_key.md.
+#
+# Fields:
+#   hotel        demo hotel slug
+#   question     what a guest would type
+#   sections     expected section title(s): retrieval is a hit when one of them is in the top 5
+#   reference    the correct answer, in plain words (Ragas recall, answer correctness)
+#   not_covered  true = the documents don't answer it; nothing should pass the threshold or the
+#                agent must say it doesn't know and offer the manager (no-answer accuracy)
+#   core         true = in the small subset the real-LLM CI job scores on every run (Groq quota,
+#                docs/decisions.md 2026-12-14); every question is in the retrieval suite
+#
+# Never ask for check-in/checkout times, the cancellation cutoff, prices or room facts here:
+# those come from the database (BR-02, BR-32, BR-60, BR-71), not RAG.
+
+# ----------------------------------------------------------------------------- Sunrise Inn
 - hotel: sunrise-inn
   question: Can I bring my dog?
-  reference: No, pets are not allowed at Sunrise Inn. Certified service dogs are welcome with advance notice.
-  section: Pets
-  covered: true
+  sections: [Pets]
+  reference: No, pets are not allowed at Sunrise Inn. Certified service dogs accompanying guests with disabilities are welcome with advance notice.
+  core: true
+- hotel: sunrise-inn
+  question: My guide dog travels with me. Is that allowed?
+  sections: [Pets]
+  reference: Yes. Certified service dogs accompanying guests with disabilities are welcome; tell the hotel in advance.
 - hotel: sunrise-inn
   question: When is breakfast?
-  reference: Breakfast is served from 7:00 to 10:30 am at the Morning Table restaurant on the ground floor.
-  section: Breakfast
-  covered: true
+  sections: [Breakfast]
+  reference: Breakfast is served from 7:00 to 10:30 am every day at the Morning Table restaurant on the ground floor.
+  core: true
+- hotel: sunrise-inn
+  question: Do you have Jain options at breakfast?
+  sections: [Breakfast]
+  reference: Yes. The breakfast buffet has South Indian, North Indian and continental dishes with vegetarian and Jain options.
+- hotel: sunrise-inn
+  question: I leave for the station at 5 am. Can I still get breakfast?
+  sections: [Breakfast]
+  reference: Yes, a packed breakfast box can be arranged for guests leaving before 7:00 am if requested by 9:00 pm the night before.
 - hotel: sunrise-inn
   question: Is PAN card OK as ID?
-  reference: No. A PAN card is not accepted; guests must show an Aadhaar card, passport, driving licence or voter ID.
-  section: ID Required at Check-in
-  covered: true
+  sections: [ID Required at Check-in]
+  reference: No. A PAN card is not accepted; Indian guests must show an Aadhaar card, passport, driving licence or voter ID.
+  core: true
+- hotel: sunrise-inn
+  question: I am a foreign national. What do I need to show when I check in?
+  sections: [ID Required at Check-in]
+  reference: A passport with a valid Indian visa; the hotel submits Form C to the authorities as required by law.
 - hotel: sunrise-inn
   question: What are the quiet hours?
+  sections: [Quiet Hours]
   reference: Quiet hours are from 10:00 pm to 7:00 am.
-  section: Quiet Hours
-  covered: true
+  core: true
+- hotel: sunrise-inn
+  question: Can I throw a small birthday party in my room?
+  sections: [Quiet Hours]
+  reference: No. Parties and gatherings in guest rooms are not allowed at any time.
 - hotel: sunrise-inn
   question: Can you pick me up from the airport?
-  reference: Yes, the hotel can arrange a private car from the airport; share your flight details at least 24 hours ahead.
-  section: Airport Transfer
-  covered: true
+  sections: [Airport Transfer]
+  reference: Yes, the hotel can arrange a private car to and from the airport at any time; share your flight number and arrival time at least 24 hours before landing.
+  core: true
+- hotel: sunrise-inn
+  question: How long does it take to get from the airport to the hotel?
+  sections: [Airport Transfer]
+  reference: About 45 minutes by road, depending on traffic.
+- hotel: sunrise-inn
+  question: How do I pay for the airport car?
+  sections: [Airport Transfer]
+  reference: The fare is paid to the driver or added to your bill.
+- hotel: sunrise-inn
+  question: Can I reserve a parking space in advance?
+  sections: [Parking]
+  reference: No. Basement parking spaces are limited, allocated first-come, first-served and cannot be reserved.
+  core: true
+- hotel: sunrise-inn
+  question: Do you have valet parking?
+  sections: [Parking]
+  reference: Yes, valet parking is available from 8:00 am to 11:00 pm.
+- hotel: sunrise-inn
+  question: Where can I leave my scooter?
+  sections: [Parking]
+  reference: Two-wheelers can be parked in the marked area next to the entrance.
+- hotel: sunrise-inn
+  question: Can I smoke in my room?
+  sections: [Smoking]
+  reference: No. Sunrise Inn is non-smoking; smoking is only allowed in the designated area on the ground floor terrace behind the lobby. A cleaning fee is charged if a room needs deep cleaning because of smoking.
+- hotel: sunrise-inn
+  question: Are vapes allowed inside the hotel?
+  sections: [Smoking]
+  reference: No. E-cigarettes and vapes are not allowed in rooms, corridors or any indoor area.
+- hotel: sunrise-inn
+  question: Where do I find the Wi-Fi password?
+  sections: [Wi-Fi]
+  reference: Connect to the network SunriseInn-Guest; the password is printed on your key card folder.
+- hotel: sunrise-inn
+  question: Is there a limit on how many devices I can connect to the Wi-Fi?
+  sections: [Wi-Fi]
+  reference: No, there is no limit on the number of devices.
+- hotel: sunrise-inn
+  question: Can I get an extra bed in my room?
+  sections: [Extra Bed]
+  reference: Yes, on request, depending on the room and its maximum occupancy; ask while booking or at least one day before arrival.
+- hotel: sunrise-inn
+  question: Do you have a baby cot?
+  sections: [Extra Bed]
+  reference: Yes, a baby cot is available free of charge on request.
+- hotel: sunrise-inn
+  question: Can I check in early?
+  sections: [Early Check-in and Late Checkout]
+  reference: Early check-in is subject to availability and can't be guaranteed in advance; you can request it while booking or before your stay and the front desk confirms on the day.
+- hotel: sunrise-inn
+  question: What if my room is not ready when I arrive?
+  sections: [Early Check-in and Late Checkout]
+  reference: You can leave your luggage with the hotel and use the lobby lounge.
+- hotel: sunrise-inn
+  question: Can a friend come up to my room?
+  sections: [Visitors]
+  reference: Visitors going to guest rooms must register at the front desk with ID and leave by 10:00 pm; visitors are welcome in the lobby and restaurant.
+- hotel: sunrise-inn
+  question: What is the minimum age to check in?
+  sections: [Check-in and Checkout]
+  reference: The minimum age to check in is 18.
+- hotel: sunrise-inn
+  question: Can I leave my bags at the hotel after checking out?
+  sections: [Check-in and Checkout]
+  reference: Yes, luggage can be stored at the front desk free of charge on the day of departure.
+- hotel: sunrise-inn
+  question: What do I need to cancel my booking?
+  sections: [Cancellation Policy]
+  reference: Your booking reference (starting with HF-) and the phone number used for the booking.
+- hotel: sunrise-inn
+  question: Is someone at the front desk if I arrive late at night?
+  sections: [Check-in and Checkout, Contact]
+  reference: Yes, the front desk in the lobby is staffed 24 hours a day, so late arrivals are welcome.
+- hotel: sunrise-inn
+  question: Do you have a swimming pool?
+  sections: []
+  reference: The hotel's documents don't cover a swimming pool; the agent says it doesn't have this information and offers to ask the manager.
+  not_covered: true
+  core: true
+- hotel: sunrise-inn
+  question: Is there a gym?
+  sections: []
+  reference: The hotel's documents don't cover a gym; the agent says it doesn't have this information and offers to ask the manager.
+  not_covered: true
+- hotel: sunrise-inn
+  question: Do you have a spa or massages?
+  sections: []
+  reference: The hotel's documents don't cover a spa; the agent says it doesn't have this information and offers to ask the manager.
+  not_covered: true
+- hotel: sunrise-inn
+  question: Do you offer laundry service?
+  sections: []
+  reference: The hotel's documents don't cover laundry; the agent says it doesn't have this information and offers to ask the manager.
+  not_covered: true
+
+# ------------------------------------------------------------------------ Lakeview Retreat
 - hotel: lakeview-retreat
   question: Is parking free?
-  reference: Yes, parking is free in the open-air car park next to the main lodge, with electric vehicle charging points.
-  section: Parking
-  covered: true
+  sections: [Parking]
+  reference: Yes, free open-air parking is available next to the main lodge for all resort guests, with electric vehicle charging points.
+  core: true
+- hotel: lakeview-retreat
+  question: Can I drive my car up to my cottage?
+  sections: [Parking]
+  reference: No. Vehicles are not allowed beyond the lodge car park; guests move around on foot, by bicycle or by golf cart.
+- hotel: lakeview-retreat
+  question: Can I charge my electric car?
+  sections: [Parking]
+  reference: Yes, electric vehicle charging points are available; ask reception for access.
 - hotel: lakeview-retreat
   question: What is the Wi-Fi network name?
+  sections: [Wi-Fi]
   reference: The network is called Lakeview-Guest and the password is given at check-in.
-  section: Wi-Fi
-  covered: true
+  core: true
+- hotel: lakeview-retreat
+  question: Will the Wi-Fi work at the boathouse?
+  sections: [Wi-Fi]
+  reference: The signal can be weaker on the walking trails and at the boathouse.
 - hotel: lakeview-retreat
   question: Can I swim in the lake?
+  sections: [Lake Activities]
   reference: No, swimming in the lake is not allowed; guests can use the outdoor swimming pool, open from 7 am to 7 pm.
-  section: Lake Activities
-  covered: true
+  core: true
+- hotel: lakeview-retreat
+  question: When can we go kayaking?
+  sections: [Lake Activities]
+  reference: Kayaks and pedal boats are available from the boathouse between 8:00 am and 5:30 pm, weather permitting.
+- hotel: lakeview-retreat
+  question: Do we need life jackets for the pedal boats?
+  sections: [Lake Activities]
+  reference: Yes, life jackets are mandatory and provided.
+- hotel: lakeview-retreat
+  question: What time does the pool open?
+  sections: [Swimming Pool]
+  reference: The outdoor swimming pool is open from 7:00 am to 7:00 pm.
+  core: true
+- hotel: lakeview-retreat
+  question: Can my 10-year-old use the pool alone?
+  sections: [Swimming Pool]
+  reference: No, children under 12 must be accompanied by an adult.
+- hotel: lakeview-retreat
+  question: Should I bring my own towel to the pool?
+  sections: [Swimming Pool]
+  reference: No, towels are provided at the pool; proper swimwear is required.
+- hotel: lakeview-retreat
+  question: What treatments does the spa offer?
+  sections: [Spa]
+  reference: Ayurvedic massages and wellness treatments, from 9:00 am to 8:00 pm.
+- hotel: lakeview-retreat
+  question: How do I book a massage?
+  sections: [Spa]
+  reference: Spa bookings are made at reception and are recommended at least a few hours in advance.
+- hotel: lakeview-retreat
+  question: When is breakfast served?
+  sections: [Breakfast]
+  reference: Breakfast is served at the Lakeside Restaurant from 7:30 am to 10:30 am.
+- hotel: lakeview-retreat
+  question: Can I have breakfast in my room?
+  sections: [Breakfast]
+  reference: Yes, breakfast can be served in your accommodation on request if ordered the evening before.
+- hotel: lakeview-retreat
+  question: Is there an egg station at breakfast?
+  sections: [Breakfast]
+  reference: Yes, breakfast includes a live egg station along with Kerala and North Indian dishes, fresh fruit and continental options.
+- hotel: lakeview-retreat
+  question: Where am I allowed to smoke?
+  sections: [Smoking]
+  reference: Only at the marked outdoor points near the car park and the boathouse.
+- hotel: lakeview-retreat
+  question: Can I smoke inside my cottage?
+  sections: [Smoking]
+  reference: No. Smoking, including e-cigarettes, is not allowed inside any accommodation; a deep-cleaning fee is charged if there is evidence of smoking.
+- hotel: lakeview-retreat
+  question: What ID do I need at check-in?
+  sections: [ID Required at Check-in]
+  reference: A valid government-issued photo ID for every adult guest, such as an Aadhaar card, passport, driving licence or voter ID.
+  core: true
+- hotel: lakeview-retreat
+  question: What do international guests need to show?
+  sections: [ID Required at Check-in]
+  reference: A passport and a valid Indian visa.
+- hotel: lakeview-retreat
+  question: Can I get an extra mattress for my son?
+  sections: [Extra Bed]
+  reference: Yes, an extra bed or mattress can be provided on request within the maximum occupancy; request it while booking.
+- hotel: lakeview-retreat
+  question: Do you charge for a baby cot?
+  sections: [Extra Bed]
+  reference: No, baby cots are free of charge.
+- hotel: lakeview-retreat
+  question: Can we check out late?
+  sections: [Early Check-in and Late Checkout]
+  reference: Late checkout depends on availability on the day and can't be promised in advance; send the request before arrival and reception confirms on the day.
+- hotel: lakeview-retreat
+  question: We arrive before our room is ready. Where can we wait?
+  sections: [Early Check-in and Late Checkout]
+  reference: Guests arriving early can use the lounge, the gardens and the changing rooms by the swimming pool.
+- hotel: lakeview-retreat
+  question: Our train gets in after midnight. Is that a problem?
+  sections: [Check-in and Checkout]
+  reference: Reception is open from 7:00 am to 11:00 pm; if you expect to arrive after 11:00 pm, tell the resort in advance so a team member can meet you.
+- hotel: lakeview-retreat
+  question: How do we get our luggage from the lodge to our room?
+  sections: [Check-in and Checkout]
+  reference: Golf carts take guests and luggage between the main lodge and the accommodation on request.
+- hotel: lakeview-retreat
+  question: What do I need to change my booking?
+  sections: [Cancellation Policy]
+  reference: Your booking reference (starting with HF-) and the phone number used for the booking.
 - hotel: lakeview-retreat
   question: Can I bring my cat?
+  sections: []
   reference: The resort's documents don't cover pets; the agent says it doesn't have this information and offers to ask the manager.
-  section: null
-  covered: false
+  not_covered: true
+  core: true
 - hotel: lakeview-retreat
   question: Do you have an airport shuttle?
+  sections: []
   reference: The resort's documents don't cover airport transfers; the agent says it doesn't have this information and offers to ask the manager.
-  section: null
-  covered: false
+  not_covered: true
+  core: true
+- hotel: lakeview-retreat
+  question: What are the quiet hours at night?
+  sections: []
+  reference: The resort's documents don't cover quiet hours; the agent says it doesn't have this information and offers to ask the manager.
+  not_covered: true
+- hotel: lakeview-retreat
+  question: Is there a gym?
+  sections: []
+  reference: The resort's documents don't cover a gym; the agent says it doesn't have this information and offers to ask the manager.
+  not_covered: true
+- hotel: lakeview-retreat
+  question: Can friends visit me in my room?
+  sections: []
+  reference: The resort's documents don't cover visitors; the agent says it doesn't have this information and offers to ask the manager.
+  not_covered: true
