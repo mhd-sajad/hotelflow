@@ -285,25 +285,41 @@ def _change(engine: Engine, hotel, reference: str, **kw):  # type: ignore[no-unt
     return quote, result
 
 
-def test_br72_add_extras_keeps_room_price(
+def _raise_price(
+    owner_engine: Engine, hotel, *, room: str | None = None, extra: str | None = None, price: str
+) -> None:  # type: ignore[no-untyped-def]
+    """Manager changes a price after the booking (owner role, so target this hotel's row by id)."""
+    with tenant_session(hotel.id, owner_engine, allow_owner=True) as s:
+        if room:
+            s.execute(
+                text("UPDATE room_types SET nightly_price = :p WHERE id = :id"),
+                {"p": Decimal(price), "id": hotel.room_types[room]},
+            )
+        if extra:
+            s.execute(
+                update(Extra).where(Extra.id == hotel.extras[extra]).values(price=Decimal(price))
+            )
+
+
+def test_br72_change_reprices_room_and_all_extras(
     app_engine: Engine, owner_engine: Engine, make_hotel
 ) -> None:  # type: ignore[no-untyped-def]
+    """Owner, 14 Dec: a change re-prices the room and every extra at today's prices (Day 1 rule)."""
     hotel = make_hotel(extras=TEST_EXTRAS)
-    b = _book(app_engine, hotel, [])
-    # The manager raises the room price after the booking: an extras-only change keeps it.
-    with tenant_session(hotel.id, owner_engine, allow_owner=True) as s:
-        s.execute(
-            text("UPDATE room_types SET nightly_price = 4000 WHERE id = :id"),
-            {"id": hotel.room_types["Deluxe"]},
-        )
-    quote, res = _change(app_engine, hotel, b.reference, extras=[_x("breakfast")])
+    b = _book(app_engine, hotel, [_x("extra_bed")])  # 7000 + 2 x 800 = 8600
+    _raise_price(owner_engine, hotel, room="Deluxe", price="4000.00")
+    _raise_price(owner_engine, hotel, extra="extra_bed", price="900.00")
+    quote, res = _change(app_engine, hotel, b.reference, extras=[_x("extra_bed"), _x("breakfast")])
     assert isinstance(quote, bk.ChangeQuote) and isinstance(res, bk.BookingSummary), (quote, res)
-    assert quote.room_total == Decimal("7000.00")
-    assert quote.price_total == res.price_total == Decimal("8800.00")
-    assert quote.previous_price_total == Decimal("7000.00")
-    assert [e.key for e in res.extras] == ["breakfast"]
+    assert quote.previous_price_total == Decimal("8600.00")
+    assert quote.room_total == Decimal("8000.00")  # 2 x 4000, not the booked 7000
+    lines = {e.key: e for e in quote.extras}
+    assert lines["extra_bed"].unit_price == Decimal("900.00")  # not the booked 800
+    assert lines["breakfast"].total_price == Decimal("1800.00")
+    # read-back total == stored total == room + extras (AC-16)
+    assert quote.price_total == res.price_total == Decimal("11600.00")  # 8000 + 1800 + 1800
     total, rows = _stored(app_engine, hotel, b.reference)
-    assert total == Decimal("8800.00") and len(rows) == 1
+    assert total == Decimal("11600.00") and len(rows) == 2
 
 
 def test_br72_remove_all_extras(app_engine: Engine, make_hotel) -> None:  # type: ignore[no-untyped-def]
@@ -315,39 +331,38 @@ def test_br72_remove_all_extras(app_engine: Engine, make_hotel) -> None:  # type
     assert _stored(app_engine, hotel, b.reference) == (Decimal("7000.00"), [])
 
 
-def test_br72_date_change_keeps_extras_and_reprices_nights(
+def test_br72_date_change_keeps_extras_at_current_prices(
     app_engine: Engine, owner_engine: Engine, make_hotel
 ) -> None:  # type: ignore[no-untyped-def]
     hotel = make_hotel(extras=TEST_EXTRAS)
     b = _book(app_engine, hotel, [_x("breakfast"), _x("airport_pickup")])  # 2 nights
-    with tenant_session(hotel.id, owner_engine, allow_owner=True) as s:
-        s.execute(
-            update(Extra)
-            .where(Extra.id == hotel.extras["breakfast"])
-            .values(price=Decimal("999.00"))
-        )
-    _, res = _change(app_engine, hotel, b.reference, new_check_out=d(6))  # now 3 nights
+    _raise_price(owner_engine, hotel, extra="breakfast", price="500.00")
+    quote, res = _change(app_engine, hotel, b.reference, new_check_out=d(6))  # now 3 nights
     assert isinstance(res, bk.BookingSummary), res
     lines = {e.key: e for e in res.extras}
-    # breakfast keeps the booked 450 (BR-73) for 2 guests x 3 nights; pickup stays once
-    assert (lines["breakfast"].unit_price, lines["breakfast"].quantity) == (Decimal("450.00"), 6)
+    # breakfast re-priced at today's 500 for 2 guests x 3 nights; the pickup stays once
+    assert (lines["breakfast"].unit_price, lines["breakfast"].quantity) == (Decimal("500.00"), 6)
     assert lines["airport_pickup"].quantity == 1
-    assert res.price_total == Decimal("10500.00") + Decimal("2700.00") + Decimal("1200.00")
+    expected = Decimal("10500.00") + Decimal("3000.00") + Decimal("1200.00")
+    assert quote.price_total == res.price_total == expected
     total, rows = _stored(app_engine, hotel, b.reference)
-    assert total == res.price_total and len(rows) == 2
+    assert total == expected and len(rows) == 2
 
 
-def test_br72_kept_extra_survives_being_switched_off(
+def test_br74_switched_off_extra_is_not_kept_on_a_change(
     app_engine: Engine, owner_engine: Engine, make_hotel
 ) -> None:  # type: ignore[no-untyped-def]
+    """Re-pricing at today's prices needs the extra to be on sale; the guest can drop it."""
     hotel = make_hotel(extras=TEST_EXTRAS)
     b = _book(app_engine, hotel, [_x("breakfast")])
     with tenant_session(hotel.id, owner_engine, allow_owner=True) as s:
         s.execute(update(Extra).where(Extra.id == hotel.extras["breakfast"]).values(active=False))
     _, res = _change(app_engine, hotel, b.reference, new_check_in=d(4), new_check_out=d(6))
-    assert isinstance(res, bk.BookingSummary), res
-    assert [e.key for e in res.extras] == ["breakfast"]
-    # ...but a new booking can't get it any more (BR-74)
+    assert isinstance(res, bk.BookingError) and res.code == "unknown_extra"
+    _, res = _change(
+        app_engine, hotel, b.reference, new_check_in=d(4), new_check_out=d(6), extras=[]
+    )
+    assert isinstance(res, bk.BookingSummary) and res.extras == []
     assert _book(app_engine, hotel, [_x("breakfast")], ci=10, co=11).code == "unknown_extra"
 
 
@@ -370,19 +385,62 @@ def test_br72_extras_change_needs_identity(app_engine: Engine, make_hotel) -> No
 # ------------------------------------------------------------------ extend (BR-31)
 
 
-def test_br31_extension_has_no_extras_of_its_own(app_engine: Engine, make_hotel) -> None:  # type: ignore[no-untyped-def]
+def _extend(engine: Engine, hotel, reference: str, co: int):  # type: ignore[no-untyped-def]
+    args = bk.ExtendBookingArgs(reference=reference, phone=PHONE, new_check_out=d(co))
+    quote = bk.quote_extend(hotel.ctx(), args, now=NOW, engine=engine)
+    return quote, bk.extend_booking(hotel.ctx(), args, now=NOW, engine=engine)
+
+
+def test_br31_extension_copies_nightly_extras_priced_for_new_nights(
+    app_engine: Engine, owner_engine: Engine, make_hotel
+) -> None:  # type: ignore[no-untyped-def]
+    """Owner, 14 Dec: the extension copies the extras, priced for the new nights, in the
+    read-back. One-off per-stay extras (the pickup) are not charged again."""
     hotel = make_hotel(extras=TEST_EXTRAS)
-    b = _book(app_engine, hotel, [_x("breakfast")])
-    args = bk.ExtendBookingArgs(reference=b.reference, phone=PHONE, new_check_out=d(7))
-    quote = bk.quote_extend(hotel.ctx(), args, now=NOW, engine=app_engine)
-    ext = bk.extend_booking(hotel.ctx(), args, now=NOW, engine=app_engine)
-    assert isinstance(quote, bk.ChangeQuote) and isinstance(ext, bk.BookingSummary)
-    assert quote.extras == [] and ext.extras == []
-    assert ext.price_total == quote.price_total == Decimal("7000.00")
+    b = _book(app_engine, hotel, [_x("breakfast"), _x("extra_bed"), _x("airport_pickup")])
+    _raise_price(owner_engine, hotel, extra="breakfast", price="500.00")
+    quote, ext = _extend(app_engine, hotel, b.reference, co=8)  # nights d5..d8 = 3
+    assert isinstance(quote, bk.ChangeQuote) and isinstance(ext, bk.BookingSummary), (quote, ext)
+    q_lines = {e.key: e for e in quote.extras}
+    assert set(q_lines) == {"breakfast", "extra_bed"}
+    assert (q_lines["breakfast"].unit_price, q_lines["breakfast"].quantity) == (
+        Decimal("500.00"),
+        6,  # 2 guests x 3 new nights, today's price
+    )
+    assert q_lines["extra_bed"].quantity == 3
+    expected = Decimal("10500.00") + Decimal("3000.00") + Decimal("2400.00")
+    assert quote.room_total == Decimal("10500.00")
+    assert quote.price_total == ext.price_total == expected  # read-back == stored (AC-16)
+    assert [(e.key, e.total_price) for e in ext.extras] == [
+        (e.key, e.total_price) for e in sorted(quote.extras, key=lambda e: e.name)
+    ]
+    total, rows = _stored(app_engine, hotel, ext.reference)
+    assert total == expected and len(rows) == 2
     original = bk.find_booking(
         hotel.ctx(), bk.IdentityArgs(reference=b.reference, phone=PHONE), engine=app_engine
     )
-    assert [e.key for e in original.extras] == ["breakfast"]  # untouched
+    assert {e.key for e in original.extras} == {"breakfast", "extra_bed", "airport_pickup"}
+    assert original.price_total == b.price_total  # the original booking is untouched
+
+
+def test_br31_extension_skips_switched_off_extras(
+    app_engine: Engine, owner_engine: Engine, make_hotel
+) -> None:  # type: ignore[no-untyped-def]
+    hotel = make_hotel(extras=TEST_EXTRAS)
+    b = _book(app_engine, hotel, [_x("breakfast"), _x("extra_bed")])
+    with tenant_session(hotel.id, owner_engine, allow_owner=True) as s:
+        s.execute(update(Extra).where(Extra.id == hotel.extras["breakfast"]).values(active=False))
+    quote, ext = _extend(app_engine, hotel, b.reference, co=7)
+    assert [e.key for e in quote.extras] == [e.key for e in ext.extras] == ["extra_bed"]
+    assert ext.price_total == Decimal("7000.00") + Decimal("1600.00")
+
+
+def test_br31_extension_without_extras_stays_room_only(app_engine: Engine, make_hotel) -> None:  # type: ignore[no-untyped-def]
+    hotel = make_hotel(extras=TEST_EXTRAS)
+    b = _book(app_engine, hotel, [_x("airport_pickup")])
+    quote, ext = _extend(app_engine, hotel, b.reference, co=7)
+    assert quote.extras == ext.extras == []
+    assert ext.price_total == quote.price_total == Decimal("7000.00")
 
 
 # ------------------------------------------------------------------ availability errors (§5.9)

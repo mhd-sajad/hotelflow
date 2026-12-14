@@ -43,8 +43,8 @@ of each build day.
 - New: migration `0002_extras` (`extras`, `booking_extras`, RLS, grants), extras pricing in the
   booking engine (BR-70..BR-73), `get_extras`, `quote_booking`, demo extras in the seed,
   `hotelflow/tools/contracts.py` (models, registry, `invoke`), notebook `04_extras_contracts`.
-- `tests/unit`: + extras engine (30), contracts (112). Booking-engine and concurrency tests
+- `tests/unit`: + extras engine (32), contracts (112). Booking-engine and concurrency tests
   updated for the §5.9 field names (`check_in`, `check_out`, `new_check_in`, `new_check_out`).
 - `tests/security`: AC-05 table sweep now covers `extras` and `booking_extras` (+2 tests: composite
   FK blocks another hotel's extra, app role can't delete extras); engine-level extras isolation (3).
-- Totals: unit 242, security 39, concurrency 3, integration 13; notebook smoke runs 01, 02, 04.
+- Totals: unit 244, security 39, concurrency 3, integration 13; notebook smoke runs 01, 02, 04.

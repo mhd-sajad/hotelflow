@@ -202,29 +202,16 @@ def _price_extras(
     requests: Sequence[ExtraRequest],
     n_nights: int,
     guests: int,
-    booked: Sequence[BookingExtra] = (),
 ) -> list[ExtraLine]:
-    """Price each requested extra from the database (BR-71, BR-73).
+    """Price each requested extra from the database at today's price (BR-71, BR-73).
 
-    An extra already on the booking (``booked``) keeps the unit price the guest agreed to, and
-    may be kept even if the hotel has since switched it off; anything else must be an active
-    extra of this hotel, priced now. Unknown or switched-off extras are ``unknown_extra``
-    (BR-74); the guest's text is not echoed back into the model's context.
+    Every extra must be an active extra of this hotel, also on a change (owner, 14 Dec: changes
+    re-price everything). Unknown or switched-off extras are ``unknown_extra`` (BR-74); the
+    guest's text is not echoed back into the model's context.
     """
     if not requests:
         return []
-    booked_price = {b.extra_id: b.unit_price for b in booked}
     candidates = _active_extras(session, ctx)
-    if booked_price:
-        known = {e.id for e in candidates}
-        candidates += list(
-            session.scalars(
-                select(Extra).where(
-                    Extra.hotel_id == ctx.hotel_id,
-                    Extra.id.in_([i for i in booked_price if i not in known]),
-                )
-            )
-        )
     by_key = {e.key: e for e in candidates} | {_match_key(e.name): e for e in candidates}
     lines: list[ExtraLine] = []
     for req in requests:
@@ -246,7 +233,7 @@ def _price_extras(
                 )
         else:
             count = req.count if req.count is not None else 1
-        unit_price = booked_price.get(extra.id, extra.price)
+        unit_price = extra.price
         units = rules.extra_units(unit, count, n_nights)  # type: ignore[arg-type]
         lines.append(
             ExtraLine(
@@ -296,9 +283,15 @@ def _booked_lines(
 
 
 def _keep_requests(
-    session: Session, ctx: ToolContext, booked: Sequence[BookingExtra], n_nights: int
+    session: Session,
+    ctx: ToolContext,
+    booked: Sequence[BookingExtra],
+    n_nights: int,
+    *,
+    nightly_active_only: bool = False,
 ) -> list[ExtraRequest]:
-    """The booking's current extras as requests, so a date change keeps them (BR-72)."""
+    """The booking's current extras as requests: a date change keeps them (BR-72), an
+    extension copies them (BR-31; ``nightly_active_only``: per-night extras still on sale)."""
     if not booked:
         return []
     extras = {
@@ -312,6 +305,8 @@ def _keep_requests(
     out = []
     for b in booked:
         extra = extras[b.extra_id]
+        if nightly_active_only and (extra.unit == "per_stay" or not extra.active):
+            continue
         count = b.quantity if extra.unit == "per_stay" else b.quantity // max(n_nights, 1)
         out.append(ExtraRequest(extra=extra.key, count=max(count, 1)))
     return out
@@ -902,10 +897,8 @@ def _plan_change(
 ) -> tuple[HotelRules, Booking, RoomType, list[Room], date, date, Decimal, list[ExtraLine]]:
     """BR-30 + BR-72. Returns the new room total and the new extras lines.
 
-    Whatever the guest does not change keeps the price they agreed to: the room total stays as
-    booked when room type and dates are unchanged (an extras-only change), and an extra already
-    on the booking keeps its booked unit price. New dates or a new room type are priced now, as
-    in Day 1; new extras are priced now (BR-73).
+    A change re-prices the room and every extra at today's prices, like the Day 1 rule for rooms
+    (owner, 14 Dec); the read-back shows the new total next to the old one.
     """
     hotel = _hotel_rules(s, ctx)
     booking = _verify(s, ctx, args, lock=lock)
@@ -960,15 +953,13 @@ def _plan_change(
         )
     # Keep the guest's current room when it is still free and of the right type.
     free.sort(key=lambda r: (r.id != cur_room.id, r.number))
-    booked = _booked_extras(s, ctx, booking.id)
-    booked_total = sum((b.total_price for b in booked), Decimal("0.00"))
     cur_n = (cur_co - cur_ci).days
-    if rt.id == cur_room.room_type_id and (ci, co) == (cur_ci, cur_co):
-        room_total = booking.price_total - booked_total
+    room_total = rules.price_total(rt.nightly_price, n)
+    if args.extras is not None:
+        requests = list(args.extras)
     else:
-        room_total = rules.price_total(rt.nightly_price, n)
-    requests = args.extras if args.extras is not None else _keep_requests(s, ctx, booked, cur_n)
-    lines = _price_extras(s, ctx, requests, n, booking.adults + booking.children, booked)
+        requests = _keep_requests(s, ctx, _booked_extras(s, ctx, booking.id), cur_n)
+    lines = _price_extras(s, ctx, requests, n, booking.adults + booking.children)
     return hotel, booking, rt, free, ci, co, room_total, lines
 
 
@@ -1060,7 +1051,10 @@ def change_booking(
 
 def _plan_extend(
     s: Session, ctx: ToolContext, args: ExtendBookingArgs, now: datetime, *, lock: bool
-) -> tuple[HotelRules, Booking, RoomType, list[Room], date, date, Decimal]:
+) -> tuple[HotelRules, Booking, RoomType, list[Room], date, date, Decimal, list[ExtraLine]]:
+    """BR-31. The extension copies the booking's per-night extras that are still on sale,
+    priced at today's prices for the new nights (owner, 14 Dec). One-off ``per_stay`` extras
+    (e.g. an airport transfer) are not copied."""
     hotel = _hotel_rules(s, ctx)
     booking = _verify(s, ctx, args, lock=lock)
     if booking.status not in ACTIVE_STATUSES:
@@ -1073,7 +1067,7 @@ def _plan_extend(
             RoomType.hotel_id == ctx.hotel_id, RoomType.id == cur_room.room_type_id
         )
     ).one()
-    _, cur_co = rules.local_dates(booking.start_at, booking.end_at, hotel)
+    cur_ci, cur_co = rules.local_dates(booking.start_at, booking.end_at, hotel)
     ci, co = cur_co, args.new_check_out
     if co <= ci:
         raise _fail("min_stay", f"The new checkout must be after {ci.isoformat()}.")
@@ -1088,7 +1082,10 @@ def _plan_extend(
             _alternatives(s, ctx, hotel, rt, ci, co, booking.adults, booking.children, today),
         )
     free.sort(key=lambda r: (r.id != cur_room.id, r.number))  # same room if free (BR-31)
-    return hotel, booking, rt, free, ci, co, rules.price_total(rt.nightly_price, n)
+    booked = _booked_extras(s, ctx, booking.id)
+    requests = _keep_requests(s, ctx, booked, (cur_co - cur_ci).days, nightly_active_only=True)
+    lines = _price_extras(s, ctx, requests, n, booking.adults + booking.children)
+    return hotel, booking, rt, free, ci, co, rules.price_total(rt.nightly_price, n), lines
 
 
 def quote_extend(
@@ -1098,15 +1095,12 @@ def quote_extend(
     now: datetime | None = None,
     engine: Engine | None = None,
 ) -> ChangeQuote | BookingError:
-    """BR-31 read-back for ``propose_extend``. Writes nothing.
-
-    The extension is a new booking with no extras of its own (decisions.md, 2026-12-14); the
-    guest can add extras to it like to any booking (BR-72).
-    """
+    """BR-31 read-back for ``propose_extend``, with the copied extras. Writes nothing."""
 
     def fn(s: Session) -> ChangeQuote:
-        _, booking, rt, free, ci, co, price = _plan_extend(s, ctx, args, _now(now), lock=False)
-        return _change_quote("extend", booking, rt, free[0], ci, co, price, [])
+        plan = _plan_extend(s, ctx, args, _now(now), lock=False)
+        _, booking, rt, free, ci, co, price, lines = plan
+        return _change_quote("extend", booking, rt, free[0], ci, co, price, lines)
 
     return _run(ctx, fn, engine)
 
@@ -1118,10 +1112,12 @@ def extend_booking(
     now: datetime | None = None,
     engine: Engine | None = None,
 ) -> BookingSummary | BookingError:
-    """Confirm-gate write for BR-31: a new booking linked by ``extends_booking_id``."""
+    """Confirm-gate write for BR-31: a new booking linked by ``extends_booking_id``, with the
+    copied per-night extras; total = room + extras (AC-16)."""
 
     def fn(s: Session) -> BookingSummary:
-        hotel, booking, _, free, ci, co, price = _plan_extend(s, ctx, args, _now(now), lock=True)
+        plan = _plan_extend(s, ctx, args, _now(now), lock=True)
+        hotel, booking, _, free, ci, co, price, lines = plan
         start_at, end_at = rules.stay_range(ci, co, hotel)
         new = _insert_booking(
             s,
@@ -1135,12 +1131,13 @@ def extend_booking(
             adults=booking.adults,
             children=booking.children,
             status="confirmed",
-            price_total=price,
+            price_total=price + _extras_total(lines),
             payment_status="pay_at_hotel",
             extends_booking_id=booking.id,
             channel=booking.channel,
             conversation_id=ctx.conversation_id,
         )
+        _store_extras(s, ctx, new, lines)
         summary = _summary(s, ctx, hotel, new)
         _record_write(
             s,
