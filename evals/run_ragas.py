@@ -40,6 +40,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+import eval_guard
+
 os.environ.setdefault("RAGAS_DO_NOT_TRACK", "true")
 os.environ.setdefault("MLFLOW_DISABLE_TELEMETRY", "true")
 os.environ.setdefault("MLFLOW_DISABLE_AGENT_HINT", "1")
@@ -102,6 +104,7 @@ def run_agent(cases: list[QACase], gateway: LLMGateway) -> list[dict[str, Any]]:
         answer = answer_question(
             case.question, ConciergeDeps(ctx=ctx, gateway=gateway, embedder=embedder)
         )
+        eval_guard.check_agent_calls(f"the concierge on {case.question!r}")
         rows.append(
             {
                 "hotel": case.hotel,
@@ -165,7 +168,8 @@ async def score(rows: list[dict[str, Any]], model: str, *, with_precision: bool)
             try:
                 result = await metric.ascore(**args[name])
                 row[name] = float(result.value)
-            except Exception as exc:  # one failed judgement must not lose the whole run
+            except Exception as exc:  # a failed LLM call stops the run; a bad verdict is NaN
+                eval_guard.check_judge_error(exc, f"{name} on {q!r}")
                 print(f"  ! {name} failed on {q!r}: {exc}", file=sys.stderr)
                 row[name] = float("nan")
 
@@ -276,4 +280,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(eval_guard.run(main))

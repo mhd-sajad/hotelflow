@@ -4,6 +4,10 @@
   key; ``LLM_MODEL`` picks the model (or the Azure deployment).
 * Retries with exponential backoff + jitter on rate limits, timeouts, connection errors and 5xx,
   honouring ``Retry-After``. Other errors (bad request, auth) are raised at once.
+* A per-day limit (Groq TPD/RPD) is not retried: it raises :class:`QuotaExhausted` at once, since
+  no short wait can help. Per-minute limits (TPM/RPM) keep the short backoff above.
+* Every failed call is also kept in a small process-wide list (:func:`take_failures`), so evals
+  can tell that an agent answered with its fallback reply and refuse to score it.
 * A per-conversation call budget (:class:`CallBudget`): each logical call uses one unit (retries
   of the same call don't). Over budget raises :class:`BudgetExceededError`, which the graph turns
   into a hand-off instead of looping forever.
@@ -17,7 +21,9 @@ import json
 import logging
 import os
 import random
+import re
 import time
+from collections import deque
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal, TypeVar
@@ -49,6 +55,52 @@ class LLMError(RuntimeError):
 
 class BudgetExceededError(LLMError):
     """The conversation used up its LLM-call budget (SPEC §9.1)."""
+
+
+class QuotaExhausted(LLMError):  # noqa: N818 - name asked for by the owner
+    """The provider's per-day limit is used up (Groq TPD/RPD). Retrying today will not help."""
+
+
+# Exit code of eval scripts and `pytest -m llm` on QuotaExhausted (EX_TEMPFAIL): CI reads it as
+# "Groq daily quota exhausted, evals not run" instead of a failure.
+QUOTA_EXIT_CODE = 75
+
+# Groq 429 messages name the limit, e.g. "... on tokens per day (TPD): Limit 200000, Used ...".
+_PER_DAY = re.compile(r"per day|\((?:TPD|RPD)\)", re.IGNORECASE)
+# A per-minute limit never asks for more than a minute; a longer Retry-After is a daily limit.
+MAX_PER_MINUTE_WAIT_S = 60.0
+
+_failures: deque[Exception] = deque(maxlen=100)
+
+
+def take_failures() -> list[Exception]:
+    """Failed gateway calls since the last call (oldest first), then forget them. For evals."""
+    out = list(_failures)
+    _failures.clear()
+    return out
+
+
+def _headers(exc: Exception) -> Any:
+    response = getattr(exc, "response", None)
+    headers = getattr(response, "headers", None)
+    return headers if hasattr(headers, "get") else {}
+
+
+def is_daily_limit(exc: Exception) -> bool:
+    """True when a 429 is a per-day limit, not a per-minute one.
+
+    Groq sends ``x-ratelimit-remaining-requests`` for requests per day, and its 429 message
+    names the limit ("tokens per day (TPD)"). A ``Retry-After`` above a minute also means a
+    per-minute wait cannot clear it.
+    """
+    if not isinstance(exc, openai.RateLimitError):
+        return False
+    if _PER_DAY.search(str(exc)) or _PER_DAY.search(json.dumps(getattr(exc, "body", None))):
+        return True
+    if str(_headers(exc).get("x-ratelimit-remaining-requests", "")).strip() == "0":
+        return True
+    wait = _retry_after(exc)
+    return wait is not None and wait > MAX_PER_MINUTE_WAIT_S
 
 
 @dataclass
@@ -127,9 +179,7 @@ def make_async_client(provider: Provider | None = None, max_retries: int = 6) ->
 
 
 def _retry_after(exc: Exception) -> float | None:
-    response = getattr(exc, "response", None)
-    headers = getattr(response, "headers", None) or {}
-    value = headers.get("retry-after") if hasattr(headers, "get") else None
+    value = _headers(exc).get("retry-after")
     try:
         return float(value) if value is not None else None
     except ValueError:
@@ -191,6 +241,10 @@ class LLMGateway:
             try:
                 return self.client.chat.completions.create(model=self.model, **kwargs)
             except RETRYABLE as exc:
+                if is_daily_limit(exc):
+                    raise QuotaExhausted(
+                        f"{self.provider} daily quota exhausted for {self.model}: {exc}"
+                    ) from exc
                 if attempt >= self.max_retries:
                     raise LLMError(f"{self.provider} failed after {attempt + 1} tries") from exc
                 delay = _retry_after(exc)
@@ -246,6 +300,7 @@ class LLMGateway:
                 response = self._create(**kwargs)
             except Exception as exc:
                 gen.update(level="ERROR", status_message=str(exc))
+                _failures.append(exc)
                 raise
             choice = response.choices[0]
             usage = getattr(response, "usage", None)
