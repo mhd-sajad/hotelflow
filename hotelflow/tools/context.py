@@ -1,4 +1,4 @@
-"""ToolContext: tenant and role injected by code, never by the LLM (SEC-01, SEC-02, SPEC §5.5)."""
+"""ToolContext: tenant and role injected by code, never by the LLM (SEC-01, SEC-02, SPEC §5.9)."""
 
 from __future__ import annotations
 

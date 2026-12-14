@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -21,7 +21,7 @@ from alembic.config import Config
 from sqlalchemy import Engine, create_engine, delete
 
 from hotelflow.db.config import app_database_url, owner_database_url
-from hotelflow.db.models import Hotel, Room, RoomType
+from hotelflow.db.models import Extra, Hotel, Room, RoomType
 from hotelflow.db.session import tenant_session
 from hotelflow.tools.context import ToolContext
 
@@ -43,6 +43,7 @@ class HotelFixture:
     slug: str
     room_types: dict[str, uuid.UUID]
     rooms: dict[str, uuid.UUID]  # number -> id
+    extras: dict[str, uuid.UUID] = field(default_factory=dict)  # key -> id
 
     def ctx(self, role: str = "guest", conversation_id: uuid.UUID | None = None) -> ToolContext:
         return ToolContext(hotel_id=self.id, role=role, conversation_id=conversation_id)  # type: ignore[arg-type]
@@ -75,6 +76,15 @@ DEFAULT_TYPES: dict[str, tuple[int, int, str, list[str]]] = {
 }
 
 
+# key: (name, price, unit, active). Opt-in: make_hotel(extras=TEST_EXTRAS).
+TEST_EXTRAS: dict[str, tuple[str, str, str, bool]] = {
+    "breakfast": ("Breakfast", "450.00", "per_guest_per_night", True),
+    "extra_bed": ("Extra bed", "800.00", "per_night", True),
+    "airport_pickup": ("Airport pickup", "1200.00", "per_stay", True),
+    "spa": ("Spa session", "2500.00", "per_stay", False),  # switched off
+}
+
+
 @pytest.fixture
 def make_hotel(owner_engine: Engine) -> Iterator[Callable[..., HotelFixture]]:
     created: list[uuid.UUID] = []
@@ -87,6 +97,7 @@ def make_hotel(owner_engine: Engine) -> Iterator[Callable[..., HotelFixture]]:
         cutoff_h: int = 24,
         max_advance_days: int = 90,
         out_of_service: tuple[str, ...] = (),
+        extras: dict[str, tuple[str, str, str, bool]] | None = None,
     ) -> HotelFixture:
         hotel_id = uuid.uuid4()
         slug = f"t-{hotel_id.hex[:12]}"
@@ -127,8 +138,23 @@ def make_hotel(owner_engine: Engine) -> Iterator[Callable[..., HotelFixture]]:
                     s.add(room)
                     s.flush()
                     room_ids[number] = room.id
+            extra_ids: dict[str, uuid.UUID] = {}
+            for key, (name, price, unit, active) in (extras or {}).items():
+                extra = Extra(
+                    hotel_id=hotel_id,
+                    key=key,
+                    name=name,
+                    price=Decimal(price),
+                    unit=unit,
+                    active=active,
+                )
+                s.add(extra)
+                s.flush()
+                extra_ids[key] = extra.id
         created.append(hotel_id)
-        return HotelFixture(id=hotel_id, slug=slug, room_types=rt_ids, rooms=room_ids)
+        return HotelFixture(
+            id=hotel_id, slug=slug, room_types=rt_ids, rooms=room_ids, extras=extra_ids
+        )
 
     yield _make
 

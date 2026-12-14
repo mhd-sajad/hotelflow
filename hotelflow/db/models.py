@@ -1,7 +1,7 @@
 """SQLAlchemy 2 models for the P1 tables (SPEC §6).
 
-The migration in ``migrations/versions/0001_p1_schema.py`` is the source of truth for
-constraints, RLS policies and grants; these models mirror the columns for queries.
+The migrations in ``migrations/versions/`` (0001 P1 schema, 0002 extras) are the source of truth
+for constraints, RLS policies and grants; these models mirror the columns for queries.
 """
 
 from __future__ import annotations
@@ -76,6 +76,22 @@ class RoomType(Base):
     image_url: Mapped[str | None] = mapped_column(Text)
 
 
+class Extra(Base):
+    """A bookable extra (BR-70). Price and availability come only from here (BR-71)."""
+
+    __tablename__ = "extras"
+
+    id: Mapped[uuid.UUID] = _id()
+    hotel_id: Mapped[uuid.UUID] = _hotel_id()
+    key: Mapped[str] = mapped_column(Text)
+    name: Mapped[str] = mapped_column(Text)
+    description: Mapped[str] = mapped_column(Text, server_default="")
+    price: Mapped[Decimal] = mapped_column(Numeric(10, 2))
+    unit: Mapped[str] = mapped_column(Text)  # per_stay | per_night | per_guest_per_night
+    active: Mapped[bool] = mapped_column(Boolean, server_default="true")
+    created_at: Mapped[datetime] = _created()
+
+
 class Room(Base):
     __tablename__ = "rooms"
 
@@ -129,6 +145,20 @@ class Booking(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+
+
+class BookingExtra(Base):
+    """An extra on a booking, priced at quote time (BR-73): total = unit_price x quantity."""
+
+    __tablename__ = "booking_extras"
+
+    id: Mapped[uuid.UUID] = _id()
+    hotel_id: Mapped[uuid.UUID] = _hotel_id()
+    booking_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("bookings.id"))
+    extra_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("extras.id"))
+    quantity: Mapped[int] = mapped_column(Integer)  # billed units (booking_rules.extra_units)
+    unit_price: Mapped[Decimal] = mapped_column(Numeric(10, 2))
+    total_price: Mapped[Decimal] = mapped_column(Numeric(10, 2))
 
 
 class Document(Base):
