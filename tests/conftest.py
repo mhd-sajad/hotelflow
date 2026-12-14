@@ -27,6 +27,34 @@ from hotelflow.tools.context import ToolContext
 
 ROOT = Path(__file__).resolve().parents[1]
 
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
+    """Real-LLM tests (`-m llm`) never pass or fail on a fallback reply (SPEC §9.4).
+
+    Any failed gateway call fails the test, even when the agent hid it behind its fallback
+    reply; a Groq per-day limit stops the whole session with QUOTA_EXIT_CODE, which CI reports
+    as "Groq daily quota exhausted, evals not run" (docs/decisions.md).
+    """
+    from hotelflow.llm.gateway import QUOTA_EXIT_CODE, QuotaExhausted, take_failures
+
+    if item.get_closest_marker("llm") is None:
+        return (yield)
+    take_failures()
+    try:
+        return (yield)
+    except QuotaExhausted as exc:  # raised straight out of the test (no agent fallback)
+        pytest.exit(f"Groq daily quota exhausted, evals not run: {exc}", QUOTA_EXIT_CODE)
+    finally:
+        # Also when the test failed on the fallback reply: the failed call is the real cause.
+        failures = take_failures()
+        quota = [f for f in failures if isinstance(f, QuotaExhausted)]
+        if quota:
+            pytest.exit(f"Groq daily quota exhausted, evals not run: {quota[0]}", QUOTA_EXIT_CODE)
+        if failures:
+            pytest.fail(f"LLM call failed, result not scored: {failures[0]!r}", pytrace=False)
+
+
 # Fixed clock: Mon 4 Jan 2027, 10:00 in India (04:30 UTC). TODAY is the hotel-local date.
 NOW = datetime(2027, 1, 4, 4, 30, tzinfo=UTC)
 TODAY = date(2027, 1, 4)
