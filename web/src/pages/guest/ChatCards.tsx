@@ -74,7 +74,7 @@ export function ReadBackCard({ action, active }: { action: PendingActionView; ac
       <Stay checkIn={action.check_in} checkOut={action.check_out} adults={action.adults} kids={action.children} roomType={action.room_type} />
       {action.quote && (
         <div className="mt-2 rounded-lg bg-white p-2">
-          <PriceLines quote={action.quote} extras={action.quote.extras} total={action.quote.total} />
+          <PriceLines quote={action.quote} extras={action.quote.extras} total={action.quote.price_total} />
         </div>
       )}
       <p className="mt-2 flex items-center gap-1 text-xs text-slate-500">
@@ -104,7 +104,7 @@ export function ConfirmationCard({ booking }: { booking: BookingConfirmation }) 
             Check-in from {formatTime(booking.checkin_time)}, checkout by {formatTime(booking.checkout_time)} (hotel time)
           </p>
           <div className="mt-2 rounded-lg bg-white p-2">
-            <PriceLines quote={booking} extras={booking.extras} total={booking.total} />
+            <PriceLines quote={booking} extras={booking.extras} total={booking.price_total} />
           </div>
           <p className="mt-2 text-xs text-slate-600">Keep your reference and phone number to change or cancel this booking.</p>
         </>

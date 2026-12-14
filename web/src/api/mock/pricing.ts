@@ -40,18 +40,22 @@ export function quoteStay(
       key: e.key,
       name: e.name,
       unit: e.unit,
+      count: e.unit === 'per_guest_per_night' ? adults + children : 1,
+      nights,
       quantity,
       unit_price: e.price,
       total_price: fromPaise(toPaise(e.price) * quantity),
     })
   }
-  const total = roomPaise + lines.reduce((a, l) => a + toPaise(l.total_price), 0)
+  const extrasPaise = lines.reduce((a, l) => a + toPaise(l.total_price), 0)
   return {
     room_type: roomType.name,
     nights,
     nightly_price: roomType.nightly_price,
     room_total: fromPaise(roomPaise),
     extras: lines,
-    total: fromPaise(total),
+    extras_total: fromPaise(extrasPaise),
+    price_total: fromPaise(roomPaise + extrasPaise),
+    currency: 'INR',
   }
 }

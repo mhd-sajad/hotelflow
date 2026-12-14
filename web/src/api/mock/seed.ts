@@ -5,7 +5,6 @@
  * alerts and documents are invented demo values until the Day 3 seed has them.
  */
 import { addDays, hotelToday } from '@/lib/dates'
-import { fromPaise, toPaise } from '@/lib/money'
 import type { CoverageItem, Extra, Outcome, Room, RoomTypePublic } from '../types'
 import { roomArt } from './art'
 import { DB_VERSION, type MockBooking, type MockConversation, type MockDb, type MockHotel } from './db'
@@ -277,7 +276,7 @@ export function buildHotel(s: HotelSeed, seedNo: number, now: Date): MockHotel {
         children: 0,
         status,
         extras: quote.extras,
-        price_total: quote.total,
+        price_total: quote.price_total,
         channel: r() < 0.55 ? 'chat' : 'manager',
         extends_booking_id: null,
         conversation_id: null,
@@ -417,4 +416,3 @@ export function newHotel(name: string, slug: string, timezone: string, email: st
   }
 }
 
-export const sumPaise = (xs: string[]): string => fromPaise(xs.reduce((a, x) => a + toPaise(x), 0))

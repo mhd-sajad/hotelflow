@@ -1,5 +1,6 @@
 /**
  * Types for every API call the web app makes (SPEC §8).
+ * Quote/extra field names match `hotelflow/tools/contracts.py` (PR 6: ExtraLine, PriceQuote).
  *
  * Field names follow the database (SPEC §6) and the tool contracts (SPEC §5.9) so the Day 5
  * FastAPI responses can be typed with the same names. Conventions:
@@ -68,7 +69,9 @@ export interface QuoteExtra {
   key: string
   name: string
   unit: ExtraUnit
-  quantity: number
+  count: number // items (per_stay/per_night) or guests (per_guest_per_night)
+  nights: number
+  quantity: number // billed units = booking_extras.quantity
   unit_price: Money
   total_price: Money
 }
@@ -80,7 +83,9 @@ export interface PriceQuote {
   nightly_price: Money
   room_total: Money
   extras: QuoteExtra[]
-  total: Money // room_total + sum(extras.total_price), computed by the API
+  extras_total: Money
+  price_total: Money // room_total + extras_total, computed by the API
+  currency: 'INR'
 }
 
 // ---------- Guest chat (POST /api/{hotel}/chat) ----------
@@ -126,7 +131,8 @@ export interface BookingConfirmation {
   nights: number
   room_total: Money
   extras: QuoteExtra[]
-  total: Money // room_total + extras, as stored in bookings.price_total (BR-13, AC-16)
+  extras_total: Money
+  price_total: Money // room_total + extras, as stored in bookings.price_total (BR-13, AC-16)
   payment_status: 'pay_at_hotel'
 }
 

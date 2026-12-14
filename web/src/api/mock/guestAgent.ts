@@ -221,7 +221,7 @@ function checkAndPropose(ctx: Ctx): AgentReply {
   log(ctx, 'propose_booking')
   const extrasText = quote.extras.length ? ` with ${quote.extras.map((e) => e.name.toLowerCase()).join(' and ')}` : ''
   return reply(
-    `Here are the details: a ${rt.name} room${extrasText} for ${view.adults} adult${view.adults > 1 ? 's' : ''}, check-in ${formatDate(ci)} and check-out ${formatDate(co)} (${quote.nights} night${quote.nights > 1 ? 's' : ''}). Total ${formatInr(quote.total)}, pay at the hotel. Shall I book it?`,
+    `Here are the details: a ${rt.name} room${extrasText} for ${view.adults} adult${view.adults > 1 ? 's' : ''}, check-in ${formatDate(ci)} and check-out ${formatDate(co)} (${quote.nights} night${quote.nights > 1 ? 's' : ''}). Total ${formatInr(quote.price_total)}, pay at the hotel. Shall I book it?`,
     { pending_action: view, quick_replies: ['Yes', 'No', 'Change something'] },
   )
 }
@@ -258,7 +258,8 @@ function confirmation(ctx: Ctx, b: MockBooking, action: BookingConfirmation['act
     // Mock only: the booking row keeps the total; the real API returns the stored breakdown.
     room_total: fromPaise(toPaise(v.price_total) - v.extras.reduce((a, e) => a + toPaise(e.total_price), 0)),
     extras: v.extras,
-    total: v.price_total,
+    extras_total: fromPaise(v.extras.reduce((a, e) => a + toPaise(e.total_price), 0)),
+    price_total: v.price_total,
     payment_status: 'pay_at_hotel',
   }
 }
@@ -312,7 +313,7 @@ function execute(ctx: Ctx): AgentReply {
     children: p.view.children,
     status: 'confirmed',
     extras: p.view.quote!.extras,
-    price_total: p.view.quote!.total,
+    price_total: p.view.quote!.price_total,
     channel: 'chat',
     extends_booking_id: null,
     conversation_id: conv.id,

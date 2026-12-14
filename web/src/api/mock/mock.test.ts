@@ -51,7 +51,8 @@ describe('pricing (BR-13, BR-70, BR-73)', () => {
       ['extra_bed', 2, '2400.00'],
       ['airport_pickup', 1, '1500.00'],
     ])
-    expect(q.total).toBe('12700.00')
+    expect(q.extras_total).toBe('5700.00')
+    expect(q.price_total).toBe('12700.00')
     expect(() => quoteStay(rt, extras, '2026-12-19', '2026-12-21', 2, 0, ['spa'])).toThrow('unknown_extra')
   })
 })
@@ -76,7 +77,7 @@ describe('mock guest agent', () => {
     expect(q.nights).toBe(2)
     expect(q.extras.map((e) => [e.key, e.quantity])).toEqual([['breakfast', 4]])
     const sum = toPaise(q.room_total) + q.extras.reduce((a, e) => a + toPaise(e.total_price), 0)
-    expect(q.total).toBe(fromPaise(sum))
+    expect(q.price_total).toBe(fromPaise(sum))
 
     const yes = { conversation_id: readBack.conversation_id, client_message_id: 'yes-1', message: 'yes' }
     const first = await mockApi.sendChat(SLUG, yes)
@@ -85,7 +86,7 @@ describe('mock guest agent', () => {
     expect(first.booking?.reference).toMatch(/^HF-\d{6}$/)
     expect(repeat).toEqual(first)
     expect(again.booking).toBeNull()
-    expect(first.booking?.total).toBe(q.total)
+    expect(first.booking?.price_total).toBe(q.price_total)
     expect(first.booking?.extras).toEqual(q.extras)
     expect(first.booking?.room_total).toBe(q.room_total)
     expect((await mockApi.listBookings(SLUG, t, {})).length).toBe(before + 1)
