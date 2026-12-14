@@ -6,7 +6,6 @@
  */
 import { addDays, hotelToday } from '@/lib/dates'
 import type { CoverageItem, Extra, Outcome, Room, RoomTypePublic } from '../types'
-import { roomArt } from './art'
 import { DB_VERSION, type MockBooking, type MockConversation, type MockDb, type MockHotel } from './db'
 import { quoteStay } from './pricing'
 
@@ -50,7 +49,8 @@ interface TypeSeed {
   children: number
   price: string
   description: string
-  art: Parameters<typeof roomArt>[0]
+  /** Photo in web/public/rooms/ (licences in LICENSES.md there). */
+  art: 'city' | 'suite' | 'garden' | 'lake' | 'villa'
   rooms: [string, number][]
 }
 
@@ -210,7 +210,7 @@ export function buildHotel(s: HotelSeed, seedNo: number, now: Date): MockHotel {
     capacity_children: t.children,
     description: t.description,
     nightly_price: t.price,
-    image_url: roomArt(t.art),
+    image_url: `/rooms/${t.art}.jpg`,
   }))
   const rooms: Room[] = s.types.flatMap((t, i) =>
     t.rooms.map(([number, floor]) => ({

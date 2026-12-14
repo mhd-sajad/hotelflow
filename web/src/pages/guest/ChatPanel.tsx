@@ -6,9 +6,10 @@
  * One message at a time (SPEC §5.7): input and chips are disabled while a reply is pending, so
  * a double click can't send "yes" twice; if it did, the API dedupes `client_message_id`.
  */
-import { Bot, RotateCcw, Send, UserRound } from 'lucide-react'
+import { RotateCcw, Send } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { api, ApiError, type HotelPublic } from '@/api'
+import { Monogram } from '@/components/Monogram'
 import { RoomCard } from '@/components/RoomCard'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/feedback'
@@ -24,7 +25,17 @@ function errorText(e: unknown): string {
   return 'Connection problem.'
 }
 
-export function ChatPanel({ hotel, className, persist = true }: { hotel: HotelPublic; className?: string; persist?: boolean }) {
+export function ChatPanel({
+  hotel,
+  className,
+  persist = true,
+  showHeader = true,
+}: {
+  hotel: HotelPublic
+  className?: string
+  persist?: boolean
+  showHeader?: boolean
+}) {
   const [chat, setChat] = useState<StoredChat>(() => (persist ? loadChat(hotel.slug) : { conversation_id: null, items: [] }))
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
@@ -94,25 +105,25 @@ export function ChatPanel({ hotel, className, persist = true }: { hotel: HotelPu
   const roomsById = new Map(hotel.room_types.map((r) => [r.id, r]))
 
   return (
-    <section className={cn('flex min-h-0 min-w-0 flex-col bg-white', className)} aria-label="Chat">
-      <div className="flex items-center justify-between border-b border-slate-200 px-4 py-2">
-        <div className="flex items-center gap-2">
-          <span className="flex size-8 items-center justify-center rounded-full bg-brand-600 text-white">
-            <Bot className="size-4" />
-          </span>
-          <div>
-            <p className="text-sm font-semibold leading-tight">{hotel.name} receptionist</p>
-            <p className="text-xs text-slate-500">AI assistant · replies in your language</p>
+    <section className={cn('flex min-h-0 min-w-0 flex-col bg-surface', className)} aria-label="Chat">
+      {showHeader && (
+        <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-1 lg:py-2">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <Monogram name={hotel.name} className="max-lg:hidden" />
+            <div className="min-w-0">
+              <p className="truncate text-sm font-semibold leading-tight max-lg:hidden">Front desk, {hotel.name}</p>
+              <p className="text-xs text-muted">An AI receptionist. Write in any language.</p>
+            </div>
           </div>
+          <Button variant="ghost" size="sm" onClick={() => void newChat()} disabled={busy || chat.items.length === 0}>
+            <RotateCcw /> New chat
+          </Button>
         </div>
-        <Button variant="ghost" size="sm" onClick={() => void newChat()} disabled={busy || chat.items.length === 0}>
-          <RotateCcw /> New chat
-        </Button>
-      </div>
+      )}
 
       <div className="min-h-0 flex-1 overflow-y-auto px-3 py-4" aria-live="polite">
         <div className="mx-auto flex max-w-2xl flex-col gap-3">
-          <AgentBubble>
+          <AgentBubble name={hotel.name}>
             Hello! Welcome to {hotel.name}. I can book a room, help with an existing booking, or answer questions about the hotel. How can I help?
           </AgentBubble>
           {chat.items.length === 0 && (
@@ -130,12 +141,12 @@ export function ChatPanel({ hotel, className, persist = true }: { hotel: HotelPu
               <GuestBubble key={item.id} item={item} onRetry={() => void deliver(item)} disabled={busy} />
             ) : (
               <div key={item.id} className="flex flex-col gap-2">
-                <AgentBubble>{item.text}</AgentBubble>
+                <AgentBubble name={hotel.name}>{item.text}</AgentBubble>
                 {item.response && item.response.suggested_room_type_ids.length > 0 && (
-                  <div className="-mx-3 flex gap-2 overflow-x-auto px-3 pb-1 pl-13">
+                  <div className="-mx-3 flex gap-2 overflow-x-auto px-3 pb-1 pl-10">
                     {item.response.suggested_room_type_ids.map((id) => {
                       const r = roomsById.get(id)
-                      return r ? <RoomCard key={id} room={r} compact /> : null
+                      return r ? <RoomCard key={id} room={r} layout="tile" /> : null
                     })}
                   </div>
                 )}
@@ -146,10 +157,10 @@ export function ChatPanel({ hotel, className, persist = true }: { hotel: HotelPu
                 )}
                 {item.response?.booking && (
                   <div className="pl-10">
-                    <ConfirmationCard booking={item.response.booking} />
+                    <ConfirmationCard booking={item.response.booking} hotelName={hotel.name} />
                   </div>
                 )}
-                {item.response?.handoff && <p className="pl-10 text-xs text-amber-700">The hotel team has been notified.</p>}
+                {item.response?.handoff && <p className="pl-10 text-xs text-accent-ink">The hotel team has been notified.</p>}
                 {item.id === lastAgent?.id && item.response && item.response.quick_replies.length > 0 && (
                   <div className="flex flex-wrap gap-2 pl-10" role="group" aria-label="Quick replies">
                     {item.response.quick_replies.map((q) => (
@@ -170,7 +181,7 @@ export function ChatPanel({ hotel, className, persist = true }: { hotel: HotelPu
             ),
           )}
           {busy && (
-            <div className="flex items-center gap-2 pl-10 text-sm text-slate-500">
+            <div className="flex items-center gap-2 pl-10 text-sm text-muted">
               <Spinner className="size-4" /> Typing…
             </div>
           )}
@@ -178,7 +189,7 @@ export function ChatPanel({ hotel, className, persist = true }: { hotel: HotelPu
         </div>
       </div>
 
-      <form onSubmit={onSubmit} className="flex gap-2 border-t border-slate-200 p-3">
+      <form onSubmit={onSubmit} className="flex gap-2 border-t border-line p-3">
         <label htmlFor="chat-input" className="sr-only">
           Message
         </label>
@@ -189,7 +200,7 @@ export function ChatPanel({ hotel, className, persist = true }: { hotel: HotelPu
           placeholder="Type a message…"
           autoComplete="off"
           maxLength={2000}
-          className="h-10 flex-1 rounded-full border border-slate-300 px-4 text-sm focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-100"
+          className="h-10 flex-1 rounded-full border border-line-strong px-4 text-sm bg-surface focus:border-focus focus:outline-none focus:ring-2 focus:ring-focus"
         />
         <Button type="submit" size="icon" className="size-10 rounded-full" disabled={busy || !text.trim()} aria-label="Send">
           <Send />
@@ -199,13 +210,11 @@ export function ChatPanel({ hotel, className, persist = true }: { hotel: HotelPu
   )
 }
 
-function AgentBubble({ children }: { children: React.ReactNode }) {
+function AgentBubble({ name, children }: { name: string; children: React.ReactNode }) {
   return (
     <div className="flex items-end gap-2">
-      <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-brand-100 text-brand-700">
-        <Bot className="size-4" />
-      </span>
-      <p className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-bl-sm bg-slate-100 px-3 py-2 text-sm">{children}</p>
+      <Monogram name={name} size="sm" />
+      <p className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-bl-sm bg-surface-2 px-3 py-2 text-sm">{children}</p>
     </div>
   )
 }
@@ -214,13 +223,10 @@ function GuestBubble({ item, onRetry, disabled }: { item: ChatItem; onRetry: () 
   return (
     <div className="flex flex-col items-end gap-1">
       <div className="flex items-end gap-2">
-        <p className={cn('max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-sm bg-brand-600 px-3 py-2 text-sm text-white', item.status === 'sending' && 'opacity-70')}>{item.text}</p>
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-slate-200 text-slate-600">
-          <UserRound className="size-4" />
-        </span>
+        <p className={cn('max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-sm bg-primary px-3 py-2 text-sm text-on-primary', item.status === 'sending' && 'opacity-70')}>{item.text}</p>
       </div>
       {item.status === 'failed' && (
-        <p className="mr-10 text-xs text-red-700">
+        <p className="text-xs text-error-ink">
           {item.error ?? 'Not sent.'}{' '}
           <button type="button" className="font-medium underline" onClick={onRetry} disabled={disabled}>
             Retry

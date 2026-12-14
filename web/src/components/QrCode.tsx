@@ -15,7 +15,7 @@ export function QrCode({ url, filename, size = 160 }: { url: string; filename: s
   }, [url, size])
   return (
     <div className="flex flex-col items-center gap-2">
-      {src ? <img src={src} alt={`QR code for ${url}`} width={size} height={size} /> : <div style={{ width: size, height: size }} className="animate-pulse rounded bg-slate-100" />}
+      {src ? <img src={src} alt={`QR code for ${url}`} width={size} height={size} /> : <div style={{ width: size, height: size }} className="animate-pulse rounded bg-surface-2" />}
       {src && (
         <a href={src} download={filename} className={buttonVariants({ variant: 'outline', size: 'sm' })}>
           <Download /> Download QR

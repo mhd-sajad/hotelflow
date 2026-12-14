@@ -50,7 +50,7 @@ export function BookingsPage() {
       <PageHeader title="Bookings" description="All stays. Phone numbers show only the last 4 digits." />
       <div className="mb-4 flex flex-wrap items-end gap-2">
         <div className="relative">
-          <Search className="absolute top-2.5 left-2.5 size-4 text-slate-400" />
+          <Search className="absolute top-2.5 left-2.5 size-4 text-muted" />
           <Input aria-label="Search" placeholder="Reference or guest name" className="w-64 pl-8" value={filter.q} onChange={(e) => setFilter((f) => ({ ...f, q: e.target.value }))} />
         </div>
         <Select aria-label="Status" className="w-40" value={filter.status} onChange={(e) => setFilter((f) => ({ ...f, status: e.target.value as BookingStatus | '' }))}>
@@ -61,11 +61,11 @@ export function BookingsPage() {
             </option>
           ))}
         </Select>
-        <label className="text-xs text-slate-500">
+        <label className="text-xs text-muted">
           Staying from
           <Input type="date" className="w-40" value={filter.from ?? ''} onChange={(e) => setFilter((f) => ({ ...f, from: e.target.value || undefined }))} />
         </label>
-        <label className="text-xs text-slate-500">
+        <label className="text-xs text-muted">
           to
           <Input type="date" className="w-40" value={filter.to ?? ''} onChange={(e) => setFilter((f) => ({ ...f, to: e.target.value || undefined }))} />
         </label>
@@ -96,27 +96,27 @@ export function BookingsPage() {
           </thead>
           <tbody>
             {data.map((b) => (
-              <tr key={b.id} className={cn(highlight === b.id && 'bg-amber-50')}>
+              <tr key={b.id} className={cn(highlight === b.id && 'bg-primary-soft')}>
                 <Td className="font-mono text-xs">
                   {b.reference}
-                  <div className="font-sans text-slate-500">{b.channel}</div>
+                  <div className="font-sans text-muted">{b.channel}</div>
                 </Td>
                 <Td>
                   {b.guest_name}
-                  <div className="text-xs text-slate-500">{b.phone_masked}</div>
+                  <div className="text-xs text-muted">{b.phone_masked}</div>
                 </Td>
                 <Td>
                   {b.room_type} {b.room_number}
                 </Td>
                 <Td className="whitespace-nowrap">
                   {formatDate(b.check_in)} → {formatDate(b.check_out)}
-                  <div className="text-xs text-slate-500">
+                  <div className="text-xs text-muted">
                     {b.adults} adult{b.adults > 1 ? 's' : ''}
                     {b.children ? `, ${b.children} children` : ''}
                   </div>
                 </Td>
                 <Td className="text-xs">{b.extras.length ? b.extras.map((e) => `${e.name} × ${e.quantity}`).join(', ') : '—'}</Td>
-                <Td className="text-right tabular-nums">{formatInr(b.price_total)}</Td>
+                <Td className="num text-right">{formatInr(b.price_total)}</Td>
                 <Td>
                   <BookingStatusBadge status={b.status} />
                 </Td>
@@ -126,7 +126,7 @@ export function BookingsPage() {
                       <Button size="sm" variant="outline" onClick={() => setConfirm({ booking: b, action: 'check-in' })}>
                         Check in
                       </Button>{' '}
-                      <Button size="sm" variant="ghost" className="text-red-700" onClick={() => setConfirm({ booking: b, action: 'cancel' })}>
+                      <Button size="sm" variant="ghost" className="text-error-ink" onClick={() => setConfirm({ booking: b, action: 'cancel' })}>
                         Cancel
                       </Button>
                     </>

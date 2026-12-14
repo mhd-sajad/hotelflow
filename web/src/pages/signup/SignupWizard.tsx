@@ -5,7 +5,7 @@
  * 8 policy PDF + "Missing info" → 9 test chat → go live (link + QR code).
  * The step is in the URL (?step=) and the JWT in sessionStorage, so a refresh resumes.
  */
-import { Building2, Check, ExternalLink, Plus } from 'lucide-react'
+import { Check, ExternalLink, Plus } from 'lucide-react'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { api, type AuthSession, type RoomType } from '@/api'
@@ -14,6 +14,7 @@ import { ExtraForm, RoomTypeForm } from '@/components/forms/inventory'
 import { expandRoomNumbers, UNIT_LABEL } from '@/lib/inventory'
 import { SettingsForm } from '@/components/forms/SettingsForm'
 import { MockBanner } from '@/components/MockBanner'
+import { ThemeToggle } from '@/components/ThemeToggle'
 import { QrCode } from '@/components/QrCode'
 import { guestUrl } from '@/lib/links'
 import { Button } from '@/components/ui/button'
@@ -44,17 +45,20 @@ export function SignupWizard() {
   const [account, setAccount] = useState({ email: '', password: '' })
 
   return (
-    <div className="min-h-dvh">
+    <div className="min-h-dvh bg-bg">
       <MockBanner />
       <header className="mx-auto flex max-w-4xl items-center justify-between p-4">
-        <Link to="/" className="flex items-center gap-2 font-bold">
-          <Building2 className="size-5 text-brand-600" /> HotelFlow AI
+        <Link to="/" className="font-display text-xl font-semibold">
+          HotelFlow
         </Link>
-        {session && (
-          <Link to={`/${session.hotel_slug}/manager`} className="text-sm text-brand-700 hover:underline">
-            Skip to portal
-          </Link>
-        )}
+        <div className="flex items-center gap-3">
+          {session && (
+            <Link to={`/${session.hotel_slug}/manager`} className="text-sm text-accent-ink hover:underline">
+              Skip to portal
+            </Link>
+          )}
+          <ThemeToggle />
+        </div>
       </header>
       <main className="mx-auto max-w-4xl px-4 pb-16">
         <ol className="mb-6 flex flex-wrap gap-1 text-xs" aria-label="Setup steps">
@@ -64,7 +68,7 @@ export function SignupWizard() {
               aria-current={step === i + 1 ? 'step' : undefined}
               className={cn(
                 'flex items-center gap-1 rounded-full px-2.5 py-1',
-                step === i + 1 ? 'bg-brand-600 text-white' : step > i + 1 ? 'bg-brand-100 text-brand-900' : 'bg-slate-200 text-slate-600',
+                step === i + 1 ? 'bg-primary text-on-primary' : step > i + 1 ? 'bg-primary-soft text-accent-ink' : 'bg-surface-2 text-muted',
               )}
             >
               {step > i + 1 ? <Check className="size-3" /> : <span>{i + 1}</span>} {s}
@@ -166,7 +170,7 @@ function AccountStep({ value, onNext }: { value: { email: string; password: stri
         </Field>
         <ErrorBox error={error} />
         <Nav />
-        <p className="text-sm text-slate-500">
+        <p className="text-sm text-muted">
           Already have a hotel? Sign in from your hotel's <code>/your-hotel/manager</code> page.
         </p>
       </form>
@@ -286,20 +290,20 @@ function RoomTypesStep({ slug, token, types, reload, go }: { slug: string; token
     <StepCard title="Room types" description="Name, capacity, nightly price and features. Add a photo now or later.">
       {!types && <Loading />}
       {types && types.length > 0 && (
-        <ul className="mb-4 divide-y divide-slate-100 rounded-lg border border-slate-200">
+        <ul className="mb-4 divide-y divide-line rounded-lg border border-line">
           {types.map((t) => (
             <li key={t.id} className="flex items-center justify-between p-3 text-sm">
               <span>
-                <span className="font-medium">{t.name}</span> · up to {t.capacity_adults} adults
+                <span className="font-medium">{t.name}</span>, up to {t.capacity_adults} adults
                 {t.capacity_children ? `, ${t.capacity_children} children` : ''}
               </span>
-              <span>{formatInr(t.nightly_price)} / night</span>
+              <span className="num">{formatInr(t.nightly_price)} a night</span>
             </li>
           ))}
         </ul>
       )}
       {(adding || types?.length === 0) && (
-        <div className="max-w-lg rounded-lg border border-slate-200 p-4">
+        <div className="max-w-lg rounded-lg border border-line p-4">
           <RoomTypeForm
             key={formKey}
             submitLabel="Add room type"
@@ -400,11 +404,11 @@ function ExtrasStep({ slug, token, go }: { slug: string; token: string; go: (n: 
   return (
     <StepCard title="Extras (optional)" description="Things guests can add to a booking, like breakfast or an airport pickup. Prices here are the ones the agent quotes.">
       {extras.data && extras.data.length > 0 && (
-        <ul className="mb-4 divide-y divide-slate-100 rounded-lg border border-slate-200">
+        <ul className="mb-4 divide-y divide-line rounded-lg border border-line">
           {extras.data.map((e) => (
             <li key={e.id} className="flex items-center justify-between gap-2 p-3 text-sm">
               <span>
-                <span className="font-medium">{e.name}</span> · {formatInr(e.price)} {UNIT_LABEL[e.unit].toLowerCase()}
+                <span className="font-medium">{e.name}</span>, <span className="num">{formatInr(e.price)}</span> {UNIT_LABEL[e.unit].toLowerCase()}
               </span>
               <span className="flex items-center gap-2">
                 <Switch
@@ -423,7 +427,7 @@ function ExtrasStep({ slug, token, go }: { slug: string; token: string; go: (n: 
         </ul>
       )}
       <ErrorBox error={toggleError} className="mb-3" />
-      <div className="max-w-lg rounded-lg border border-slate-200 p-4">
+      <div className="max-w-lg rounded-lg border border-line p-4">
         <ExtraForm
           key={formKey}
           submitLabel="Add extra"
@@ -445,7 +449,7 @@ function TestChatStep({ slug, go }: { slug: string; go: (n: number) => void }) {
     <StepCard title="Test your receptionist" description="Try a booking or a question, as a guest would. Test chats appear in your Conversations tab.">
       {!hotel.data && <Loading />}
       <ErrorBox error={hotel.error} />
-      {hotel.data && <ChatPanel hotel={hotel.data} persist={false} className="h-[28rem] rounded-lg border border-slate-200" />}
+      {hotel.data && <ChatPanel hotel={hotel.data} persist={false} className="h-[28rem] rounded-lg border border-line" />}
       <Nav onBack={() => go(8)} onNext={() => go(10)} nextLabel="Go live" />
     </StepCard>
   )
@@ -470,7 +474,7 @@ function LiveStep({ slug, token, listed }: { slug: string; token: string; listed
       <div className="flex flex-wrap items-center gap-6">
         <QrCode url={url} filename={`${slug}-qr.png`} />
         <div className="flex flex-col gap-3 text-sm">
-          <code className="rounded bg-slate-100 px-2 py-1 text-base">{url}</code>
+          <code className="rounded bg-surface-2 px-2 py-1 text-base">{url}</code>
           <div className="flex items-center gap-2">
             <Switch checked={isListed} onChange={(v) => void toggle(v)} label="List on the HotelFlow homepage" /> List on the HotelFlow homepage
           </div>

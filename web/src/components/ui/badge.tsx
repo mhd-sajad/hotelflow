@@ -2,15 +2,16 @@ import { cva, type VariantProps } from 'class-variance-authority'
 import type { HTMLAttributes } from 'react'
 import { cn } from '@/lib/utils'
 
-const badgeVariants = cva('inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium', {
+// Status badges always carry a word; colour only supports it.
+const badgeVariants = cva('inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold', {
   variants: {
     tone: {
-      neutral: 'bg-slate-100 text-slate-700',
-      green: 'bg-emerald-100 text-emerald-800',
-      red: 'bg-red-100 text-red-800',
-      amber: 'bg-amber-100 text-amber-800',
-      blue: 'bg-sky-100 text-sky-800',
-      violet: 'bg-violet-100 text-violet-800',
+      neutral: 'border-line bg-surface-2 text-ink',
+      green: 'border-transparent bg-success-soft text-success-ink',
+      red: 'border-transparent bg-error-soft text-error-ink',
+      amber: 'border-transparent bg-primary-soft text-accent-ink',
+      blue: 'border-line-strong bg-surface text-ink',
+      violet: 'border-line bg-surface text-muted',
     },
   },
   defaultVariants: { tone: 'neutral' },

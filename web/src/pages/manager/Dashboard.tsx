@@ -32,7 +32,7 @@ export function Dashboard() {
     <div className="flex flex-col gap-4">
       <PageHeader title="Dashboard" description={formatDate(data.date)} />
       {data.missing_info_count > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary bg-primary-soft p-3 text-sm text-accent-ink">
           <span className="flex items-center gap-2">
             <AlertTriangle className="size-4" /> Missing info: your policy document doesn't cover {data.missing_info_count} common guest question{data.missing_info_count > 1 ? 's' : ''}.
           </span>
@@ -42,12 +42,33 @@ export function Dashboard() {
         </div>
       )}
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat label="Occupancy tonight" value={`${pct}%`} sub={`${data.occupancy.booked} of ${total} rooms · ${data.occupancy.out_of_service} out of service`} />
-        <Stat label="Chat bookings today" value={data.today.chat_bookings} />
-        <Stat label="Cancellations today" value={data.today.cancellations} />
-        <Stat label="Hand-offs today" value={data.today.handoffs} sub={`Pending requests: ${data.today.pending_requests ?? '— (coming soon)'}`} />
-      </div>
+      <section aria-label="Tonight and today" className="flex flex-wrap items-stretch gap-x-10 gap-y-4 rounded-xl border border-line bg-surface p-5 shadow-card">
+        <div>
+          <p className="text-sm text-muted">Occupancy tonight</p>
+          <p className="num font-display text-5xl leading-none font-semibold">{pct}%</p>
+          <p className="mt-1 text-sm">
+            <span className="num">{data.occupancy.booked}</span> of <span className="num">{total}</span> rooms booked
+            {data.occupancy.out_of_service > 0 && (
+              <>
+                , <span className="num">{data.occupancy.out_of_service}</span> out of service
+              </>
+            )}
+          </p>
+        </div>
+        <dl className="grid flex-1 grid-cols-2 content-center gap-x-8 gap-y-3 text-sm sm:grid-cols-4">
+          {[
+            ['Chat bookings today', data.today.chat_bookings],
+            ['Cancellations today', data.today.cancellations],
+            ['Hand-offs today', data.today.handoffs],
+            ['Pending requests', data.today.pending_requests],
+          ].map(([label, value]) => (
+            <div key={label as string}>
+              <dt className="text-muted">{label}</dt>
+              <dd className="num text-2xl font-semibold">{value ?? <span className="text-sm font-normal text-muted">Coming soon</span>}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
 
       <div className="grid gap-4 lg:grid-cols-3">
         <StayList title="Arrivals today" icon={<ArrowDownToLine className="size-4" />} items={data.arrivals} />
@@ -57,7 +78,7 @@ export function Dashboard() {
             <CardTitle className="flex items-center gap-2">
               <Bell className="size-4" /> Open alerts
             </CardTitle>
-            <Link to="alerts" className="text-sm text-brand-700 hover:underline">
+            <Link to="alerts" className="text-sm text-accent-ink hover:underline">
               All alerts
             </Link>
           </CardHeader>
@@ -67,10 +88,10 @@ export function Dashboard() {
             ) : (
               <ul className="flex flex-col gap-2">
                 {data.open_alerts.map((a) => (
-                  <li key={a.id} className="rounded-md border border-red-200 bg-red-50 p-2 text-sm">
-                    <p className="font-medium capitalize text-red-900">{reasonText(a.reason)}</p>
-                    <p className="text-slate-700">{a.summary}</p>
-                    <p className="text-xs text-slate-500">{formatDateTime(a.created_at, tz)}</p>
+                  <li key={a.id} className="rounded-md border border-error/40 bg-error-soft p-2 text-sm">
+                    <p className="font-medium capitalize text-error-ink">{reasonText(a.reason)}</p>
+                    <p className="text-ink">{a.summary}</p>
+                    <p className="text-xs text-muted">{formatDateTime(a.created_at, tz)}</p>
                   </li>
                 ))}
               </ul>
@@ -82,22 +103,22 @@ export function Dashboard() {
       <Card>
         <CardHeader className="flex-row items-center justify-between">
           <CardTitle>Recent conversations</CardTitle>
-          <Link to="conversations" className="text-sm text-brand-700 hover:underline">
+          <Link to="conversations" className="text-sm text-accent-ink hover:underline">
             All conversations
           </Link>
         </CardHeader>
         <CardContent>
-          <div className="flex gap-3 overflow-x-auto pb-1">
+          <ul className="divide-y divide-line">
             {data.recent_conversations.map((c) => (
-              <Link key={c.id} to={`conversations?id=${c.id}`} className="w-64 shrink-0 rounded-lg border border-slate-200 p-3 hover:bg-slate-50">
-                <div className="mb-1 flex items-center justify-between">
+              <li key={c.id}>
+                <Link to={`conversations?id=${c.id}`} className="-mx-2 flex flex-wrap items-start gap-x-3 gap-y-1 rounded-md px-2 py-2.5 hover:bg-surface-2">
                   <OutcomeBadge outcome={c.outcome} />
-                  <span className="text-xs text-slate-500">{formatDateTime(c.last_message_at, tz)}</span>
-                </div>
-                <p className="line-clamp-3 text-sm text-slate-700">{c.summary ?? 'Conversation in progress…'}</p>
-              </Link>
+                  <p className="min-w-0 flex-1 text-sm text-ink">{c.summary ?? 'Conversation in progress…'}</p>
+                  <span className="num text-xs text-muted">{formatDateTime(c.last_message_at, tz)}</span>
+                </Link>
+              </li>
             ))}
-          </div>
+          </ul>
         </CardContent>
       </Card>
 
@@ -110,7 +131,7 @@ export function Dashboard() {
           <div className="flex flex-col gap-2 text-sm">
             <p>Share this link on your website, Google listing, WhatsApp, or print the QR code for reception and rooms.</p>
             <div className="flex items-center gap-2">
-              <code className="rounded bg-slate-100 px-2 py-1">{url}</code>
+              <code className="rounded bg-surface-2 px-2 py-1">{url}</code>
               <Button variant="outline" size="sm" onClick={() => void navigator.clipboard?.writeText(url)}>
                 <Copy /> Copy
               </Button>
@@ -122,38 +143,26 @@ export function Dashboard() {
   )
 }
 
-function Stat({ label, value, sub }: { label: string; value: number | string; sub?: string }) {
-  return (
-    <Card>
-      <CardContent className="pt-4">
-        <p className="text-sm text-slate-500">{label}</p>
-        <p className="mt-1 text-3xl font-bold tabular-nums">{value}</p>
-        {sub && <p className="mt-1 text-xs text-slate-500">{sub}</p>}
-      </CardContent>
-    </Card>
-  )
-}
-
 function StayList({ title, icon, items }: { title: string; icon: React.ReactNode; items: Booking[] }) {
   return (
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
-          {icon} {title} <span className="text-slate-400">({items.length})</span>
+          {icon} {title} <span className="text-muted">({items.length})</span>
         </CardTitle>
       </CardHeader>
       <CardContent>
         {items.length === 0 ? (
           <Empty>None today.</Empty>
         ) : (
-          <ul className="divide-y divide-slate-100 text-sm">
+          <ul className="divide-y divide-line text-sm">
             {items.map((b) => (
               <li key={b.id} className="flex justify-between py-1.5">
                 <span>
-                  {b.guest_name} <span className="text-slate-500">· {b.reference}</span>
+                  {b.guest_name} <span className="num text-muted">({b.reference})</span>
                 </span>
-                <span className="text-slate-600">
-                  {b.room_type} {b.room_number}
+                <span className="text-muted">
+                  {b.room_type}, room {b.room_number}
                 </span>
               </li>
             ))}

@@ -144,25 +144,25 @@ flowchart LR
 | `index.ts` | The switch (`API_MODE`, `api`), re-exports types; `resetMockData`. | `http.ts`, `mock/` | all pages and components |
 | `mock/index.ts` | Mock implementation: same signatures, same failures (401/403/404/409/422), 250 ms latency, chat dedupe by `client_message_id`, document processing after 2.5 s. | `mock/*`, `lib/*` | `index.ts`, tests |
 | `mock/db.ts` | Mock DB in localStorage (reseeded daily), live events over BroadcastChannel so the guest tab updates the manager tab. | — | `mock/*`, `MockBanner` |
-| `mock/seed.ts` | Demo data shaped like `hotelflow/db/seed` (same hotels, rooms, prices, times, cutoffs, Sunrise 205 out of service), plus invented extras, conversations, alerts, coverage (Lakeview missing pets, airport transfer, quiet hours). | `mock/art.ts`, `mock/pricing.ts`, `lib/*` | `mock/index.ts` |
+| `mock/seed.ts` | Demo data shaped like `hotelflow/db/seed` (same hotels, rooms, prices, times, cutoffs, Sunrise 205 out of service), plus invented extras, conversations, alerts, coverage (Lakeview missing pets, airport transfer, quiet hours). | `mock/pricing.ts`, `lib/*`; room photos in `web/public/rooms/` | `mock/index.ts` |
 | `mock/guestAgent.ts` | Keyword-based stand-in for the guest graph: booking steps, read-back + yes/no, idempotent execute, identity check with the BR-22 wording, cutoff, hand-off, policy answers with section. | `mock/pricing.ts`, `mock/policies.ts`, `mock/views.ts`, `mock/phone.ts` | `mock/index.ts` |
 | `mock/pricing.ts` | Mock quote: nights × price + each extra by unit, in paise (BR-13, BR-70, BR-73). | `lib/money.ts`, `lib/dates.ts` | `mock/seed.ts`, `mock/guestAgent.ts` |
 | `mock/views.ts` | Mock rows → API shapes: booking (masked phone), room grid (BR-11), dashboard, conversations. | `mock/phone.ts`, `lib/dates.ts` | `mock/index.ts`, `mock/guestAgent.ts` |
-| `mock/policies.ts`, `mock/phone.ts`, `mock/art.ts` | Demo PDF excerpts by topic; copies of the server's phone normalise/mask rules; SVG room pictures. | — | mock only |
+| `mock/policies.ts`, `mock/phone.ts` | Demo PDF excerpts by topic; copies of the server's phone normalise/mask rules. | — | mock only |
 
 ### `web/src/pages/`
 
 | File | Job | Calls | Called by |
 |---|---|---|---|
-| `Home.tsx` | `/`: intro, listed hotels, "Create your hotel". | `api.listHotels` | `router.tsx` |
-| `guest/GuestPage.tsx` | `/{hotel}`: desktop split (header + room cards / chat), mobile full-screen chat with a collapsible room strip. | `api.getHotelPublic`, `guest/ChatPanel.tsx`, `components/RoomCard.tsx` | `router.tsx` |
-| `guest/ChatPanel.tsx` | The chat: greeting, starter buttons, bubbles, room cards in chat, quick-reply chips, read-back and confirmation cards, retry with the same `client_message_id`, "New chat" ends the conversation (BR-42). One message at a time. | `api.sendChat`, `api.endChat`, `guest/chatStore.ts`, `guest/ChatCards.tsx` | `GuestPage.tsx`, `signup/SignupWizard.tsx` (test chat) |
-| `guest/ChatCards.tsx` | Read-back card (BR-20) and confirmation card (reference, each extra, room + extras total, BR-73). | `lib/money.ts`, `lib/dates.ts` | `ChatPanel.tsx` |
+| `Home.tsx` | `/`: intro with a live, not-saved demo of Sunrise Inn's guest chat as the hero; listed hotels as rows; "Create your hotel". | `api.listHotels`, `api.getHotelPublic`, `guest/ChatPanel.tsx` | `router.tsx` |
+| `guest/GuestPage.tsx` | `/{hotel}`: desktop split (front-desk column with monogram, check-in/out times and room photos / chat), mobile full-screen chat with a collapsible room strip. | `api.getHotelPublic`, `guest/ChatPanel.tsx`, `components/RoomCard.tsx` | `router.tsx` |
+| `guest/ChatPanel.tsx` | The chat: greeting, starter buttons, bubbles, room cards in chat, quick-reply chips, read-back and confirmation cards, retry with the same `client_message_id`, "New chat" ends the conversation (BR-42). One message at a time. | `api.sendChat`, `api.endChat`, `guest/chatStore.ts`, `guest/ChatCards.tsx` | `GuestPage.tsx`, `Home.tsx` (hero demo), `signup/SignupWizard.tsx` (test chat) |
+| `guest/ChatCards.tsx` | Read-back card (BR-20) and confirmation styled as the hotel key card (large HF reference, each extra, room + extras total, BR-73). | `lib/money.ts`, `lib/dates.ts`, `components/Monogram.tsx` | `ChatPanel.tsx` |
 | `guest/chatStore.ts` | Conversation id + on-screen messages per hotel in localStorage (SPEC §5.7 refresh keeps the chat). | — | `ChatPanel.tsx` |
 | `manager/ManagerLayout.tsx` | `/{hotel}/manager`: sign-in, tab navigation, one live connection fanned out to tabs, toasts, open-alert badge. | `api.login`, `api.subscribeLive`, `manager/context.ts`, `lib/auth.ts` | `router.tsx` |
 | `manager/context.ts` | `useManager`, `useManagerData` (signs out on 401/403), `useLive`. | `lib/useAsync.ts` | every manager tab |
 | `manager/Dashboard.tsx` | Arrivals/departures, occupancy, open alerts, today's numbers, recent conversations, "Missing info" banner, link + QR. | `api.getDashboard` | `router.tsx` |
-| `manager/RoomGridPage.tsx` | Room grid for any night, colours by state, live red on a new booking (AC-13), booking detail, mark out of service / ready. | `api.getRoomGrid`, `api.listBookings`, `api.updateRoom` | `router.tsx` |
+| `manager/RoomGridPage.tsx` | Room grid as a reception key rack for any night: one key tag per room with its state in words (Free, Booked + guest, Out of service), live flip on a new booking (AC-13), booking detail, mark out of service / ready. | `api.getRoomGrid`, `api.listBookings`, `api.updateRoom` | `router.tsx` |
 | `manager/BookingsPage.tsx` | Filter, check-in, check-out, cancel (confirm dialog). | `api.listBookings`, `api.bookingAction` | `router.tsx` |
 | `manager/ConversationsPage.tsx` | Summary, outcome, actions from the tool log (BR-43), transcript. | `api.listConversations`, `api.getConversation` | `router.tsx` |
 | `manager/AlertsPage.tsx` | Open / taken / resolved alerts (BR-41). | `api.listAlerts`, `api.updateAlert` | `router.tsx` |
@@ -176,10 +176,12 @@ flowchart LR
 |---|---|---|
 | `components/ui/*` | shadcn/ui-style primitives (button, card, badge, form fields, switch, dialog on `<dialog>`, table, loading/error). | all pages |
 | `components/forms/inventory.tsx`, `SettingsForm.tsx`, `DocumentsPanel.tsx` | Forms shared by the portal and the wizard; `DocumentsPanel` uploads PDFs and saves "Missing info" answers (BR-61, BR-62). | manager tabs, wizard |
-| `components/RoomCard.tsx`, `QrCode.tsx`, `badges.tsx`, `PageHeader.tsx`, `MockBanner.tsx` | Room-type card (photo, price, capacity, features), QR code + download, status/outcome badges, page title, mock-mode banner. | pages |
+| `components/Monogram.tsx`, `ThemeToggle.tsx` | The hotel's initials in a double ring (receptionist avatar, key card, nav); light/dark switch in every header. | guest, home, manager, wizard |
+| `components/RoomCard.tsx`, `QrCode.tsx`, `badges.tsx`, `PageHeader.tsx`, `MockBanner.tsx` | Room type as a brochure entry or a small chat tile (photo, price, capacity, features), QR code + download, status/outcome badges, page title, mock-mode banner. | pages |
 | `lib/money.ts` | Decimal strings ↔ paise, INR formatting; the web app never sums prices itself. | cards, tables, mock |
 | `lib/dates.ts` | Hotel-local today (BR-51), plain-date maths, `[check_in, check_out)` helpers, formatting in hotel time (BR-04). | pages, mock |
 | `lib/auth.ts`, `lib/AuthProvider.tsx` | Manager session (JWT) in sessionStorage. | `main.tsx`, manager, wizard |
+| `lib/theme.ts`, `lib/initials.ts`, `index.css`, `index.html` | Theme: `useTheme` (system setting until chosen, then localStorage `hotelflow-theme`); all colours as CSS variables per theme; an inline script sets `data-theme` before first paint. Design rules: `.claude/skills/hotelflow-ui/SKILL.md`. | everything |
 | `lib/useAsync.ts`, `inventory.ts`, `slug.ts`, `links.ts`, `labels.ts`, `utils.ts` | Data loading hook; form parsing (prices, room ranges, extra keys); slug suggestion; guest URL; labels; `cn`, ids. | pages |
 | `router.tsx`, `main.tsx` | Routes (`/`, `/signup`, `/:hotel`, `/:hotel/manager/*`, manager and wizard loaded on demand). | — |
 | `*.test.ts` | Vitest: money/dates/form helpers; mock API contract (confirm-before-write, one booking per yes and per `client_message_id`, room + extras total, BR-22 wording, token isolation, coverage answers). | CI `web` job |

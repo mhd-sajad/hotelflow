@@ -1,38 +1,56 @@
-import { BedDouble, Users } from 'lucide-react'
+import { BedDouble } from 'lucide-react'
 import type { RoomTypePublic } from '@/api'
 import { formatInr } from '@/lib/money'
 import { cn } from '@/lib/utils'
 
-/** Room-type card: photo, nightly price, capacity, features (SPEC §11). */
-export function RoomCard({ room, compact = false, onBook }: { room: RoomTypePublic; compact?: boolean; onBook?: () => void }) {
-  return (
-    <article className={cn('overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm', compact ? 'w-56 shrink-0' : '')}>
-      {room.image_url ? (
-        <img src={room.image_url} alt={`${room.name} room`} className={cn('w-full object-cover', compact ? 'h-24' : 'h-36')} />
-      ) : (
-        <div className={cn('flex w-full items-center justify-center bg-slate-100 text-slate-400', compact ? 'h-24' : 'h-36')}>
-          <BedDouble className="size-8" />
-        </div>
-      )}
-      <div className="flex flex-col gap-1.5 p-3">
-        <div className="flex items-baseline justify-between gap-2">
-          <h3 className="font-semibold">{room.name}</h3>
+function guests(room: RoomTypePublic) {
+  const kids = room.capacity_children
+  return `Up to ${room.capacity_adults} adults${kids > 0 ? ` and ${kids} ${kids === 1 ? 'child' : 'children'}` : ''}`
+}
+
+function Photo({ room, className }: { room: RoomTypePublic; className: string }) {
+  return room.image_url ? (
+    <img src={room.image_url} alt={`${room.name} room`} loading="lazy" className={cn('object-cover', className)} />
+  ) : (
+    <div className={cn('flex items-center justify-center bg-surface-2 text-muted', className)}>
+      <BedDouble className="size-7" />
+    </div>
+  )
+}
+
+/**
+ * Room type (SPEC §11): photo, nightly price, capacity, description.
+ * `layout="entry"` is a full-width entry for the room list, like a page of the hotel brochure;
+ * `layout="tile"` is the small card the receptionist shows inside the chat.
+ */
+export function RoomCard({ room, layout = 'entry' }: { room: RoomTypePublic; layout?: 'entry' | 'tile' }) {
+  if (layout === 'tile') {
+    return (
+      <article className="w-52 shrink-0 overflow-hidden rounded-xl border border-line bg-surface">
+        <Photo room={room} className="h-24 w-full" />
+        <div className="p-2.5">
+          <h3 className="font-display text-base font-semibold leading-tight">{room.name}</h3>
           <p className="text-sm">
-            <span className="font-semibold">{formatInr(room.nightly_price)}</span>
-            <span className="text-slate-500"> / night</span>
+            <span className="num font-semibold">{formatInr(room.nightly_price)}</span>
+            <span className="text-muted"> a night</span>
           </p>
+          <p className="text-xs text-muted">{guests(room)}</p>
         </div>
-        <p className="flex items-center gap-1 text-xs text-slate-500">
-          <Users className="size-3.5" /> Up to {room.capacity_adults} adults
-          {room.capacity_children > 0 && `, ${room.capacity_children} ${room.capacity_children === 1 ? 'child' : 'children'}`}
+      </article>
+    )
+  }
+  return (
+    <article className="group">
+      <Photo room={room} className="aspect-[16/10] w-full rounded-lg" />
+      <div className="mt-2.5 flex items-baseline justify-between gap-3">
+        <h3 className="font-display text-xl font-semibold">{room.name}</h3>
+        <p className="shrink-0 text-sm">
+          <span className="num text-base font-semibold">{formatInr(room.nightly_price)}</span>
+          <span className="text-muted"> a night</span>
         </p>
-        {!compact && <p className="text-sm text-slate-600">{room.description}</p>}
-        {onBook && (
-          <button type="button" onClick={onBook} className="mt-1 self-start text-sm font-medium text-brand-700 hover:underline">
-            Book {room.name}
-          </button>
-        )}
       </div>
+      <p className="text-sm text-muted">{guests(room)}</p>
+      {room.description && <p className="mt-1 text-sm">{room.description}</p>}
     </article>
   )
 }

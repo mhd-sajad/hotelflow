@@ -66,8 +66,8 @@ export function SettingsForm({
           <div className="flex items-center gap-2 text-sm">
             <Switch checked={v.listed} onChange={(x) => set('listed', x)} label="Listed on the HotelFlow homepage" /> Listed on the HotelFlow homepage
           </div>
-          <p className="text-xs text-slate-500">
-            Link: /{initial.slug} · Time zone: {initial.timezone} (set at signup)
+          <p className="text-xs text-muted">
+            Guest link /{initial.slug}, time zone {initial.timezone}. Both are set at signup.
           </p>
         </>
       )}
@@ -96,7 +96,7 @@ export function SettingsForm({
         <Button type="submit" disabled={busy}>
           {busy ? 'Saving…' : submitLabel}
         </Button>
-        {saved && <span className="text-sm text-emerald-700">Saved.</span>}
+        {saved && <span className="text-sm text-success-ink">Saved.</span>}
       </div>
     </form>
   )

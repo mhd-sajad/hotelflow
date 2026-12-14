@@ -1,7 +1,8 @@
 /** Manager agent tab (SPEC §5.10, §11.1): read-only analytics chat. */
-import { Bot, Send } from 'lucide-react'
+import { Send } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { api } from '@/api'
+import { Monogram } from '@/components/Monogram'
 import { PageHeader } from '@/components/PageHeader'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -13,7 +14,7 @@ import { useManager } from './context'
 const EXAMPLES = ['What is occupancy tonight?', 'Revenue this month?', 'Any open alerts?', 'How many extras did we sell?']
 
 export function AgentPage() {
-  const { slug, token, handleError } = useManager()
+  const { slug, token, handleError, hotelName } = useManager()
   const [messages, setMessages] = useState<{ role: 'me' | 'agent'; text: string }[]>([])
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
@@ -39,7 +40,7 @@ export function AgentPage() {
 
   return (
     <div className="flex max-w-3xl flex-col">
-      <PageHeader title="Manager agent" description="Ask about occupancy, bookings, revenue, alerts and extras. Read-only: changes go through the other tabs." />
+      <PageHeader title="Ask about your hotel" description="Ask about occupancy, bookings, revenue, alerts and extras. Read-only: changes go through the other tabs." />
       <Card>
         <CardContent className="flex flex-col gap-3 pt-4">
           {messages.length === 0 && (
@@ -53,8 +54,8 @@ export function AgentPage() {
           )}
           {messages.map((m, i) => (
             <div key={i} className={cn('flex gap-2', m.role === 'me' && 'justify-end')}>
-              {m.role === 'agent' && <Bot className="mt-1 size-5 shrink-0 text-brand-600" />}
-              <p className={cn('max-w-[85%] rounded-lg px-3 py-2 text-sm', m.role === 'me' ? 'bg-brand-600 text-white' : 'bg-slate-100')}>{m.text}</p>
+              {m.role === 'agent' && <Monogram name={hotelName} size="sm" />}
+              <p className={cn('max-w-[85%] rounded-lg px-3 py-2 text-sm', m.role === 'me' ? 'bg-primary text-on-primary' : 'bg-surface-2')}>{m.text}</p>
             </div>
           ))}
           {busy && <Spinner />}

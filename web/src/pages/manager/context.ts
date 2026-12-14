@@ -6,6 +6,8 @@ import { useAsync } from '@/lib/useAsync'
 export interface ManagerCtx {
   slug: string
   token: string
+  /** Display name, for the monogram (falls back to the slug until settings load). */
+  hotelName: string
   /** Hotel time zone: every timestamp is shown in hotel time (BR-04). */
   timezone: string
   /** Subscribe to live events for this hotel; returns unsubscribe. */

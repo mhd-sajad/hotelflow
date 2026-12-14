@@ -8,7 +8,6 @@ import { api, type Extra, type Room, type RoomType } from '@/api'
 import { ExtraForm, RoomForm, RoomTypeForm } from '@/components/forms/inventory'
 import { UNIT_LABEL } from '@/lib/inventory'
 import { PageHeader } from '@/components/PageHeader'
-import { RoomCard } from '@/components/RoomCard'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -75,19 +74,30 @@ export function RoomsPricesPage() {
         <ErrorBox error={types.error} />
         {types.loading && !types.data && <Loading />}
         {types.data?.length === 0 && <Empty>No room types yet.</Empty>}
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
           {types.data?.map((t) => (
-            <div key={t.id} className="flex flex-col gap-2">
-              <RoomCard room={t} />
-              <div className="flex items-center justify-between text-sm">
-                <span className="text-slate-500">{t.room_count} rooms</span>
-                <Button size="sm" variant="outline" onClick={() => setEditing({ kind: 'type', item: t })}>
-                  <Pencil /> Edit
-                </Button>
+            <li key={t.id} className="flex items-center gap-4 p-3">
+              {t.image_url ? (
+                <img src={t.image_url} alt="" className="h-16 w-24 shrink-0 rounded-md object-cover" />
+              ) : (
+                <span className="h-16 w-24 shrink-0 rounded-md bg-surface-2" />
+              )}
+              <div className="min-w-0 flex-1">
+                <p className="font-display text-lg font-semibold leading-tight">{t.name}</p>
+                <p className="text-sm text-muted">
+                  {t.room_count} {t.room_count === 1 ? 'room' : 'rooms'}, up to {t.capacity_adults} adults
+                </p>
               </div>
-            </div>
+              <p className="num shrink-0 text-right text-sm">
+                <span className="font-semibold">{formatInr(t.nightly_price)}</span>
+                <span className="block text-xs text-muted">a night</span>
+              </p>
+              <Button size="sm" variant="outline" onClick={() => setEditing({ kind: 'type', item: t })} aria-label={`Edit ${t.name}`}>
+                <Pencil /> <span className="max-sm:sr-only">Edit</span>
+              </Button>
+            </li>
           ))}
-        </div>
+        </ul>
       </section>
 
       <Card>
@@ -163,9 +173,9 @@ export function RoomsPricesPage() {
                   <tr key={e.id}>
                     <Td>
                       <span className="font-medium">{e.name}</span>
-                      {e.description && <div className="text-xs text-slate-500">{e.description}</div>}
+                      {e.description && <div className="text-xs text-muted">{e.description}</div>}
                     </Td>
-                    <Td className="text-right tabular-nums">{formatInr(e.price)}</Td>
+                    <Td className="num text-right">{formatInr(e.price)}</Td>
                     <Td>{UNIT_LABEL[e.unit]}</Td>
                     <Td>
                       <Switch checked={e.active} onChange={() => void toggleExtra(e)} label={`Offer ${e.name}`} />

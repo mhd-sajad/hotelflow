@@ -37,7 +37,7 @@ export function AlertsPage() {
   return (
     <div>
       <PageHeader title="Alerts" description="Hand-offs from the guest agent. Take an alert to call the guest, then resolve it." />
-      <div className="mb-4 flex gap-1 rounded-lg bg-slate-100 p-1" role="tablist">
+      <div className="mb-4 flex gap-1 rounded-lg bg-surface-2 p-1" role="tablist">
         {TABS.map((t) => (
           <button
             key={t}
@@ -45,7 +45,7 @@ export function AlertsPage() {
             aria-selected={tab === t}
             type="button"
             onClick={() => setTab(t)}
-            className={cn('flex-1 rounded-md px-3 py-1.5 text-sm capitalize', tab === t ? 'bg-white font-medium shadow-sm' : 'text-slate-600')}
+            className={cn('flex-1 rounded-md px-3 py-1.5 text-sm capitalize', tab === t ? 'bg-surface font-medium shadow-sm' : 'text-muted')}
           >
             {t} ({data?.filter((a) => a.status === t).length ?? 0})
           </button>
@@ -62,14 +62,14 @@ export function AlertsPage() {
                 <p className="flex items-center gap-2 font-medium capitalize">
                   {reasonText(a.reason)} <AlertStatusBadge status={a.status} />
                 </p>
-                <p className="text-sm text-slate-700">{a.summary}</p>
-                <p className="text-xs text-slate-500">
+                <p className="text-sm text-ink">{a.summary}</p>
+                <p className="text-xs text-muted">
                   {formatDateTime(a.created_at, timezone)}
                   {a.conversation_id && (
                     <>
-                      {' · '}
-                      <Link to={`../conversations?id=${a.conversation_id}`} relative="path" className="text-brand-700 hover:underline">
-                        Transcript
+                      {', '}
+                      <Link to={`../conversations?id=${a.conversation_id}`} relative="path" className="text-accent-ink hover:underline">
+                        read the transcript
                       </Link>
                     </>
                   )}

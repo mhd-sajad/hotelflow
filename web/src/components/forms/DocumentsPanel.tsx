@@ -104,7 +104,7 @@ export function DocumentsPanel({
               <FileUp /> {uploading ? 'Uploading…' : 'Upload PDF'}
             </Button>
           </div>
-          {notice && <p className="text-sm text-emerald-700">{notice}</p>}
+          {notice && <p className="text-sm text-success-ink">{notice}</p>}
           <ErrorBox error={error} />
           {!docs && <Loading />}
           {docs?.length === 0 && <Empty>No documents yet.</Empty>}
@@ -124,8 +124,8 @@ export function DocumentsPanel({
                   <tr key={d.id}>
                     <Td>
                       {d.filename}
-                      {d.page_count != null && <span className="text-xs text-slate-500"> · {d.page_count} pages</span>}
-                      {d.error && <p className="text-xs text-red-700">{d.error}</p>}
+                      {d.page_count != null && <span className="num block text-xs text-muted">{d.page_count} pages</span>}
+                      {d.error && <p className="text-xs text-error-ink">{d.error}</p>}
                     </Td>
                     <Td>{d.kind === 'manager_faq' ? 'Manager FAQ' : 'Policy PDF'}</Td>
                     <Td>v{d.version}</Td>
@@ -147,15 +147,15 @@ export function DocumentsPanel({
           <CardDescription>Common guest questions checked against your documents after every upload.</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
-          {processing && <p className="text-sm text-sky-700">A document is processing; results update when it's ready.</p>}
+          {processing && <p className="text-sm text-ink">A document is processing; results update when it's ready.</p>}
           {!coverage && <Loading />}
           {coverage?.length === 0 && <Empty>Upload a policy PDF to run the coverage check.</Empty>}
           {missing.length > 0 && (
-            <div className="rounded-lg border border-amber-300 bg-amber-50 p-3">
-              <p className="mb-2 flex items-center gap-2 font-medium text-amber-900">
+            <div className="rounded-lg border border-primary bg-primary-soft p-3">
+              <p className="mb-2 flex items-center gap-2 font-medium text-accent-ink">
                 <AlertTriangle className="size-4" /> Missing info ({missing.length})
               </p>
-              <p className="mb-3 text-sm text-amber-900">Your document doesn't answer these. Write a short answer and the guest agent will use it.</p>
+              <p className="mb-3 text-sm text-accent-ink">Your document doesn't answer these. Write a short answer and the guest agent will use it.</p>
               <div className="flex flex-col gap-3">
                 {missing.map((c) => (
                   <label key={c.question_key} className="flex flex-col gap-1 text-sm">
@@ -179,12 +179,12 @@ export function DocumentsPanel({
             <ul className="grid gap-1 text-sm sm:grid-cols-2">
               {coverage.map((c) => (
                 <li key={c.question_key} className="flex items-start gap-2">
-                  {c.status === 'covered' && <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600" />}
-                  {c.status === 'answered' && <MessageSquareText className="mt-0.5 size-4 shrink-0 text-sky-600" />}
-                  {c.status === 'missing' && <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600" />}
+                  {c.status === 'covered' && <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success-ink" />}
+                  {c.status === 'answered' && <MessageSquareText className="mt-0.5 size-4 shrink-0 text-ink" />}
+                  {c.status === 'missing' && <AlertTriangle className="mt-0.5 size-4 shrink-0 text-accent-ink" />}
                   <span>
-                    {c.question} <span className="text-xs text-slate-500">({c.status})</span>
-                    {c.manager_answer && <span className="block text-xs text-slate-600">“{c.manager_answer}”</span>}
+                    {c.question} <span className="text-xs text-muted">({c.status})</span>
+                    {c.manager_answer && <span className="block text-xs text-muted">“{c.manager_answer}”</span>}
                   </span>
                 </li>
               ))}

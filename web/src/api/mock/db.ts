@@ -102,7 +102,7 @@ export interface MockDb {
   hotels: Record<string, MockHotel>
 }
 
-export const DB_VERSION = 1
+export const DB_VERSION = 2 // 2: room photos replace generated art
 const KEY = 'hotelflow-mock-db'
 const CHANNEL = 'hotelflow-mock-live'
 

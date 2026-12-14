@@ -4,7 +4,7 @@ import { API_MODE, resetMockData } from '@/api'
 export function MockBanner() {
   if (API_MODE !== 'mock') return null
   return (
-    <div className="flex items-center justify-center gap-3 bg-amber-100 px-3 py-1 text-xs text-amber-900">
+    <div className="flex items-center justify-center gap-3 bg-primary-soft px-3 py-1 text-xs text-accent-ink">
       <span>Mock mode: demo data in this browser, scripted agent, no backend.</span>
       <button
         type="button"

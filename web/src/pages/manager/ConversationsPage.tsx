@@ -40,17 +40,17 @@ export function ConversationsPage() {
               key={c.id}
               type="button"
               onClick={() => setParams({ id: c.id })}
-              className={cn('rounded-lg border bg-white p-3 text-left hover:bg-slate-50', c.id === selectedId ? 'border-brand-600 ring-1 ring-brand-600' : 'border-slate-200')}
+              className={cn('rounded-lg border bg-surface p-3 text-left hover:bg-surface-2', c.id === selectedId ? 'border-primary ring-1 ring-primary' : 'border-line')}
             >
               <div className="mb-1 flex items-center justify-between gap-2">
                 <span className="flex items-center gap-1.5">
                   <OutcomeBadge outcome={c.outcome} />
                   {c.status === 'active' && <Badge tone="blue">live</Badge>}
                 </span>
-                <span className="text-xs text-slate-500">{formatDateTime(c.last_message_at, timezone)}</span>
+                <span className="text-xs text-muted">{formatDateTime(c.last_message_at, timezone)}</span>
               </div>
               <p className="line-clamp-2 text-sm">{c.summary ?? 'In progress…'}</p>
-              {c.guest_phone_masked && <p className="mt-1 text-xs text-slate-500">Phone {c.guest_phone_masked}</p>}
+              {c.guest_phone_masked && <p className="mt-1 text-xs text-muted">Phone {c.guest_phone_masked}</p>}
             </button>
           ))}
         </div>
@@ -67,9 +67,9 @@ export function ConversationsPage() {
                 </CardHeader>
                 <CardContent className="text-sm">
                   <p>{detail.data.summary ?? 'The summary is written when the conversation ends (30 minutes idle or the guest closes the chat).'}</p>
-                  <p className="mt-2 text-xs text-slate-500">
-                    Started {formatDateTime(detail.data.started_at, timezone)} · {detail.data.channel}
-                    {detail.data.guest_phone_masked && ` · phone ${detail.data.guest_phone_masked}`}
+                  <p className="mt-2 text-xs text-muted">
+                    Started {formatDateTime(detail.data.started_at, timezone)} by {detail.data.channel}.
+                    {detail.data.guest_phone_masked && <> Guest phone <span className="num">{detail.data.guest_phone_masked}</span>.</>}
                   </p>
                 </CardContent>
               </Card>
@@ -84,9 +84,9 @@ export function ConversationsPage() {
                     <ol className="flex flex-col gap-1 text-sm">
                       {detail.data.actions.map((a, i) => (
                         <li key={i} className="flex items-center gap-2">
-                          {a.ok ? <CheckCircle2 className="size-4 text-emerald-600" /> : <XCircle className="size-4 text-red-600" />}
-                          <code className="text-xs text-slate-500">{a.tool}</code> {a.summary}
-                          <span className="ml-auto text-xs text-slate-400">{formatDateTime(a.created_at, timezone)}</span>
+                          {a.ok ? <CheckCircle2 className="size-4 text-success-ink" /> : <XCircle className="size-4 text-error-ink" />}
+                          <code className="text-xs text-muted">{a.tool}</code> {a.summary}
+                          <span className="ml-auto text-xs text-muted">{formatDateTime(a.created_at, timezone)}</span>
                         </li>
                       ))}
                     </ol>
@@ -99,9 +99,9 @@ export function ConversationsPage() {
                 </CardHeader>
                 <CardContent className="flex flex-col gap-2">
                   {detail.data.transcript.map((m, i) => (
-                    <div key={i} className={cn('max-w-[85%] rounded-lg px-3 py-2 text-sm', m.role === 'user' ? 'self-end bg-brand-50' : 'self-start bg-slate-100')}>
-                      <p className="mb-0.5 text-xs text-slate-500">
-                        {m.role === 'user' ? 'Guest' : 'Agent'} · {formatDateTime(m.created_at, timezone)}
+                    <div key={i} className={cn('max-w-[85%] rounded-lg px-3 py-2 text-sm', m.role === 'user' ? 'self-end bg-primary-soft' : 'self-start bg-surface-2')}>
+                      <p className="mb-0.5 text-xs text-muted">
+                        <span className="font-medium">{m.role === 'user' ? 'Guest' : 'Receptionist'}</span> {formatDateTime(m.created_at, timezone)}
                       </p>
                       {m.content}
                     </div>

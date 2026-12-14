@@ -1,7 +1,8 @@
 /**
- * Rooms (grid) tab (SPEC §11.1, AC-13): one tile per room, grouped by type and floor, for any
- * night (default tonight). Green = free, red = booked, grey = out of service. A live booking
- * event reloads the grid, so a chat booking turns its room red without a refresh.
+ * Rooms (grid) tab (SPEC §11.1, AC-13), drawn as the key rack behind a reception desk: one key
+ * tag per room, one rail per floor, grouped by type, for any night (default tonight). Every tag
+ * says its state in words (Free, Booked with the guest's name, Out of service); colour only
+ * repeats it. A live booking event reloads the rack, so a chat booking flips its tag live.
  */
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { useState } from 'react'
@@ -19,10 +20,15 @@ import { formatInr } from '@/lib/money'
 import { cn } from '@/lib/utils'
 import { useLive, useManager, useManagerData } from './context'
 
-const TILE: Record<RoomGridTile['state'], string> = {
-  free: 'border-emerald-300 bg-emerald-100 text-emerald-900 hover:bg-emerald-200',
-  booked: 'border-red-300 bg-red-500 text-white hover:bg-red-600',
-  out_of_service: 'border-slate-300 bg-slate-200 text-slate-600 hover:bg-slate-300',
+const TAG: Record<RoomGridTile['state'], string> = {
+  free: 'border-success/50 bg-surface hover:bg-success-soft',
+  booked: 'border-error bg-error-soft hover:brightness-[0.97]',
+  out_of_service: 'border-dashed border-line-strong bg-surface-2 text-muted hover:bg-line',
+}
+const STATE_INK: Record<RoomGridTile['state'], string> = {
+  free: 'text-success-ink',
+  booked: 'text-error-ink',
+  out_of_service: 'text-muted',
 }
 const STATE_TEXT = { free: 'Free', booked: 'Booked', out_of_service: 'Out of service' }
 
@@ -82,55 +88,58 @@ export function RoomGridPage() {
           </>
         }
       />
-      <div className="mb-4 flex flex-wrap gap-4 text-sm">
-        <Legend className="bg-emerald-100 border-emerald-300" label={`Free (${counts.free})`} />
-        <Legend className="bg-red-500 border-red-300" label={`Booked (${counts.booked})`} />
-        <Legend className="bg-slate-200 border-slate-300" label={`Out of service (${counts.out_of_service})`} />
-      </div>
+      <p className="mb-4 text-sm" aria-live="polite">
+        <span className="num font-semibold text-success-ink">{counts.free} free</span>,{' '}
+        <span className="num font-semibold text-error-ink">{counts.booked} booked</span>,{' '}
+        <span className="num font-semibold text-muted">{counts.out_of_service} out of service</span>
+      </p>
       <ErrorBox error={error} />
       {loading && !data && <Loading />}
-      <div className="flex flex-col gap-6">
-        {[...groups].map(([type, floors]) => (
-          <section key={type}>
-            <h2 className="mb-2 font-semibold">{type}</h2>
-            {[...floors].sort(([a], [b]) => a - b).map(([floor, tiles]) => (
-              <div key={floor} className="mb-2 flex items-center gap-3">
-                <span className="w-16 shrink-0 text-xs text-slate-500">{floor === 0 ? 'Ground' : `Floor ${floor}`}</span>
-                <div className="flex flex-wrap gap-2">
-                  {tiles.map((t) => (
-                    <button
-                      key={t.room_id}
-                      type="button"
-                      onClick={() => setSelected(t)}
-                      aria-label={`Room ${t.number}: ${STATE_TEXT[t.state]}${t.guest_name ? `, ${t.guest_name}` : ''}`}
-                      className={cn(
-                        'flex h-16 w-20 flex-col items-center justify-center rounded-lg border text-sm font-semibold transition-colors',
-                        TILE[t.state],
-                        flash === t.room_id && 'ring-4 ring-amber-400 animate-pulse',
-                      )}
-                    >
-                      {t.number}
-                      <span className="max-w-full truncate px-1 text-[10px] font-normal">{t.guest_name ?? STATE_TEXT[t.state]}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </section>
-        ))}
-      </div>
-      <Dialog open={!!selected} onClose={() => setSelected(null)} title={selected ? `Room ${selected.number} · ${selected.room_type}` : ''}>
+      {data && (
+        <div className="rounded-2xl border-2 border-brass/60 bg-surface-2 p-3 sm:p-5">
+          {[...groups].map(([type, floors]) => (
+            <section key={type} className="mb-5 last:mb-0">
+              <h2 className="mb-2 text-lg font-semibold">{type}</h2>
+              {[...floors]
+                .sort(([a], [b]) => a - b)
+                .map(([floor, tiles]) => (
+                  <div key={floor} className="mb-3 last:mb-0">
+                    <p className="mb-1 text-xs text-muted">{floor === 0 ? 'Ground floor' : `Floor ${floor}`}</p>
+                    {/* The rail the keys hang from */}
+                    <div className="relative">
+                      <div className="absolute inset-x-0 top-1.5 h-1 rounded-full bg-brass/70" aria-hidden="true" />
+                      <ul className="relative flex flex-wrap gap-2.5">
+                        {tiles.map((t) => (
+                          <li key={t.room_id}>
+                            <button
+                              type="button"
+                              onClick={() => setSelected(t)}
+                              aria-label={`Room ${t.number}: ${STATE_TEXT[t.state]}${t.guest_name ? `, ${t.guest_name}` : ''}`}
+                              className={cn(
+                                'relative flex h-[92px] w-[86px] cursor-pointer flex-col items-center rounded-t-lg rounded-b-2xl border-2 px-1 pt-5 pb-1.5 transition-colors',
+                                TAG[t.state],
+                                flash === t.room_id && 'ring-4 ring-primary motion-safe:animate-pulse',
+                              )}
+                            >
+                              <span className="absolute top-1 left-1/2 size-2.5 -translate-x-1/2 rounded-full border-2 border-brass bg-surface-2" aria-hidden="true" />
+                              <span className="num font-display text-xl leading-none font-semibold">{t.number}</span>
+                              <span className={cn('mt-1 text-[11px] leading-tight font-semibold', STATE_INK[t.state])}>{STATE_TEXT[t.state]}</span>
+                              {t.guest_name && <span className="mt-0.5 max-w-full truncate text-[11px] leading-tight">{t.guest_name}</span>}
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+                ))}
+            </section>
+          ))}
+        </div>
+      )}
+      <Dialog open={!!selected} onClose={() => setSelected(null)} title={selected ? `Room ${selected.number}, ${selected.room_type}` : ''}>
         {selected && <TileDetail tile={selected} date={date} onStatus={(s) => void setStatus(selected, s)} />}
       </Dialog>
     </div>
-  )
-}
-
-function Legend({ className, label }: { className: string; label: string }) {
-  return (
-    <span className="flex items-center gap-1.5">
-      <span className={cn('size-4 rounded border', className)} /> {label}
-    </span>
   )
 }
 
@@ -164,15 +173,27 @@ function TileDetail({ tile, date, onStatus }: { tile: RoomGridTile; date: string
       <p className="flex items-center gap-2 text-base font-semibold">
         {b.reference} <BookingStatusBadge status={b.status} />
       </p>
-      <p>
-        {b.guest_name} · {b.phone_masked}
-      </p>
-      <p>
-        {formatDate(b.check_in)} → {formatDate(b.check_out)} · {b.adults} adult{b.adults > 1 ? 's' : ''}
-        {b.children ? `, ${b.children} children` : ''}
-      </p>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+        <dt className="text-muted">Guest</dt>
+        <dd>{b.guest_name}</dd>
+        <dt className="text-muted">Phone</dt>
+        <dd className="num">{b.phone_masked}</dd>
+        <dt className="text-muted">Stay</dt>
+        <dd>
+          {formatDate(b.check_in)} to {formatDate(b.check_out)}
+        </dd>
+        <dt className="text-muted">Guests</dt>
+        <dd>
+          {b.adults} adult{b.adults > 1 ? 's' : ''}
+          {b.children ? `, ${b.children} children` : ''}
+        </dd>
+        <dt className="text-muted">Booked via</dt>
+        <dd>{b.channel}</dd>
+      </dl>
       {b.extras.length > 0 && <p>Extras: {b.extras.map((e) => `${e.name} × ${e.quantity}`).join(', ')}</p>}
-      <p className="font-medium">Total {formatInr(b.price_total)} · pay at hotel · via {b.channel}</p>
+      <p className="font-medium">
+        Total <span className="num">{formatInr(b.price_total)}</span>, paid at the hotel
+      </p>
       <Link to={`../bookings?id=${b.id}`} relative="path" className={buttonVariants({ variant: 'outline', size: 'sm', className: 'mt-2 self-start' })}>
         Open in bookings
       </Link>
