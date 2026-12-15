@@ -22,11 +22,14 @@ from hotelflow.agents.session import end_conversation, handle_message
 from hotelflow.agents.state import GuestDeps
 from hotelflow.api.chat_view import build_response
 from hotelflow.api.deps import EngineDep, GuestHotel, SettingsDep, client_ip, get_gateway, limit
+from hotelflow.api.errors import ApiError
 from hotelflow.api.schemas import ChatRequest, ChatResponse
-from hotelflow.llm.gateway import LLMGateway
+from hotelflow.llm.gateway import LLMError, LLMGateway
 from hotelflow.tools.context import ToolContext
 
 router = APIRouter(prefix="/api/{hotel}/chat", tags=["guest chat"])
+
+BUSY_MESSAGE = "Reception is very busy right now. Please try again in a minute."
 
 
 @router.post("", response_model=ChatResponse)
@@ -43,13 +46,18 @@ def chat(
         limit(f"chat-conv:{body.conversation_id}", settings.rate_limit_per_min)
     ctx = ToolContext(hotel_id=hotel.id, role="guest", channel="chat")
     deps = GuestDeps(ctx=ctx, gateway=gateway, engine=engine)
-    turn = handle_message(
-        deps,
-        body.message,
-        conversation_id=body.conversation_id,
-        client_message_id=body.client_message_id,
-        channel="chat",
-    )
+    try:
+        turn = handle_message(
+            deps,
+            body.message,
+            conversation_id=body.conversation_id,
+            client_message_id=body.client_message_id,
+            channel="chat",
+        )
+    except LLMError as exc:
+        # Every provider failed or its quota is used up. The guest's message was not answered;
+        # resending the same client_message_id is safe (SPEC §5.8), so the page offers "Retry".
+        raise ApiError(503, "not_available", BUSY_MESSAGE) from exc
     return build_response(ctx, turn, body.client_message_id, engine)
 
 

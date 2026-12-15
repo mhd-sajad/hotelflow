@@ -54,7 +54,7 @@ uv run python -m hotelflow.llm.prompts sync
 # Backend API (new terminal)
 uv run uvicorn hotelflow.api.main:app --reload
 
-# Web app (new terminal). Mock data by default; VITE_API_MODE=http uses the API on :8000
+# Web app (new terminal). Uses the API on :8000 (proxied); VITE_API_MODE=mock runs without a backend
 cd web && pnpm dev
 ```
 

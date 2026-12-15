@@ -40,7 +40,7 @@ export function GuestPage() {
             <Monogram name={hotel.name} size="lg" />
             <div className="min-w-0 flex-1">
               <h1 className="text-3xl leading-tight font-semibold">{hotel.name}</h1>
-              <p className="mt-1 text-muted">{hotel.tagline}</p>
+              {hotel.tagline && <p className="mt-1 text-muted">{hotel.tagline}</p>}
             </div>
             <ThemeToggle />
           </header>

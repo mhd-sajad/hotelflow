@@ -50,6 +50,8 @@ class RoomTypeSeed:
     nightly_price: Decimal
     description: str
     rooms: list[tuple[str, int]]  # (number, floor)
+    # Demo photo served by the web app from web/public/rooms/ (licences in LICENSES.md there)
+    image_url: str | None = None
 
 
 @dataclass(frozen=True)
@@ -94,6 +96,7 @@ HOTELS = [
                 "Queen bed, city view, work desk, air conditioning, free Wi-Fi, TV, tea and "
                 "coffee maker, rain shower.",
                 [(f"{floor}{n:02d}", floor) for floor in (1, 2) for n in range(1, 6)],
+                image_url="/rooms/city.jpg",
             ),
             RoomTypeSeed(
                 "Suite",
@@ -103,6 +106,7 @@ HOTELS = [
                 "Separate living room, king bed and sofa bed, city view, bathtub, minibar, "
                 "air conditioning, free Wi-Fi, two TVs.",
                 [(f"3{n:02d}", 3) for n in range(1, 6)],
+                image_url="/rooms/suite.jpg",
             ),
         ],
         full_type="Suite",
@@ -155,6 +159,7 @@ HOTELS = [
                 "Ground-floor room opening onto the garden, queen bed, sit-out, air "
                 "conditioning, free Wi-Fi.",
                 [(f"G{n:02d}", 0) for n in range(1, 9)],
+                image_url="/rooms/garden.jpg",
             ),
             RoomTypeSeed(
                 "Lake View",
@@ -164,6 +169,7 @@ HOTELS = [
                 "Balcony facing the lake, king bed, day bed for children, bathtub, air "
                 "conditioning, free Wi-Fi.",
                 [(f"L{n:02d}", 1) for n in range(1, 7)],
+                image_url="/rooms/lake.jpg",
             ),
             RoomTypeSeed(
                 "Villa",
@@ -173,6 +179,7 @@ HOTELS = [
                 "Private two-bedroom villa with plunge pool, lake view, living area, "
                 "kitchenette, free Wi-Fi.",
                 [("V1", 0), ("V2", 0)],
+                image_url="/rooms/villa.jpg",
             ),
         ],
         full_type="Villa",
@@ -343,6 +350,7 @@ def seed_hotel(engine: Engine, spec: HotelSeed, *, today_utc: datetime, reset: b
                 capacity_children=rt_spec.capacity_children,
                 description=rt_spec.description,
                 nightly_price=rt_spec.nightly_price,
+                image_url=rt_spec.image_url,
             )
             s.add(rt)
             s.flush()

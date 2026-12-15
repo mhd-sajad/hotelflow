@@ -80,9 +80,11 @@ export function Home() {
                 <Monogram name={h.name} />
                 <div className="min-w-0 flex-1">
                   <p className="font-display text-lg font-semibold leading-tight">{h.name}</p>
-                  <p className="text-sm text-muted">
-                    {h.tagline} <span className="whitespace-nowrap">({h.city_or_type})</span>
-                  </p>
+                  {(h.tagline || h.city_or_type) && (
+                    <p className="text-sm text-muted">
+                      {h.tagline} {h.city_or_type && <span className="whitespace-nowrap">({h.city_or_type})</span>}
+                    </p>
+                  )}
                 </div>
                 <div className="flex gap-2">
                   <Link to={`/${h.slug}`} className={buttonVariants({ size: 'sm' })}>

@@ -80,11 +80,13 @@ export interface QuoteExtra {
 export interface PriceQuote {
   room_type: string
   nights: number
-  nightly_price: Money
+  nightly_price: Money | null // null when the price differs by night
   room_total: Money
   extras: QuoteExtra[]
   extras_total: Money
   price_total: Money // room_total + extras_total, computed by the API
+  /** Change/extend read-backs: the booking's current total, for "was X, now Y". */
+  previous_price_total?: Money | null
   currency: 'INR'
 }
 
@@ -103,12 +105,13 @@ export type PendingActionType = 'create' | 'change' | 'extend' | 'cancel'
 export interface PendingActionView {
   type: PendingActionType
   reference: string | null // existing booking for change/extend/cancel
-  guest_name: string
-  room_type: string
+  // null when the action doesn't carry it (e.g. a cancel only names the reference)
+  guest_name: string | null
+  room_type: string | null
   check_in: IsoDate
   check_out: IsoDate
-  adults: number
-  children: number
+  adults: number | null
+  children: number | null
   quote: PriceQuote | null // null for cancel
   expires_at: IsoDateTime // 10 minutes (SPEC §5.7)
 }
@@ -142,7 +145,7 @@ export interface BookingConfirmation {
  */
 export interface ChatResponse {
   conversation_id: Id
-  message_id: Id
+  message_id: Id | null
   reply: string
   /** Quick-reply chips, e.g. ["Yes", "No"] on a read-back. */
   quick_replies: string[]
@@ -353,8 +356,41 @@ export interface CoverageAnswer {
   answer: string
 }
 
+export interface ManagerChatTurn {
+  role: 'user' | 'assistant'
+  content: string
+}
+
 export interface ManagerChatResponse {
   reply: string
+}
+
+// ---------- Housekeeping (read-only staff view, owner 15 Dec) ----------
+
+export interface HousekeepingRoom {
+  room_id: Id
+  number: string
+  floor: number
+  room_type: string
+  state: GridState
+}
+
+/** An arrival or departure by room number: no guest names or phones (SEC-08). */
+export interface HousekeepingMove {
+  room_number: string
+  room_type: string
+  status: BookingStatus
+  adults: number
+  children: number
+}
+
+export interface HousekeepingToday {
+  date: IsoDate
+  checkin_time: string
+  checkout_time: string
+  rooms: HousekeepingRoom[]
+  departures: HousekeepingMove[]
+  arrivals: HousekeepingMove[]
 }
 
 /** Pushed on WS /api/{hotel}/live. */
