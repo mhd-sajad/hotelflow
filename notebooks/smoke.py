@@ -35,6 +35,7 @@ NOTEBOOKS = [
     "07_manager_api.ipynb",
     "08_coordinator.ipynb",
     "09_summary_job.ipynb",
+    "10_manager_agent.ipynb",
     "11_injection_guard.ipynb",
 ]
 
