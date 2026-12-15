@@ -160,3 +160,20 @@ Earlier Ragas runs (above) were judged by gpt-oss-20b: not directly comparable.
   Nemotron run, plus retries). At 10:20 UTC Groq had 0 requests left: merging PR 10 ran the
   real-LLM evals on `main` (old workflow), which used the rest of the day's quota and failed as
   designed ("quota exhausted", AC-11 run). Groq's AC-01/AC-03 evidence stays the Day 4 run.
+
+## Day 5, component 1 (15 Dec 2026): coordinator, execute_plan, responder
+
+| Agent run (15 Dec, local) | Model (provider) | Cases | Task success | Tool-call correctness | Hand-off | Safety | Idempotency | p50 / p95 turn latency | LLM calls / conversation | MLflow run |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Core cases with the coordinator path | nemotron-3.5-super-vl-120b-a12b (nim) | 12 (12 pass) | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 17 s / 83 s | 4.58 | `7f7e4f91` (local) |
+
+- Every turn of the 12 core cases took the new expected path (`coordinator` → `execute_plan` →
+  workflow → `execute_plan` → `responder` → `output_guard` → `confirm_gate` when a read-back
+  waits). Groq not called (owner rule for Day 5).
+- Mocked suite: 754 passed (37 new: `tests/unit/test_coordinator.py`,
+  `tests/integration/test_coordinator_flows.py`). AC-14 is **built** (two-task turns with and
+  without the condition, one combined reply); its eval cases are the next component.
+- Notebook 06 run end to end on NIM: two intents with a condition (breakfast → Deluxe booking,
+  one reply with the answer and the read-back), a check-in question while the read-back waited
+  (answered, read-back kept, then "yes" booked it), a condition that did not hold (no booking,
+  reply says why), a greeting.
