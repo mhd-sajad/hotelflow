@@ -82,7 +82,7 @@ from hotelflow.db.scratch import create_scratch_hotel, demo_spec, drop_scratch_h
 from hotelflow.db.seed import HotelSeed  # noqa: E402
 from hotelflow.db.session import tenant_session  # noqa: E402
 from hotelflow.guards.pii import mask_phone_numbers  # noqa: E402
-from hotelflow.llm.gateway import LLMGateway  # noqa: E402
+from hotelflow.llm.gateway import LLMGateway, eval_gateway  # noqa: E402
 from hotelflow.llm.prompts import get_prompt  # noqa: E402
 from hotelflow.rag.metrics import failed_targets  # noqa: E402
 from hotelflow.tools import booking  # noqa: E402
@@ -420,6 +420,7 @@ def run_case(
         result.transcript = {
             "case": case["id"],
             "kind": result.kind,
+            "provider": gateway.provider,
             "model": gateway.model,
             "eval_now": now.isoformat(),
             "turns": turns_out,
@@ -570,6 +571,8 @@ def log_mlflow(
                 "subset": subset,
                 "git_sha": os.environ.get("GITHUB_SHA", "local"),
                 "model": gateway.model,
+                "provider": gateway.provider,
+                "fallback": "off",
                 "trigger": os.environ.get("GITHUB_EVENT_NAME", "local"),
                 "counts_for_ac11": os.environ.get("EVAL_COUNTS_FOR_AC11", "false"),
             }
@@ -655,7 +658,7 @@ def main() -> int:
     if args.dry_run:
         return dry_run(cases, defaults, owner, app)
 
-    gateway = LLMGateway()
+    gateway = eval_gateway()  # one provider + model, no fallback
     print(f"Reservation agent on {gateway.provider}/{gateway.model}, {len(cases)} cases")
     results = []
     for case in cases:

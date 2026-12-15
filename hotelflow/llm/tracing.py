@@ -134,6 +134,15 @@ def observe(
         yield obs
 
 
+def tag_trace(observation: Any, tags: list[str]) -> None:
+    """Add tags to the trace an observation belongs to (Langfuse merges every span's tags)."""
+    span = getattr(observation, "_otel_span", None)
+    if span is None or not hasattr(span, "set_attribute"):
+        return
+    existing = list((getattr(span, "attributes", None) or {}).get("langfuse.trace.tags") or [])
+    span.set_attribute("langfuse.trace.tags", [*existing, *(t for t in tags if t not in existing)])
+
+
 def flush() -> None:
     if _client is not None:
         _client.flush()
