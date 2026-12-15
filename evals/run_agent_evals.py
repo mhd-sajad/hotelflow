@@ -641,7 +641,7 @@ def log_mlflow(
         params |= {f"prompt.{p}": get_prompt(p).version for p in PROMPTS}
         params |= {
             "input_guard.classifier": os.environ.get("INJECTION_CLASSIFIER", "on"),
-            "input_guard.mode": os.environ.get("INJECTION_MODE", "block"),
+            "input_guard.mode": os.environ.get("INJECTION_MODE", "monitor"),
         }
         mlflow.log_params(params)
         mlflow.log_metrics({k: v for k, v in summary.items() if not math.isnan(v)})

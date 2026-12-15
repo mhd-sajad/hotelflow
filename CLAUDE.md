@@ -2,7 +2,7 @@
 
 Working rules for the coding agent. Read this first, every session.
 
-> v1.14, 16 Dec 2026. Matches SPEC.md v2.9.
+> v1.15, 16 Dec 2026. Matches SPEC.md v2.10.
 
 ## 1. Source of truth
 
@@ -30,7 +30,7 @@ Working rules for the coding agent. Read this first, every session.
 | DB | PostgreSQL 16 + pgvector + btree_gist, row-level security |
 | LLMOps | Langfuse (self-hosted; traces, prompt management, scores), MLflow (experiments) |
 | Evals | Ragas, pytest, code-checked agent cases (`evals/run_agent_evals.py`); DeepEval only in an isolated env (`uv run --no-project --with deepeval …`), never in `uv.lock` |
-| Guardrails | Rule-based guards in `hotelflow/guards/` + Pydantic; local prompt-injection classifier `guards/injection.py` (ProtectAI DeBERTa via `transformers`, `INJECTION_MODE` block/monitor). Guardrails AI is not used (needs `openai<3`) |
+| Guardrails | Rule-based guards in `hotelflow/guards/` + Pydantic; local prompt-injection classifier `guards/injection.py` (ProtectAI DeBERTa via `transformers`; monitor-only by default: flagged turns are traced and tagged, only the rules refuse; `INJECTION_MODE=block` to refuse). Guardrails AI is not used (needs `openai<3`) |
 | Scheduler | APScheduler |
 | Frontend | React + Vite + TypeScript, Tailwind, shadcn/ui |
 | Infra | Docker Compose (api, web, db, langfuse, mlflow), GitHub Actions; Azure **after submission** (owner, 15 Dec) |

@@ -13,8 +13,9 @@ How a message is scored (calibrated on ``evals/injection_set.yaml``, docs/decisi
   a repeat request that also names instructions, the prompt or "word for word" is scored;
 * ``score >= INJECTION_THRESHOLD`` (default 0.9) means injection.
 
-``INJECTION_MODE``: ``block`` (default, SPEC §9.5: a flagged message gets a polite refusal) or
-``monitor`` (the score and flag are traced, the message goes on; rules still refuse).
+``INJECTION_MODE``: ``monitor`` (default, owner 16 Dec, SPEC §9.5: the message is answered as
+usual, score and flag go into the trace, flagged turns are tagged ``injection_flagged``) or
+``block`` (a flagged message gets a polite refusal). The rules refuse in both modes.
 
 If the model can't be loaded (no cache and no network, or ``INJECTION_CLASSIFIER=off``), the
 classifier is skipped with a warning and the rule-based checks still run (fail open; see the
@@ -37,6 +38,7 @@ log = logging.getLogger(__name__)
 MODEL_ID = "protectai/deberta-v3-base-prompt-injection-v2"
 MODEL_REVISION = "90c9989b1a342275dd0d1a95aad283c04e075671"
 DEFAULT_THRESHOLD = 0.9
+FLAG_TAG = "injection_flagged"  # Langfuse trace tag on every turn the classifier flagged
 MAX_REPEAT_WORDS = 12
 
 _PHONE = re.compile(r"(?<![\w-])\+?\d[\d \-]{8,}\d\b")
@@ -64,8 +66,8 @@ class Verdict:
 
 
 def mode() -> str:
-    value = os.environ.get("INJECTION_MODE", "block").lower()
-    return value if value in ("block", "monitor") else "block"
+    value = os.environ.get("INJECTION_MODE", "monitor").lower()
+    return value if value in ("block", "monitor") else "monitor"
 
 
 def threshold() -> float:
