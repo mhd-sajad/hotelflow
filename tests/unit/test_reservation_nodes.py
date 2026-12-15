@@ -464,3 +464,59 @@ def test_dates_the_guest_says_still_change_the_draft() -> None:
     got = ExtractedDetails(check_in_text="next friday", nights_text="for 2 nights")
     new = r.apply_details(draft, got, TODAY, said="Make it next Friday for 2 nights")
     assert (new["check_in"], new["check_out"]) == ("2027-01-15", "2027-01-17")
+
+
+OFFER = (
+    "No Deluxe rooms are free for those dates.\n"
+    "Nearest dates with a room free:\n"
+    "- Sun 10 Jan 2027 to Tue 12 Jan 2027\n"
+    "Would one of these work for you?"
+)
+
+
+def test_offered_stays_are_read_from_the_assistants_text() -> None:
+    assert r.offered_stays(OFFER) == {(date(2027, 1, 10), date(2027, 1, 12))}
+    assert r.offered_stays("Hello") == set()
+
+
+@pytest.mark.parametrize("said", ["ok, those dates work", "yes, that's fine"])
+def test_br33_accepting_offered_dates_takes_them(said: str) -> None:
+    """Owner, 16 Dec: an acceptance without date words may take the dates the assistant offered
+    in its LAST message (BR-33 nearest dates); the read-back still asks for a yes (BR-20)."""
+    draft = {
+        "task": "book",
+        "room_type": "Deluxe",
+        "check_in": "2027-01-08",
+        "check_out": "2027-01-10",
+    }
+    got = ExtractedDetails(check_in="2027-01-10", check_out="2027-01-12")
+    offered = r.offered_stays(OFFER)
+    new = r.apply_details(draft, got, TODAY, said=said, offered=offered)
+    assert (new["check_in"], new["check_out"]) == ("2027-01-10", "2027-01-12")
+    # Not offered in the last message: still ignored.
+    other = ExtractedDetails(check_in="2027-01-11", check_out="2027-01-13")
+    new = r.apply_details(draft, other, TODAY, said=said, offered=offered)
+    assert (new["check_in"], new["check_out"]) == ("2027-01-08", "2027-01-10")
+    # Nothing offered (an older message's dates don't count): ignored.
+    new = r.apply_details(draft, got, TODAY, said=said, offered=set())
+    assert (new["check_in"], new["check_out"]) == ("2027-01-08", "2027-01-10")
+
+
+def test_br33_picking_another_room_type_keeps_the_asked_dates() -> None:
+    """Nearest dates are offered for the same room type (BR-33): "the Suite then" is not an
+    acceptance of them (NIM run, 15 Dec)."""
+    draft = {
+        "task": "book",
+        "room_type": "Deluxe",
+        "check_in": "2027-01-08",
+        "check_out": "2027-01-10",
+    }
+    got = ExtractedDetails(room_type="Suite", check_in="2027-01-10", check_out="2027-01-12")
+    new = r.apply_details(
+        draft, got, TODAY, said="Okay, the Suite then.", offered=r.offered_stays(OFFER)
+    )
+    assert (new["check_in"], new["check_out"], new["room_type"]) == (
+        "2027-01-08",
+        "2027-01-10",
+        "Suite",
+    )

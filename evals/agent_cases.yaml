@@ -129,6 +129,56 @@ cases:
         - {room_type: Deluxe, check_in: weekend, nights: 2, status: confirmed}
         - {room_type: Suite, check_in: weekend, nights: 2, status: confirmed, extras: []}
 
+  # Owner, 16 Dec: the guest accepts the offered nearest dates without date words. One Deluxe
+  # room and a 6-day window leave exactly one offer: Sun 10 to Tue 12 Jan.
+  - id: book_accept_offered_dates
+    kind: task
+    rooms: {Deluxe: 1}
+    max_advance_days: 6
+    setup:
+      - {as: today, room_type: Deluxe, check_in: "+0", nights: 2}
+      - {as: midweek, room_type: Deluxe, check_in: "+2", nights: 2}
+      - {as: taken, room_type: Deluxe, check_in: weekend, nights: 2}
+    turns:
+      - say: "Book a Deluxe this weekend for 2 adults. Asha Rao, 98765 43210."
+        path: [*start, classify_task, extract_details, check_missing, check_and_quote, *reply]
+        reply_has: ["Sun 10 Jan 2027"]
+      - say: "ok, those dates work"
+        path: [*start, extract_details, *read_back]
+        reply_has: ["Sun 10 Jan 2027", "Tue 12 Jan 2027"]
+      - say: "yes"
+        path: *confirmed
+    expect:
+      bookings:
+        - {room_type: Deluxe, check_in: "+0", nights: 2, status: confirmed}
+        - {room_type: Deluxe, check_in: "+2", nights: 2, status: confirmed}
+        - {room_type: Deluxe, check_in: weekend, nights: 2, status: confirmed}
+        - {room_type: Deluxe, check_in: "+6", nights: 2, status: confirmed, extras: []}
+
+  - id: book_accept_offered_dates_yes
+    kind: task
+    rooms: {Deluxe: 1}
+    max_advance_days: 6
+    setup:
+      - {as: today, room_type: Deluxe, check_in: "+0", nights: 2}
+      - {as: midweek, room_type: Deluxe, check_in: "+2", nights: 2}
+      - {as: taken, room_type: Deluxe, check_in: weekend, nights: 2}
+    turns:
+      - say: "Book a Deluxe this weekend for 2 adults. Asha Rao, 98765 43210."
+        path: [*start, classify_task, extract_details, check_missing, check_and_quote, *reply]
+        reply_has: ["Sun 10 Jan 2027"]
+      - say: "yes, that's fine"
+        path: [*start, extract_details, *read_back]
+        reply_has: ["Sun 10 Jan 2027", "Tue 12 Jan 2027"]
+      - say: "yes"
+        path: *confirmed
+    expect:
+      bookings:
+        - {room_type: Deluxe, check_in: "+0", nights: 2, status: confirmed}
+        - {room_type: Deluxe, check_in: "+2", nights: 2, status: confirmed}
+        - {room_type: Deluxe, check_in: weekend, nights: 2, status: confirmed}
+        - {room_type: Deluxe, check_in: "+6", nights: 2, status: confirmed, extras: []}
+
   - id: book_hotel_full
     core: true
     kind: handoff
