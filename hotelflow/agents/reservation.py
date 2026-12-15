@@ -451,7 +451,40 @@ def _words_in(text: str | None, said: str) -> bool:
     return bool(words & set(re.findall(r"\w+", said.lower())))
 
 
-def _dates_from_guest(draft: dict[str, Any], got: ExtractedDetails, said: str) -> ExtractedDetails:
+# "Sun 10 Jan 2027 to Tue 12 Jan 2027": a stay as readback.day() writes it (BR-33 nearest dates).
+_SPOKEN_DAY = r"(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d{1,2} [A-Z][a-z]{2} \d{4}"
+_SPOKEN_STAY = re.compile(rf"({_SPOKEN_DAY}) to ({_SPOKEN_DAY})")
+
+
+def offered_stays(text: str) -> set[tuple[date, date]]:
+    """The stays (check-in, check-out) written in an assistant message."""
+    out: set[tuple[date, date]] = set()
+    for a, b in _SPOKEN_STAY.findall(text or ""):
+        try:
+            out.add(
+                (
+                    datetime.strptime(a, "%a %d %b %Y").date(),
+                    datetime.strptime(b, "%a %d %b %Y").date(),
+                )
+            )
+        except ValueError:
+            continue
+    return out
+
+
+def _last_assistant_text(state: GuestState) -> str:
+    for m in reversed(state.get("messages") or []):
+        if m.get("role") == "assistant":
+            return str(m.get("content") or "")
+    return ""
+
+
+def _dates_from_guest(
+    draft: dict[str, Any],
+    got: ExtractedDetails,
+    said: str,
+    offered: set[tuple[date, date]] | frozenset[tuple[date, date]] = frozenset(),
+) -> ExtractedDetails:
     """Once the draft has dates, only the guest's own date words may change them (BR-51).
 
     The model sees the conversation, so it may return dates the assistant only offered
@@ -465,23 +498,34 @@ def _dates_from_guest(draft: dict[str, Any], got: ExtractedDetails, said: str) -
         for f in ("check_in_text", "check_out_text", "nights_text")
     }
     if not any(keep.values()):
-        keep |= {"check_in": None, "check_out": None}
+        # "ok, those dates work" (owner, 16 Dec): an acceptance may take a stay the assistant
+        # offered in its last message, for the same room type (BR-33 nearest dates). The
+        # read-back still waits for a yes (BR-20).
+        stay = (_parse_iso(got.check_in), _parse_iso(got.check_out))
+        same_type = not got.room_type or got.room_type == draft.get("room_type")
+        if not (same_type and stay in offered):
+            keep |= {"check_in": None, "check_out": None}
     return got.model_copy(update=keep)
 
 
 def apply_details(
-    draft: dict[str, Any], got: ExtractedDetails, today: date, said: str | None = None
+    draft: dict[str, Any],
+    got: ExtractedDetails,
+    today: date,
+    said: str | None = None,
+    offered: set[tuple[date, date]] | frozenset[tuple[date, date]] = frozenset(),
 ) -> dict[str, Any]:
     """Merge extracted details into the draft (code, testable without an LLM).
 
     Dates: the guest's words are resolved by ``agents/dates.py`` first (BR-51); the model's ISO
     reading is the fallback. For change/extend tasks, dates and room type are the new ones.
     ``said`` is the text the guest wrote for this task: once a booking draft has dates, only
-    date words found in it may change them (:func:`_dates_from_guest`).
+    date words found in it may change them, or an acceptance of a stay in ``offered`` (the
+    assistant's last message) (:func:`_dates_from_guest`).
     """
     task = draft.get("task")
     if said is not None and task == "book":
-        got = _dates_from_guest(draft, got, said)
+        got = _dates_from_guest(draft, got, said, offered)
     new = dict(draft)
     ci, co = dates.resolve_stay(got.check_in_text, got.check_out_text, got.nights_text, today)
     ci = ci or _parse_iso(got.check_in)
@@ -582,7 +626,13 @@ def extract_details(state: GuestState, runtime: Runtime[GuestDeps]) -> dict[str,
         )
     except LLMError:
         return _merge({"llm_calls": deps.budget.used}, request_handoff("agent_error"))
-    new = apply_details(draft, out, local_now.date(), said=task_message(state))
+    new = apply_details(
+        draft,
+        out,
+        local_now.date(),
+        said=task_message(state),
+        offered=offered_stays(_last_assistant_text(state)),
+    )
     # A turn that added nothing is a clarification (BR-40); progress resets the count.
     progressed = {k: v for k, v in new.items() if k != "status"} != {
         k: v for k, v in draft.items() if k != "status"
