@@ -1053,6 +1053,7 @@ dependencies = [
     { name = "sqlalchemy" },
     { name = "torch", version = "2.15.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "sys_platform != 'linux' and sys_platform != 'win32'" },
     { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "sys_platform == 'linux' or sys_platform == 'win32'" },
+    { name = "transformers" },
     { name = "tzdata" },
     { name = "uvicorn", extra = ["standard"] },
 ]
@@ -1097,6 +1098,7 @@ requires-dist = [
     { name = "sentence-transformers", specifier = "==6.3.0" },
     { name = "sqlalchemy", specifier = "==2.1.10" },
     { name = "torch", specifier = "==2.15.0", index = "https://download.pytorch.org/whl/cpu" },
+    { name = "transformers", specifier = "==5.27.1" },
     { name = "tzdata", specifier = "==2026.6" },
     { name = "uvicorn", extras = ["standard"], specifier = "==0.56.0" },
 ]

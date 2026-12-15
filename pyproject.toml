@@ -31,6 +31,8 @@ dependencies = [
     "argon2-cffi==25.1.0",
     "python-multipart==0.0.34",
     "pillow==13.0.0",
+    # Day 5: local prompt-injection classifier (SPEC §9.5); already locked via sentence-transformers
+    "transformers==5.27.1",
 ]
 
 [dependency-groups]

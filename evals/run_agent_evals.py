@@ -639,6 +639,10 @@ def log_mlflow(
             "eval_now": EVAL_NOW.isoformat(),
         }
         params |= {f"prompt.{p}": get_prompt(p).version for p in PROMPTS}
+        params |= {
+            "input_guard.classifier": os.environ.get("INJECTION_CLASSIFIER", "on"),
+            "input_guard.mode": os.environ.get("INJECTION_MODE", "block"),
+        }
         mlflow.log_params(params)
         mlflow.log_metrics({k: v for k, v in summary.items() if not math.isnan(v)})
         mlflow.log_artifact(str(out))

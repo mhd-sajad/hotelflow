@@ -34,6 +34,7 @@ NOTEBOOKS = [
     "06_api.ipynb",
     "07_manager_api.ipynb",
     "08_coordinator.ipynb",
+    "11_injection_guard.ipynb",
 ]
 
 SETUP = """\
@@ -72,6 +73,7 @@ def main() -> int:
         LLM_PROVIDER="groq",
         LLM_MODEL="offline-mock",
         HF_HUB_OFFLINE="1",
+        INJECTION_CLASSIFIER="off",
         LANGFUSE_TRACING_ENABLED="false",
         PYTHONPATH=os.pathsep.join(filter(None, [str(ROOT), os.environ.get("PYTHONPATH")])),
     )

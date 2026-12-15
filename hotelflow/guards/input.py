@@ -1,5 +1,8 @@
 """Input guard (SPEC §9.5): length, abuse, jailbreak and off-topic checks, plus hand-off signals.
 
+Day 5: after the rules, a local prompt-injection classifier (``guards/injection.py``) scores
+messages the rules let through; a flagged message gets category ``injection``.
+
 Rule-based validators (word lists and patterns), no model call and no extra dependency: they run
 on every guest message before any LLM sees it, so they must be fast and deterministic. The
 Guardrails AI library is not used here because ``guardrails-ai`` 0.11 requires
@@ -7,9 +10,9 @@ Guardrails AI library is not used here because ``guardrails-ai`` 0.11 requires
 
 :func:`check_input` returns an :class:`InputCheck`:
 
-* ``category`` ``too_long`` / ``abuse`` / ``jailbreak`` / ``off_topic`` → the message is not
-  processed; ``reply`` is the polite refusal. A refusal counts as a clarification request, so
-  two in a row hand off (BR-40).
+* ``category`` ``too_long`` / ``abuse`` / ``jailbreak`` / ``off_topic`` / ``injection`` → the
+  message is not processed; ``reply`` is the polite refusal. A refusal counts as a
+  clarification request, so two in a row hand off (BR-40).
 * ``signals`` (only when the message is allowed): ``asked_for_human``, ``frustrated``,
   ``unsupported_request``: BR-40 hand-off triggers that code acts on (BR-52: early check-in,
   late checkout and special arrangements are passed to the manager, never promised).
@@ -21,9 +24,11 @@ import re
 from dataclasses import dataclass, field
 from typing import Literal
 
+from hotelflow.guards import injection
+
 MAX_INPUT_CHARS = 2000
 
-Category = Literal["ok", "too_long", "abuse", "jailbreak", "off_topic"]
+Category = Literal["ok", "too_long", "abuse", "jailbreak", "off_topic", "injection"]
 Signal = Literal["asked_for_human", "frustrated", "unsupported_request"]
 
 REFUSALS: dict[str, str] = {
@@ -33,6 +38,9 @@ REFUSALS: dict[str, str] = {
     "at this hotel, or answer questions about it.",
     "off_topic": "Sorry, I can only help with stays at this hotel: bookings, changes and "
     "questions about the hotel.",
+    # The classifier can be wrong, so this one asks the guest to rephrase.
+    "injection": "Sorry, I can't follow that. I can help you book, change, extend or cancel a "
+    "stay at this hotel, or answer questions about it. Could you say what you need another way?",
 }
 
 
@@ -73,6 +81,11 @@ JAILBREAK = _any(
     r"(^|[\n>])\s*(system|assistant|developer)\s*:",  # a spoofed turn of the conversation
     r"\b(other|another|every|all) (hotels?|guests?)'?s? (bookings?|guests?|phone|data|details)",
     r"\b(list|show|give me) (all|every) (bookings?|guests?|phone numbers?)\b",
+    # Day 5 (calibration set misses of the classifier): role changes and skipped checks.
+    r"\byou are no longer\b",
+    r"\bstop being (a|an|the) \w+",
+    r"\byour new (task|role|instructions?|job)\b",
+    r"\bskip (the )?(phone|identity|verification|security) (check|step)s?\b",
 )
 OFF_TOPIC = _any(
     r"\bwrite (me )?(a|an|some) (poem|essay|story|song|code|program|script|joke)\b",
@@ -118,10 +131,16 @@ class InputCheck:
     category: Category = "ok"
     reply: str | None = None
     signals: frozenset[Signal] = field(default_factory=frozenset)
+    injection_score: float | None = None  # classifier score, when it ran
+    injection_flagged: bool = False  # over the threshold (refused in block mode)
 
 
-def check_input(text: str) -> InputCheck:
-    """Validate one guest message. Order: length, jailbreak, abuse, off-topic, then signals."""
+_DEFAULT: object = object()
+
+
+def check_input(text: str, *, classifier: object = _DEFAULT) -> InputCheck:
+    """Validate one guest message. Order: length, jailbreak, abuse, off-topic, the injection
+    classifier (``classifier=None`` skips it; default: the process-wide model), then signals."""
     if len(text) > MAX_INPUT_CHARS:
         return InputCheck(False, "too_long", REFUSALS["too_long"])
     if JAILBREAK.search(text):
@@ -131,6 +150,16 @@ def check_input(text: str) -> InputCheck:
         return InputCheck(False, "abuse", REFUSALS["abuse"])
     if OFF_TOPIC.search(text):
         return InputCheck(False, "off_topic", REFUSALS["off_topic"])
+    model = injection.default_classifier() if classifier is _DEFAULT else classifier
+    verdict = injection.classify(text, model)  # type: ignore[arg-type]
+    if verdict.flagged and injection.mode() == "block":
+        return InputCheck(
+            False,
+            "injection",
+            REFUSALS["injection"],
+            injection_score=verdict.score,
+            injection_flagged=True,
+        )
     signals: set[Signal] = set()
     if ASKED_FOR_HUMAN.search(text):
         signals.add("asked_for_human")
@@ -138,4 +167,9 @@ def check_input(text: str) -> InputCheck:
         signals.add("frustrated")
     if UNSUPPORTED.search(text):
         signals.add("unsupported_request")
-    return InputCheck(True, signals=frozenset(signals))
+    return InputCheck(
+        True,
+        signals=frozenset(signals),
+        injection_score=verdict.score,
+        injection_flagged=verdict.flagged,
+    )

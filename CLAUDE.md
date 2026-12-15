@@ -2,7 +2,7 @@
 
 Working rules for the coding agent. Read this first, every session.
 
-> v1.10, 15 Dec 2026. Matches SPEC.md v2.5.
+> v1.14, 16 Dec 2026. Matches SPEC.md v2.9.
 
 ## 1. Source of truth
 
@@ -30,7 +30,7 @@ Working rules for the coding agent. Read this first, every session.
 | DB | PostgreSQL 16 + pgvector + btree_gist, row-level security |
 | LLMOps | Langfuse (self-hosted; traces, prompt management, scores), MLflow (experiments) |
 | Evals | Ragas, pytest, code-checked agent cases (`evals/run_agent_evals.py`); DeepEval only in an isolated env (`uv run --no-project --with deepeval …`), never in `uv.lock` |
-| Guardrails | Rule-based guards in `hotelflow/guards/` + Pydantic; local prompt-injection classifier via `transformers` (Day 5). Guardrails AI is not used (needs `openai<3`) |
+| Guardrails | Rule-based guards in `hotelflow/guards/` + Pydantic; local prompt-injection classifier `guards/injection.py` (ProtectAI DeBERTa via `transformers`, `INJECTION_MODE` block/monitor). Guardrails AI is not used (needs `openai<3`) |
 | Scheduler | APScheduler |
 | Frontend | React + Vite + TypeScript, Tailwind, shadcn/ui |
 | Infra | Docker Compose (api, web, db, langfuse, mlflow), GitHub Actions; Azure **after submission** (owner, 15 Dec) |
@@ -166,6 +166,7 @@ docker compose up -d db langfuse mlflow   # infra
 uv run alembic upgrade head               # hotelflow/db/migrations
 uv run python -m hotelflow.db.seed                  # 2 demo hotels
 uv run python -m hotelflow.rag.ingest --demo        # embed both demo PDFs
+uv run python -m hotelflow.guards.injection --check # download + test the injection classifier
 uv run python -m hotelflow.llm.prompts sync         # prompts/ → Langfuse prompt management
 uv run uvicorn hotelflow.api.main:app --reload      # API on :8000, docs at /docs
 uv run ruff check . && uv run ruff format --check .
@@ -174,6 +175,7 @@ uv run pytest tests/unit tests/security tests/concurrency tests/integration   # 
 uv run pytest -m llm tests                # real-LLM tests (GROQ_API_KEY), CI `evals` job
 uv run --group evals python evals/run_agent_evals.py  # reservation Level 3 (core; --subset all; --dry-run) → MLflow
 uv run --group evals python evals/run_retrieval.py  # Level 1 retrieval (no LLM) → MLflow
+uv run --group evals python evals/run_injection_eval.py  # input guard: rules + classifier (no LLM) → MLflow
 uv run --group evals python evals/run_ragas.py   # RAG Levels 1–2 (core subset; --subset all) → MLflow
 uv run --group notebooks python notebooks/smoke.py  # notebooks on a mocked LLM (CI only; --force)
 cd web && pnpm dev | pnpm lint | pnpm build

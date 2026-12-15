@@ -7,6 +7,7 @@ seed data or on each other.
 
 from __future__ import annotations
 
+import os
 import uuid
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
@@ -26,6 +27,10 @@ from hotelflow.db.session import tenant_session
 from hotelflow.tools.context import ToolContext
 
 ROOT = Path(__file__).resolve().parents[1]
+
+# The DeBERTa injection classifier (~700 MB) is never loaded by the mocked suite: tests that
+# need it pass a fake classifier or patch guards.injection.default_classifier.
+os.environ["INJECTION_CLASSIFIER"] = "off"
 
 
 @pytest.hookimpl(wrapper=True)
