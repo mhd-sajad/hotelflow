@@ -11,6 +11,8 @@
 * **Skipped tasks** (condition not met or not checkable, after a hand-off) and a **deferred**
   second booking request carry a code-built reply (``agents/coordinator.py``), so the guest hears
   why, and is offered to book anyway when the condition could not be checked.
+* **Read-backs** (``proposed``) and the confirm re-ask are never reworded: they go last, word for
+  word, after the rest of the reply, so the guest answers exactly what was quoted (BR-20).
 * **Waiting for "yes":** if a read-back from an earlier turn is still waiting (the guest asked
   something else meanwhile), the reply ends with :data:`PENDING_REMINDER` (code text), and the
   turn goes back to the confirm gate.
@@ -38,6 +40,7 @@ from hotelflow.tools import readback
 from hotelflow.tools.booking import NOT_VERIFIED_MESSAGE
 
 RESULT_KEY = "responder"
+GATE_STATUSES = frozenset({"proposed", "reask"})
 GREETING = (
     "Hello! I can help you book a stay, change, extend or cancel a booking, or answer "
     "questions about the hotel. What can I do for you?"
@@ -115,19 +118,26 @@ def responder(state: GuestState, runtime: Runtime[GuestDeps]) -> dict[str, Any]:
     deps = runtime.context
     # Tasks with something to say (a task skipped without a text, e.g. after a hand-off, has
     # nothing for the guest: the hand-off apology covers it).
-    results = [r for r in turn_results(state) if r.get("reply") or r.get("status") == "smalltalk"]
-    with_reply = [r for r in results if r.get("reply")]
+    every = [r for r in turn_results(state) if r.get("reply") or r.get("status") == "smalltalk"]
+    # A read-back (or its re-ask) is never reworded here: it goes last, word for word, so the
+    # guest says "yes" to exactly what the workflow quoted (BR-20).
+    gate = [r for r in every if r.get("status") in GATE_STATUSES]
+    results = [r for r in every if r.get("status") not in GATE_STATUSES]
+    with_reply = [r for r in every if r.get("reply")]
     needs_llm = len(results) > 1 or any(r.get("status") == "smalltalk" for r in results)
     update: dict[str, Any] = {}
     used = "single"
-    if not needs_llm:
+    if not results:
+        text = ""
+    elif not needs_llm:
         text = code_reply(results)
     else:
         text, used, update = _llm_reply(state, deps, results)
-    if waiting_for_yes(state) and not any(
-        r.get("status") in ("proposed", "reask") for r in results
-    ):
-        text = f"{text}\n\n{PENDING_REMINDER}"
+    parts = [text] if text else []
+    parts += [str(r["reply"]).strip() for r in gate]
+    if waiting_for_yes(state) and not gate:
+        parts.append(PENDING_REMINDER)
+    text = "\n\n".join(parts) or GREETING
     with tracing.observe("node.responder", "span") as obs:
         obs.update(output={"used": used, "tasks": len(results), "with_reply": len(with_reply)})
     return {
