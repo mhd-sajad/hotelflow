@@ -30,6 +30,7 @@ dependencies = [
     "pyjwt==2.15.1",
     "argon2-cffi==25.1.0",
     "python-multipart==0.0.34",
+    "pillow==13.0.0",
 ]
 
 [dependency-groups]

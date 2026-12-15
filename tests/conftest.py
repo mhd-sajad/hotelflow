@@ -370,3 +370,15 @@ def staff_user(owner_engine: Engine) -> Callable[..., str]:
         return email
 
     return _make
+
+
+@pytest.fixture
+def staff_headers(api_settings: Any) -> Callable[..., dict[str, str]]:
+    """``staff_headers(hotel, role="manager")``: an Authorization header with a fresh JWT."""
+    from hotelflow.api.security import StaffClaims, create_token
+
+    def _make(hotel: HotelFixture, role: str = "manager") -> dict[str, str]:
+        claims = StaffClaims(uuid.uuid4(), hotel.id, hotel.slug, role, f"{role}@example.test")  # type: ignore[arg-type]
+        return {"Authorization": f"Bearer {create_token(claims, api_settings)}"}
+
+    return _make

@@ -221,7 +221,7 @@ function checkAndPropose(ctx: Ctx): AgentReply {
   log(ctx, 'propose_booking')
   const extrasText = quote.extras.length ? ` with ${quote.extras.map((e) => e.name.toLowerCase()).join(' and ')}` : ''
   return reply(
-    `Here are the details: a ${rt.name} room${extrasText} for ${view.adults} adult${view.adults > 1 ? 's' : ''}, check-in ${formatDate(ci)} and check-out ${formatDate(co)} (${quote.nights} night${quote.nights > 1 ? 's' : ''}). Total ${formatInr(quote.price_total)}, pay at the hotel. Shall I book it?`,
+    `Here are the details: a ${rt.name} room${extrasText} for ${view.adults ?? 1} adult${(view.adults ?? 1) > 1 ? 's' : ''}, check-in ${formatDate(ci)} and check-out ${formatDate(co)} (${quote.nights} night${quote.nights > 1 ? 's' : ''}). Total ${formatInr(quote.price_total)}, pay at the hotel. Shall I book it?`,
     { pending_action: view, quick_replies: ['Yes', 'No', 'Change something'] },
   )
 }
@@ -304,13 +304,13 @@ function execute(ctx: Ctx): AgentReply {
     id: `${h.settings.slug}-b-${crypto.randomUUID().slice(0, 8)}`,
     reference: ref,
     room_id: roomId,
-    guest_name: p.view.guest_name,
+    guest_name: p.view.guest_name ?? '',
     phone: p.phone,
     email: null,
     check_in: p.view.check_in,
     check_out: p.view.check_out,
-    adults: p.view.adults,
-    children: p.view.children,
+    adults: p.view.adults ?? 1,
+    children: p.view.children ?? 0,
     status: 'confirmed',
     extras: p.view.quote!.extras,
     price_total: p.view.quote!.price_total,

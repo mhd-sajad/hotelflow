@@ -68,7 +68,7 @@ export function ChatPanel({
         conversation_id: res.conversation_id,
         items: [
           ...c.items.map((i) => (i.id === item.id ? { ...i, status: undefined } : i)),
-          { id: res.message_id, role: 'agent', text: res.reply, response: res },
+          { id: res.message_id ?? `${item.client_message_id}:reply`, role: 'agent', text: res.reply, response: res },
         ],
       }))
     } catch (e) {

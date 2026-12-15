@@ -380,3 +380,15 @@ def test_end_chat_ends_the_conversation(api, make_hotel, conversation, app_engin
 
 def test_chat_view_quote_for_cancel_is_none() -> None:
     assert chat_view.quote_view({"reference": "HF-1", "check_in_date": "2027-01-08"}) is None
+
+
+def test_model_failure_is_a_friendly_503_not_a_500(api, make_hotel, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from hotelflow.llm.gateway import QuotaExhausted
+
+    def down(*_a: Any, **_k: Any) -> Any:
+        raise QuotaExhausted("daily quota used")
+
+    monkeypatch.setattr(chat_route, "handle_message", down)
+    res = _send(api, make_hotel().slug)
+    assert res.status_code == 503
+    assert res.json() == {"code": "not_available", "message": chat_route.BUSY_MESSAGE}

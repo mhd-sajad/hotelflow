@@ -11,7 +11,7 @@
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 
@@ -48,6 +48,8 @@ class StaffClaims:
     slug: str
     role: StaffRole
     email: str
+    # Set by decode_token; the live socket closes then. Not part of identity (eq).
+    expires_at: datetime | None = field(default=None, compare=False)
 
 
 class InvalidToken(Exception):
@@ -85,6 +87,7 @@ def decode_token(token: str, settings: ApiSettings) -> StaffClaims:
             slug=str(data.get("slug", "")),
             role=role,
             email=str(data.get("email", "")),
+            expires_at=datetime.fromtimestamp(int(data["exp"]), tz=UTC),
         )
     except (jwt.PyJWTError, KeyError, ValueError) as exc:
         raise InvalidToken(str(exc)) from exc
