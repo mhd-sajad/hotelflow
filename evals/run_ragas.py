@@ -64,6 +64,7 @@ from hotelflow.llm import tracing  # noqa: E402
 from hotelflow.llm.gateway import (  # noqa: E402
     LLMGateway,
     eval_gateway,
+    eval_provider,
     judge_provider,
     make_async_client,
 )
@@ -71,9 +72,10 @@ from hotelflow.llm.prompts import get_prompt  # noqa: E402
 from hotelflow.rag import chunking, retrieve  # noqa: E402
 from hotelflow.rag.embed import default_embedder  # noqa: E402
 from hotelflow.rag.metrics import (  # noqa: E402
+    DB_CONTEXTS,
     LLM_TARGETS,
     QACase,
-    cites_retrieved_section,
+    citation_score,
     failed_targets,
     load_cases,
     no_answer_handled,
@@ -81,8 +83,6 @@ from hotelflow.rag.metrics import (  # noqa: E402
 from hotelflow.tools.context import ToolContext  # noqa: E402
 
 DATASET = Path(__file__).with_name("rag_qa.yaml")
-# Contexts that are database facts, not document sections (concierge info tools).
-DB_CONTEXTS = {"get_hotel_rules", "get_room_types"}
 RAGAS_METRICS = ("faithfulness", "context_recall", "answer_relevancy", "answer_correctness")
 
 
@@ -217,12 +217,10 @@ async def score(
     if with_precision:  # per-passage LLM calls: the costliest metric, off by default
         metrics["context_precision"] = ContextPrecision(llm=llm)
     for row in rows:
-        doc_sections = [s for s in row["retrieved_sections"] if s not in DB_CONTEXTS]
+        apply_code_checks(row)
+        state.save(row)
         if row["not_covered"]:
-            row["no_answer"] = float(no_answer_handled(row["response"], doc_sections))
-            state.save(row)
             continue
-        row["cited"] = float(cites_retrieved_section(row["response"], doc_sections))
         contexts = row["retrieved_contexts"] or [""]
         q, resp, ref = row["question"], row["response"], row["reference"]
         args = {
@@ -249,6 +247,19 @@ async def score(
             state.save(row)
 
 
+def apply_code_checks(row: dict[str, Any]) -> None:
+    """The checks that need no LLM: no-answer (not covered) and the citation rule (covered)."""
+    doc_sections = [s for s in row["retrieved_sections"] if s not in DB_CONTEXTS]
+    if row["not_covered"]:
+        row["no_answer"] = float(no_answer_handled(row["response"], doc_sections))
+        return
+    cited = citation_score(row["response"], row["retrieved_sections"])
+    row.pop("cited", None)
+    row["db_only"] = cited is None
+    if cited is not None:
+        row["cited"] = cited
+
+
 def summarise(rows: list[dict[str, Any]]) -> dict[str, float]:
     def mean(key: str, subset: list[dict[str, Any]]) -> float:
         values = [r[key] for r in subset if key in r and not math.isnan(r[key])]
@@ -257,7 +268,8 @@ def summarise(rows: list[dict[str, Any]]) -> dict[str, float]:
     covered = [r for r in rows if not r["not_covered"]]
     uncovered = [r for r in rows if r["not_covered"]]
     out = {k: mean(k, covered) for k in (*RAGAS_METRICS, "context_precision")}
-    out["citation_rate"] = mean("cited", covered)
+    out["citation_rate"] = mean("cited", covered)  # DB-only answers are left out
+    out["n_db_only"] = float(sum(1 for r in covered if r.get("db_only")))
     out["no_answer_accuracy"] = mean("no_answer", uncovered)
     out["latency_p50_s"] = round(statistics.median(r["latency_s"] for r in rows), 2)
     out["n_covered"] = float(len(covered))
@@ -318,6 +330,47 @@ def log_mlflow(
         return str(run.info.run_id)
 
 
+def recompute(path: Path) -> int:
+    """Re-apply the no-LLM checks to a saved run (e.g. after the 15 Dec citation rule) and
+    rewrite its summary. Judge scores are kept as they were; no model is called."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    rows = data["rows"]
+    for row in rows:
+        apply_code_checks(row)
+    summary = summarise(rows)
+    data["summary"] = summary
+    data["recomputed"] = "code checks re-applied (citation rule v2.1); judge scores unchanged"
+    path.write_text(json.dumps(data, indent=2, default=str), encoding="utf-8")
+    for k, v in summary.items():
+        print(f"{k}: {v}")
+    import mlflow
+
+    provider, model = eval_provider()
+    judge = judge_provider()
+    mlflow.set_tracking_uri(os.environ.get("MLFLOW_TRACKING_URI", "sqlite:///mlflow.db"))
+    mlflow.set_experiment(os.environ.get("MLFLOW_EXPERIMENT", "hotelflow-rag"))
+    with mlflow.start_run(run_name=f"ragas-recomputed-{model.split('/')[-1]}") as run:
+        mlflow.set_tags(
+            {
+                "suite": "ragas",
+                "recomputed_from": str(path),
+                "provider": provider,
+                "model": model,
+                "judge_provider": judge[0],
+                "judge_model": judge[1],
+                "fallback": "off",
+                "counts_for_ac11": os.environ.get("EVAL_COUNTS_FOR_AC11", "false"),
+            }
+        )
+        mlflow.log_metrics({k: v for k, v in summary.items() if not math.isnan(v)})
+        mlflow.log_artifact(str(path))
+        print(f"MLflow run {run.info.run_id}")
+    failed = failed_targets(summary, LLM_TARGETS)
+    if failed:
+        print(f"Below the SPEC §9.4 targets: {', '.join(failed)}", file=sys.stderr)
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--gate", action="store_true", help="fail below the SPEC §9.4 targets")
@@ -332,7 +385,15 @@ def main() -> int:
         help="where answers and scores are saved as they finish (a re-run resumes)",
     )
     parser.add_argument("--fresh", action="store_true", help="ignore saved work, start over")
+    parser.add_argument(
+        "--recompute",
+        type=Path,
+        default=None,
+        help="re-apply the code checks (citation rule, no-answer) to a saved results file; no LLM",
+    )
     args = parser.parse_args()
+    if args.recompute is not None:
+        return recompute(args.recompute)
 
     cases = select_cases(args.subset, args.limit)
     gateway = eval_gateway()  # exactly one provider + model, no fallback

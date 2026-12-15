@@ -12,7 +12,7 @@ of each build day.
 | AC-05 | **SQL part green; prompt part built** | `tests/security/test_ac05_rls.py`, `tests/security/test_session_isolation.py` (checkpoints, conversations, `client_message_id`); prompt part: cross-hotel and injection cases in `evals/agent_cases.yaml` | API part is Day 5 |
 | AC-06 | **backend built** | `evals/agent_cases.yaml` (hotel full, after cutoff, 3 identity failures, asked for human, early check-in), `tests/integration/test_reservation_flows.py`, `tests/unit/test_alerts.py` | Alert row with reason and a code-built summary (phones masked); one open alert per conversation and reason. Live display in the portal is Day 6 |
 | AC-07 … AC-10 | not started | | |
-| AC-11 | **RAG part: both runs recorded, two metrics below target (see "Groq cut" below); agent part: Nemotron run recorded, tool-call correctness below target** | `evals/run_retrieval.py` (gated in CI), `evals/run_ragas.py` (core = 20 questions; all = 64), `evals/run_agent_evals.py`; judge for all Ragas runs from 15 Dec: Nemotron 3.5 Super on NIM | Retrieval (e5, 64 questions): hit@5 1.0, MRR 0.947. App model (Groq gpt-oss-120b, core): faithfulness 0.924, recall 0.939, relevancy 0.929, correctness 0.886, citations 0.909, no-answer 1.0. Fallback model (Nemotron, all 64): faithfulness 0.893, recall 0.974, relevancy 0.910, correctness 0.855, citations 0.945, no-answer 0.889. Citation misses are all answers from `get_extras` (database, no section to cite): open question to the owner. Runs before 15 Dec were judged by gpt-oss-20b, not directly comparable |
+| AC-11 | **RAG part: both runs recorded, two metrics below target (see "Groq cut" below); agent part: Nemotron run recorded, tool-call correctness below target** | `evals/run_retrieval.py` (gated in CI), `evals/run_ragas.py` (core = 20 questions; all = 64), `evals/run_agent_evals.py`; judge for all Ragas runs from 15 Dec: Nemotron 3.5 Super on NIM | Retrieval (e5, 64 questions): hit@5 1.0, MRR 0.947. App model (Groq gpt-oss-120b, core): faithfulness 0.924, recall 0.939, relevancy 0.929, correctness 0.886, citations 1.0 (1 DB-only left out), no-answer 1.0: all targets met. Fallback model (Nemotron, all 64): faithfulness 0.893, recall 0.974, relevancy 0.910, correctness 0.855, citations 0.981 (2 DB-only left out), no-answer 0.889: two below target. Citation rule of 15 Dec applied by recomputing the saved results (no LLM calls). Runs before 15 Dec were judged by gpt-oss-20b, not directly comparable |
 | AC-12 | **backend green** | `tests/integration/test_ac12_coverage.py` (`-m llm` in CI `evals` job: real judge; default job: pipeline with mocked judge) | Real judge flags Lakeview exactly pets, airport_transfer, quiet_hours and Sunrise none; after manager answers, the FAQ is ingested, the check clears and the concierge answers "Can I bring my cat?" from "Manager FAQ: Pets". Portal "Missing info" box is Day 4 |
 | AC-13 | not started | | |
 | AC-15 | **green (backend)** | `tests/integration/test_ac15_idempotency.py`, `tests/concurrency/test_ac15_same_key.py`, `tests/unit/test_idempotent_writes.py`; eval case `double_yes` | Repeated "yes", repeated `client_message_id`, the same write key twice (also 20 in parallel) → one booking; repeated change/extend/cancel return the first result |
@@ -111,13 +111,17 @@ Earlier Ragas runs (above) were judged by gpt-oss-20b: not directly comparable.
 
 | Run (15 Dec, local) | Answering model (provider) | Judge (provider) | Questions | Faithfulness | Recall | Relevancy | Correctness | Citations | No-answer | MLflow run |
 |---|---|---|---|---|---|---|---|---|---|---|
-| App model, core subset | openai/gpt-oss-120b (groq) | nemotron-3.5-super-vl-120b-a12b (nim) | 20 (11 covered, 9 not) | 0.924 | 0.939 | 0.929 | 0.886 | **0.909** | 1.0 | `872a01c7` |
-| Fallback model, full set | nemotron-3.5-super-vl-120b-a12b (nim) | nemotron-3.5-super-vl-120b-a12b (nim) | 64 (55 covered, 9 not) | 0.893 | 0.974 | 0.910 | 0.855 | **0.945** | **0.889** | `d26f24ab` |
+| App model, core subset | openai/gpt-oss-120b (groq) | nemotron-3.5-super-vl-120b-a12b (nim) | 20 (11 covered, 9 not) | 0.924 | 0.939 | 0.929 | 0.886 | 1.0 (10 scored, 1 DB-only) | 1.0 | `872a01c7`, recomputed `8a4719b7` |
+| Fallback model, full set | nemotron-3.5-super-vl-120b-a12b (nim) | nemotron-3.5-super-vl-120b-a12b (nim) | 64 (55 covered, 9 not) | 0.893 | 0.974 | 0.910 | 0.855 | **0.981** (53 scored, 2 DB-only) | **0.889** | `d26f24ab`, recomputed `aba515f5` |
 | Target (SPEC §9.4) | | | | ≥ 0.85 | ≥ 0.80 | ≥ 0.80 | ≥ 0.80 | 1.0 | ≥ 0.90 | |
 
-- Citation misses: airport pick-up (both runs), extra bed, baby cot. In all of them the answer
-  came from `get_extras` (database facts, BR-71), so there is no PDF section to name; the
-  check only exempts `get_hotel_rules` and `get_room_types`. Open question to the owner.
+- Citation rule (owner, 15 Dec; SPEC v2.1 §9.4): answers whose contexts come only from DB tools
+  (`get_hotel_rules`, `get_room_types`, `get_extras`) are left out of `citation_rate` and counted
+  as `n_db_only`; any answer that used a document section must cite one. Both runs were
+  recomputed from the saved results (`run_ragas.py --recompute`, no LLM calls). First scoring:
+  citations 0.909 (Groq) and 0.945 (Nemotron); the misses were airport pick-up and extra bed
+  (DB-only, now left out) and baby cot (Nemotron: used the "Extra Bed" section with
+  `get_extras` but named no section, so it still fails).
 - No-answer miss (fallback model): "Do you offer laundry service?" got the generic fallback
   reply after the model's tool calls were rejected twice (`ModelOutputRejected`, a wrong answer
   by design, not a failed call).

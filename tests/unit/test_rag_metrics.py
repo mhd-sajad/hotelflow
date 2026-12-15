@@ -114,3 +114,35 @@ def test_a_case_needs_sections_or_not_covered(tmp_path: Path):
     bad.write_text("- {hotel: x, question: q, reference: r}\n")
     with pytest.raises(ValueError, match="not_covered"):
         load_cases(bad)
+
+
+# ---- citation rule (owner, 15 Dec; SPEC v2.1 §9.4): DB-only answers are left out --------------
+
+
+def test_citation_db_only_answer_is_left_out_not_failed():
+    from hotelflow.rag.metrics import citation_score
+
+    reply = "Airport transfer: private car, ₹1,500 per stay."
+    assert citation_score(reply, ["get_extras"]) is None
+    assert citation_score(reply, ["get_hotel_rules", "get_room_types", "get_extras"]) is None
+
+
+def test_citation_docs_only_answer_must_cite_a_section():
+    from hotelflow.rag.metrics import citation_score
+
+    assert citation_score("Quiet hours 10 pm (Section: Quiet Hours).", ["Quiet Hours"]) == 1.0
+    assert citation_score("Please keep noise down after 10 pm.", ["Quiet Hours"]) == 0.0
+
+
+def test_citation_mixed_docs_and_extras_must_still_cite_the_section():
+    from hotelflow.rag.metrics import citation_score
+
+    retrieved = ["get_extras", "Extra Bed"]
+    assert citation_score("A cot is free (Section: Extra Bed).", retrieved) == 1.0
+    assert citation_score("A cot is free on request.", retrieved) == 0.0
+
+
+def test_citation_nothing_retrieved_is_not_db_only():
+    from hotelflow.rag.metrics import citation_score
+
+    assert citation_score("Pets: no.", []) == 0.0
