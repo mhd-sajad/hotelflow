@@ -236,3 +236,12 @@ redoing a finished booking; run 2 has that fix; run 3 also has the offered-dates
   met / not met / unknown behave as the owner asked, and multi-room requests became sequential
   bookings (BR-17), including room 2 sold out and the guest declining room 2.
 - Mocked suite: 871 passed. "Expired pending booking, then yes" is `book_expired_pending_action`.
+
+### 16 Dec: accepting offered dates (BR-33, owner request)
+
+| Agent run (16 Dec, local) | Model (provider) | Cases | Result |
+|---|---|---|---|
+| `book_accept_offered_dates`, `book_accept_offered_dates_yes`, `book_not_available_then_alternative` | nemotron-3.5-super-vl-120b-a12b (nim) | 3 | 3 pass |
+
+- "ok, those dates work" and "yes, that's fine" after a single offer (Sun 10 to Tue 12 Jan) read back
+  those dates and book them after "yes"; "Okay, the Suite then." still keeps the weekend.
