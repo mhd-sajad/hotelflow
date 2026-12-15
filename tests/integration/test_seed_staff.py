@@ -19,11 +19,19 @@ SLUGS = [spec.slug for spec in seed_mod.HOTELS]
 
 @pytest.fixture
 def seeded(owner_engine: Engine) -> Iterator[Engine]:
+    # CI seeds the demo hotels before the tests and the notebooks use them afterwards, so only
+    # remove the hotels this test created.
+    existed = set()
+    for slug in SLUGS:
+        hid = seed_mod.demo_hotel_id(slug)
+        with tenant_session(hid, owner_engine, allow_owner=True) as s:
+            if s.get(Hotel, hid) is not None:
+                existed.add(slug)
     now = datetime(2027, 1, 4, 4, 30, tzinfo=UTC)
     seed_mod.seed(engine=owner_engine, now=now)
     seed_mod.seed(engine=owner_engine, now=now)  # second run: hotels exist, nothing duplicated
     yield owner_engine
-    for slug in SLUGS:
+    for slug in set(SLUGS) - existed:
         hid = seed_mod.demo_hotel_id(slug)
         with tenant_session(hid, owner_engine, allow_owner=True) as s:
             s.execute(delete(Hotel).where(Hotel.id == hid))
