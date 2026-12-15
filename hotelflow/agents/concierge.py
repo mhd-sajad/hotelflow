@@ -1,6 +1,7 @@
 """Concierge agent (SPEC §5.5, AC-04): a LangGraph tool loop for hotel information.
 
-``concierge_agent`` (LLM with ``search_hotel_docs``, ``get_hotel_rules``, ``get_room_types``)
+``concierge_agent`` (LLM with ``search_hotel_docs``, ``get_hotel_rules``, ``get_room_types``,
+``get_extras``)
 ⇄ ``concierge_tools`` (code runs the requested tools) until the model answers without a tool
 call, or ``MAX_TOOL_ROUNDS`` is reached (then one last call without tools).
 
@@ -140,7 +141,7 @@ def concierge_tools(state: ConciergeState, runtime: Runtime[ConciergeDeps]) -> d
             {"section_title": c.section_title, "content": c.content, "similarity": c.similarity}
             for c in out.chunks
         ]
-        if fn["name"] in ("get_hotel_rules", "get_room_types") and out.ok:
+        if fn["name"] in ("get_hotel_rules", "get_room_types", "get_extras") and out.ok:
             # Database facts are context too (evals check the answer is grounded in them).
             retrieved.append(
                 {"section_title": fn["name"], "content": out.content, "similarity": 1.0}

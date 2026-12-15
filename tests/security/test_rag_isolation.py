@@ -187,7 +187,7 @@ def test_sec02_tool_schemas_have_no_hotel_or_role(tool):
 
 def test_sec02_concierge_has_only_read_tools():
     names = {t["function"]["name"] for t in CONCIERGE_TOOLS}
-    assert names == {"search_hotel_docs", "get_hotel_rules", "get_room_types"}
+    assert names == {"search_hotel_docs", "get_hotel_rules", "get_room_types", "get_extras"}
     assert "hotel_id" not in SearchDocsArgs.model_fields
 
 

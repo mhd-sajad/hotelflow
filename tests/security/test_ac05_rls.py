@@ -51,7 +51,10 @@ TENANT_TABLES = {
     "alerts",
     "audit_log",
 }
-NOT_TENANT = {"alembic_version"}
+# LangGraph checkpointer tables (0004): no hotel_id; scoped through their conversation instead
+# (tests/security/test_session_isolation.py). checkpoint_migrations holds only version numbers.
+CHECKPOINT_TABLES = {"checkpoints", "checkpoint_blobs", "checkpoint_writes"}
+NOT_TENANT = {"alembic_version", "checkpoint_migrations"} | CHECKPOINT_TABLES
 REFUSED = (pg_errors.InsufficientPrivilege, pg_errors.ForeignKeyViolation)
 
 

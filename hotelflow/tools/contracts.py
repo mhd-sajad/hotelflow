@@ -12,9 +12,9 @@ Every tool:
   model that tries to pass ``hotel_id`` gets ``invalid_request``;
 * returns its success model **or** a :class:`ToolError` whose ``code`` is in the closed list
   :data:`ERROR_CODES` (adding a code is a spec change);
-* is run through :func:`invoke` by the reservation workflow (Day 4): it validates raw arguments
-  (``invalid_request``), runs the tool, and turns any unexpected exception into
-  ``internal_error``, so no raw exception reaches the LLM.
+* is run through :func:`invoke` by the reservation workflow (``agents/reservation.py``): it
+  validates raw arguments (``invalid_request``), runs the tool, and turns any unexpected
+  exception into ``internal_error``, so no raw exception reaches the LLM.
 
 :data:`TOOL_CONTRACTS` is the registry: one :class:`ToolContract` per row of the §5.9 table
 (the four write tools of the ``create_booking / ... / cancel_booking`` row get one entry each).
@@ -592,7 +592,7 @@ TOOL_CONTRACTS: dict[str, ToolContract] = {
             rules=("BR-21", "BR-22"),
             impl=f"{_BK}:find_booking",
         ),
-        # propose_* are built with the reservation workflow (Day 4) on booking.quote_*.
+        # propose_* (tools/proposals.py) run booking.quote_* and build the pending action.
         ToolContract(
             name="propose_booking",
             used_by=_R,
@@ -603,7 +603,7 @@ TOOL_CONTRACTS: dict[str, ToolContract] = {
             errors=frozenset(_CHECK_ERRORS | _PRICE_ERRORS | {"invalid_phone"}),
             idempotent="yes",
             rules=("BR-16", "BR-20"),
-            impl=None,
+            impl="hotelflow.tools.proposals:propose_booking",
             creates_pending_action=True,
         ),
         ToolContract(
@@ -620,7 +620,7 @@ TOOL_CONTRACTS: dict[str, ToolContract] = {
             ),
             idempotent="yes",
             rules=("BR-30", "BR-72"),
-            impl=None,
+            impl="hotelflow.tools.proposals:propose_change",
             creates_pending_action=True,
         ),
         ToolContract(
@@ -635,7 +635,7 @@ TOOL_CONTRACTS: dict[str, ToolContract] = {
             ),
             idempotent="yes",
             rules=("BR-31",),
-            impl=None,
+            impl="hotelflow.tools.proposals:propose_extend",
             creates_pending_action=True,
         ),
         ToolContract(
@@ -648,7 +648,7 @@ TOOL_CONTRACTS: dict[str, ToolContract] = {
             errors=frozenset(_IDENTITY_ERRORS | {"after_cutoff", "invalid_status"}),
             idempotent="yes",
             rules=("BR-32",),
-            impl=None,
+            impl="hotelflow.tools.proposals:propose_cancel",
             creates_pending_action=True,
         ),
         # Write tools: only the execute node calls them, with the stored pending-action args.
@@ -709,7 +709,7 @@ TOOL_CONTRACTS: dict[str, ToolContract] = {
             rules=("BR-12", "BR-20", "§5.8"),
             impl=f"{_BK}:cancel_booking",
         ),
-        # Built with hand-off (Day 4).
+        # Called by the handoff node (agents/handoff.py) with a reason decided by code.
         ToolContract(
             name="create_alert",
             used_by=frozenset({"handoff"}),
@@ -720,7 +720,7 @@ TOOL_CONTRACTS: dict[str, ToolContract] = {
             errors=frozenset(),
             idempotent="yes (one open alert per conversation and reason)",
             rules=("BR-41",),
-            impl=None,
+            impl="hotelflow.tools.alerts:create_alert",
         ),
     ]
 }

@@ -2,14 +2,14 @@
 
 Working rules for the coding agent. Read this first, every session.
 
-> v1.3, 12 Dec 2026. Matches SPEC.md v1.9.
+> v1.5, 15 Dec 2026. Matches SPEC.md v2.0.
 
 ## 1. Source of truth
 
 - **`SPEC.md` is the source of truth.** If code and spec disagree, the spec wins until the spec is changed on purpose. Never "fix" the spec silently to match code.
 - Rules are numbered: `BR-` (business), `SEC-` (security), `AC-` (acceptance). Cite them in tests, commit messages and PR descriptions (e.g. `test_br12_exclusion_constraint`, `feat(booking): BR-30 change dates`).
 - **Tests first.** For any BR/SEC/AC rule, write the failing test, then the code.
-- **Decision log:** every implementation choice that the spec does not dictate goes in `docs/decisions.md` with date, choice, reason, alternatives. Do this in the same commit as the change.
+- **Decision log:** every implementation choice that the spec does not dictate goes in `docs/decisions.md` with date, choice, reason, alternatives. Do this in the same commit as the change. Add new rows at the **bottom** of the table (rows up to Day 3 stay newest first; don't re-sort them).
 - If the spec is ambiguous or silent, stop and ask; do not invent business behaviour.
 
 ## 2. Scope and priority
@@ -29,8 +29,8 @@ Working rules for the coding agent. Read this first, every session.
 | Embeddings | `intfloat/multilingual-e5-small` (384-d) via sentence-transformers; prefix `passage:` / `query:` |
 | DB | PostgreSQL 16 + pgvector + btree_gist, row-level security |
 | LLMOps | Langfuse (self-hosted; traces, prompt management, scores), MLflow (experiments) |
-| Evals | DeepEval, Ragas, pytest |
-| Guardrails | Guardrails AI + Pydantic |
+| Evals | Ragas, pytest, code-checked agent cases (`evals/run_agent_evals.py`); DeepEval only in an isolated env (`uv run --no-project --with deepeval …`), never in `uv.lock` |
+| Guardrails | Rule-based guards in `hotelflow/guards/` + Pydantic; local prompt-injection classifier via `transformers` (Day 5). Guardrails AI is not used (needs `openai<3`) |
 | Scheduler | APScheduler |
 | Frontend | React + Vite + TypeScript, Tailwind, shadcn/ui |
 | Infra | Docker Compose (api, web, db, langfuse, mlflow), GitHub Actions, Azure |
@@ -57,7 +57,7 @@ prompts/  evals/  tests/{unit,integration,security,concurrency}/  notebooks/  we
 ### 5.1 Multi-tenancy and RLS (SEC-01…SEC-05)
 - `hotel_id` comes **only** from the URL slug (guest) or JWT (staff), via the tenant resolver. Never from a request body, never from the LLM.
 - `hotel_id` and role travel in a `ToolContext` injected by code. They must **never** appear in an LLM-visible tool schema, prompt variable or model-editable state. Add a test that inspects every tool's JSON schema for `hotel_id`/`role`.
-- Every tenant table has `hotel_id uuid not null` and an RLS policy `USING (hotel_id = current_setting('app.hotel_id')::uuid)` (plus `WITH CHECK` for writes). `hotels` is scoped by its own `id`.
+- Every tenant table has `hotel_id uuid not null` and an RLS policy `USING (hotel_id = current_setting('app.hotel_id')::uuid)` (plus `WITH CHECK` for writes). `hotels` is scoped by its own `id`. Named exception (SPEC §6): the LangGraph checkpoint tables (fixed library schema) are visible only through an RLS-scoped conversation with the same id.
 - The app connects as a role **without `BYPASSRLS`** and not the table owner (or use `FORCE ROW LEVEL SECURITY`). Migrations run as a separate owner role.
 - Every DB transaction for tenant data sets `SET LOCAL app.hotel_id = …` first. Use one helper (e.g. `db.tenant_session(hotel_id)`); no raw sessions in tools or routes.
 - Every query also filters by `hotel_id` explicitly (defence in depth). Vector search filters by `hotel_id` **before** ranking.
@@ -119,17 +119,17 @@ Each check is proved in one place. A check is green only when that proof passes 
 
 | ID | Check | Proved by |
 |---|---|---|
-| AC-01 | Guest books by chat, incl. relative dates ("this weekend"); agent reads back exact dates + price; saves only after "yes" | `evals/` DeepEval agent suite (`agent_cases.yaml`) |
+| AC-01 | Guest books by chat, incl. relative dates ("this weekend"); agent reads back exact dates + price; saves only after "yes" | `evals/` agent suite (`agent_cases.yaml`) |
 | AC-02 | 50 concurrent attempts on the same room/dates create exactly one booking | `tests/concurrency/` |
-| AC-03 | Change dates, change room type, extend, cancel before/after cutoff follow BR-30–BR-32 | `evals/` DeepEval agent suite |
-| AC-04 | Policy questions answered from the PDF with section named; uncovered ones say so | `evals/` Ragas suite + DeepEval agent suite |
+| AC-03 | Change dates, change room type, extend, cancel before/after cutoff follow BR-30–BR-32 | `evals/` agent suite |
+| AC-04 | Policy questions answered from the PDF with section named; uncovered ones say so | `evals/` Ragas suite + agent suite |
 | AC-05 | Every cross-tenant attempt (prompt, API, direct SQL as app role) returns nothing from the other hotel | `tests/security/` |
-| AC-06 | Hand-off triggers (BR-40) create an alert visible live in the manager portal | `evals/` DeepEval agent suite (alert created; live display checked on the demo checklist) |
+| AC-06 | Hand-off triggers (BR-40) create an alert visible live in the manager portal | `evals/` agent suite (alert created; live display checked on the demo checklist) |
 | AC-07 | Every finished conversation has a summary whose outcome matches the tool log | `tests/integration/` |
 | AC-08 | New hotel: signup → working chat in < 10 minutes | Demo checklist: timed manual run |
 | AC-09 | Every request traced in Langfuse with prompt version; ≥ 3 MLflow experiments with eval metrics | Demo checklist: Langfuse traces + MLflow experiments shown |
 | AC-10 | CI runs lint, unit, security, eval suites on every push; merge to `main` deploys to Azure; public URL serves both demo hotels | CI itself: `ci.yml` and `deploy.yml` runs, plus public-URL check on the demo checklist |
-| AC-11 | Every SPEC §9.4 target met: retrieval (hit@5, MRR, recall, no-answer), generation (faithfulness, relevancy, correctness, citations), application (task success, plan accuracy, tool-call correctness, hand-off, safety, idempotency) | `evals/` DeepEval + Ragas suites with CI gates, logged to MLflow |
+| AC-11 | Every SPEC §9.4 target met: retrieval (hit@5, MRR, recall, no-answer), generation (faithfulness, relevancy, correctness, citations), application (task success, plan accuracy, tool-call correctness, hand-off, safety, idempotency) | `evals/` agent + Ragas suites with CI gates, logged to MLflow |
 | AC-12 | PDF with known gaps flags exactly those items missing; after manager answers, guest agent answers from the manager FAQ | `tests/integration/` (judge must be 100%) |
 | AC-13 | Room grid shows correct state of every room for any date; a chat booking turns its room red live | `tests/integration/` (incl. WebSocket update) |
 | AC-14 | Two-intent message → coordinator plan of two tasks, conditional task runs only when its condition holds, one combined reply | `evals/` agent suite (multi-intent cases) |
@@ -170,7 +170,7 @@ uv run ruff check . && uv run ruff format --check .
 uv run mypy hotelflow                     # non-strict, report-only for now
 uv run pytest tests/unit tests/security tests/concurrency tests/integration   # LLM mocked
 uv run pytest -m llm tests                # real-LLM tests (GROQ_API_KEY), CI `evals` job
-uv run python evals/run_deepeval.py       # agent evals → MLflow
+uv run --group evals python evals/run_agent_evals.py  # reservation Level 3 (core; --subset all; --dry-run) → MLflow
 uv run --group evals python evals/run_retrieval.py  # Level 1 retrieval (no LLM) → MLflow
 uv run --group evals python evals/run_ragas.py   # RAG Levels 1–2 (core subset; --subset all) → MLflow
 uv run --group notebooks python notebooks/smoke.py  # notebooks on a mocked LLM (CI only; --force)

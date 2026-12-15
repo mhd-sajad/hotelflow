@@ -14,7 +14,7 @@ You write tests for HotelFlow AI. `SPEC.md` is the source of truth and `CLAUDE.m
    - `tests/concurrency/` AC-02 (50 parallel attempts, exactly one booking)
    - `tests/security/` AC-05 and every SEC- rule (cross-tenant via prompt, API and direct SQL as the app role; tool schemas never expose `hotel_id`/`role`)
    - `tests/integration/` AC-07, AC-12, AC-13
-   - `evals/` DeepEval / Ragas cases (AC-01, 03, 04, 06, 11), as YAML cases, not pytest
+   - `evals/` agent / Ragas cases (AC-01, 03, 04, 06, 11), as YAML cases, not pytest
 3. Name tests after the rule: `test_br12_exclusion_constraint_blocks_overlap`, `test_sec01_hotel_id_not_in_tool_schema`.
 4. Cover the edges the rule implies: boundaries (check-out day = next check-in day), the failure path and its exact message (BR-21: "Sorry, I couldn't verify those details."), and the "nothing was written" side of confirm-before-write (BR-20).
 5. Run the new tests with `uv run pytest <path> -q` and confirm they **fail for the right reason** (missing code, not a typo or import error in the test).

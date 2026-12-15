@@ -136,6 +136,32 @@ def test_structured_output_repairs_once_then_fails():
         gw.structured([{"role": "user", "content": "q"}], Verdict, prompt=PROMPT)
 
 
+def _schema_rejected() -> openai.BadRequestError:
+    request = httpx.Request("POST", "https://example.test/chat")
+    body = {"error": {"code": "json_validate_failed", "message": "Failed to validate JSON"}}
+    return openai.BadRequestError(
+        "json_validate_failed", response=httpx.Response(400, request=request), body=body
+    )
+
+
+def test_structured_output_schema_rejection_is_a_wrong_answer_not_a_failed_call():
+    """Groq's 400 json_validate_failed gets the repair try; then LLMError, so agents hand off.
+
+    It is the model's answer being wrong, so evals score it instead of stopping the run.
+    """
+    take_failures()
+    gw = _gateway([_schema_rejected(), completion('{"status": "x", "reason": "y"}')])
+    assert gw.structured([{"role": "user", "content": "q"}], Verdict, prompt=PROMPT).status == "x"
+    gw = _gateway([_schema_rejected(), _schema_rejected()])
+    with pytest.raises(LLMError):
+        gw.structured([{"role": "user", "content": "q"}], Verdict, prompt=PROMPT)
+    assert take_failures() == []
+    gw = _gateway([_bad_request()])  # any other 400 is still a failed call
+    with pytest.raises(openai.BadRequestError):
+        gw.structured([{"role": "user", "content": "q"}], Verdict, prompt=PROMPT)
+    assert len(take_failures()) == 1
+
+
 def test_strict_schema_closes_nested_objects():
     class Inner(BaseModel):
         a: int
@@ -251,3 +277,42 @@ def test_failed_calls_are_recorded_for_evals():
     failures = take_failures()
     assert len(failures) == 1 and isinstance(failures[0], QuotaExhausted)
     assert take_failures() == []  # taking them clears the list
+
+
+def _tool_call_rejected(with_code: bool = True) -> openai.BadRequestError:
+    request = httpx.Request("POST", "https://example.test/chat")
+    msg = "Tool call validation failed: parameters for tool search_hotel_docs did not match schema"
+    body = {"error": {"code": "tool_use_failed", "message": msg}} if with_code else None
+    return openai.BadRequestError(msg, response=httpx.Response(400, request=request), body=body)
+
+
+TOOLS = [{"type": "function", "function": {"name": "t", "parameters": {"type": "object"}}}]
+
+
+@pytest.mark.parametrize("with_code", [True, False])
+def test_rejected_tool_call_is_retried_once(with_code: bool) -> None:
+    """Groq 400 tool_use_failed (the model's bad tool arguments): one retry, not a failure."""
+    take_failures()
+    gw = _gateway([_tool_call_rejected(with_code), completion("fine")])
+    msgs = [{"role": "user", "content": "x"}]
+    assert gw.chat(msgs, prompt=PROMPT, tools=TOOLS).content == "fine"
+    assert take_failures() == []
+
+
+def test_rejected_tool_call_twice_is_an_llm_error_not_a_failed_call() -> None:
+    from hotelflow.llm.gateway import ModelOutputRejected
+
+    take_failures()
+    gw = _gateway([_tool_call_rejected(), _tool_call_rejected()])
+    with pytest.raises(ModelOutputRejected) as err:
+        gw.chat([{"role": "user", "content": "x"}], prompt=PROMPT, tools=TOOLS)
+    assert isinstance(err.value, LLMError)  # agents fall back politely
+    assert take_failures() == []  # evals score it as the model's wrong answer
+
+
+def test_other_bad_requests_with_tools_still_fail() -> None:
+    take_failures()
+    gw = _gateway([_bad_request()])
+    with pytest.raises(openai.BadRequestError):
+        gw.chat([{"role": "user", "content": "x"}], prompt=PROMPT, tools=TOOLS)
+    assert len(take_failures()) == 1

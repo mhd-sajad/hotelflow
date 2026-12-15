@@ -2,8 +2,8 @@
 
 Guests type phone numbers into chat messages and the model copies them into tool arguments, so
 every Langfuse observation (input, output, metadata) and every ``tool_calls`` row goes through
-:func:`mask_phone_numbers`. A run of at least 10 digits (spaces, dashes and a leading ``+``
-allowed) keeps only its last 4 digits. ISO dates and times are left alone.
+:func:`mask_phone_numbers`. A run of at least 10 digits (spaces, dashes, dots, parentheses and a
+leading ``+`` allowed) keeps only its last 4 digits. ISO dates and times are left alone.
 """
 
 from __future__ import annotations
@@ -12,7 +12,9 @@ import re
 from typing import Any
 
 # Not inside a longer token (UUIDs, references): no word char or dash on either side.
-_CANDIDATE = re.compile(r"(?<![\w-])\+?\d(?:[ -]?\d){9,}(?![\w-])")
+# Separators: up to two of space, dash, dot or parentheses between digits ("(98765) 43210",
+# "98765.43210", "+91 (987) 654-3210"), the formats normalize_phone accepts.
+_CANDIDATE = re.compile(r"(?<![\w-])\+?\(?\d(?:[ .\-()]{0,2}\d){9,}\)?(?![\w-])")
 _ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 MIN_DIGITS = 10
 

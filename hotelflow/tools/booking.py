@@ -11,9 +11,18 @@ Every public function:
 
 Read/quote functions (``check_availability``, ``get_price_quote``, ``quote_*``) never write.
 Write functions (``create_booking``, ``change_booking``, ``extend_booking``, ``cancel_booking``)
-are for the confirm gate only (BR-20, SPEC §5.8); the reservation workflow's ``propose_*``
-(Day 4) use the ``quote_*`` functions here. Every executed write adds an ``audit_log`` row and,
-inside a conversation, a ``tool_calls`` row (SEC-09) in the same transaction.
+are for the reservation workflow's ``execute`` node only (BR-20, SPEC §5.8); the ``propose_*``
+tools (``tools/proposals.py``) use the ``quote_*`` functions here. Every executed write adds an
+``audit_log`` row and, inside a conversation, a ``tool_calls`` row (SEC-09) in the same
+transaction.
+
+Idempotency (SPEC §5.8, AC-15): every write takes the pending action's ``idempotency_key``.
+Writers with the same key queue on a transaction advisory lock, then look for an earlier result:
+``create_booking`` finds the booking whose ``bookings.idempotency_key`` is the key (unique per
+hotel); change, extend and cancel find the ``audit_log`` row that recorded the key (unique per
+hotel) and return the result stored in it. A repeat therefore returns the first result and
+writes nothing. ``expires_at`` (10 minutes after the read-back) is checked after that lookup: an
+expired pending action that never ran is ``expired_action``, so the workflow re-quotes.
 
 Extras (BR-70..BR-73): ``get_extras`` lists what the hotel sells; quotes, bookings and changes
 price each requested extra from the ``extras`` table at quote time and store it in
@@ -595,10 +604,18 @@ def _record_write(
     booking: Booking,
     args: dict[str, Any],
     result: BaseModel,
+    idempotency_key: uuid.UUID | None = None,
 ) -> None:
-    """SEC-09 audit row (+ conversation tool log for BR-43). Phones are masked (SEC-08)."""
+    """SEC-09 audit row (+ conversation tool log for BR-43). Phones are masked (SEC-08).
+
+    With a key, the audit row also stores the key and the result, so a repeat of the same
+    pending action returns this result (SPEC §5.8).
+    """
     safe_args = {k: (rules.mask_phone(v) if k == "phone" else v) for k, v in args.items()}
-    detail = {"reference": booking.reference, "args": safe_args}
+    detail: dict[str, Any] = {"reference": booking.reference, "args": safe_args}
+    if idempotency_key is not None:
+        detail["idempotency_key"] = str(idempotency_key)
+        detail["result"] = result.model_dump(mode="json")
     session.add(
         AuditLog(
             hotel_id=ctx.hotel_id,
@@ -621,6 +638,38 @@ def _record_write(
             )
         )
     session.flush()
+
+
+# --------------------------------------------------------------------------- idempotency (§5.8)
+
+
+def _lock_key(session: Session, key: uuid.UUID | None) -> None:
+    """Queue writers of the same pending action, so a double "yes" can't race (AC-15)."""
+    if key is not None:
+        session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"), {"k": f"idem:{key}"}
+        )
+
+
+def _earlier_result(session: Session, ctx: ToolContext, key: uuid.UUID | None) -> Any:
+    """The result recorded for this key by an earlier change, extension or cancel, if any."""
+    if key is None:
+        return None
+    detail = session.scalars(
+        select(AuditLog.detail_json).where(
+            AuditLog.hotel_id == ctx.hotel_id,
+            AuditLog.detail_json["idempotency_key"].astext == str(key),
+        )
+    ).first()
+    return BookingSummary.model_validate(detail["result"]) if detail else None
+
+
+def _check_not_expired(now: datetime, expires_at: datetime | None) -> None:
+    if expires_at is not None and now > expires_at:
+        raise _fail(
+            "expired_action",
+            "This offer has expired. I'll check availability and the price again.",
+        )
 
 
 # --------------------------------------------------------------------------- read tools
@@ -854,15 +903,28 @@ def create_booking(
     ctx: ToolContext,
     args: NewBookingArgs,
     *,
+    idempotency_key: uuid.UUID | None = None,
+    expires_at: datetime | None = None,
     now: datetime | None = None,
     engine: Engine | None = None,
 ) -> BookingSummary | BookingError:
     """Confirm-gate write: book one room (BR-10..BR-19) with its extras (BR-73).
 
-    Double booking is stopped by BR-12. The stored total is room + extras (AC-16).
+    Double booking is stopped by BR-12. The stored total is room + extras (AC-16). A repeat
+    with the same ``idempotency_key`` returns the first booking (SPEC §5.8).
     """
 
     def fn(s: Session) -> BookingSummary:
+        _lock_key(s, idempotency_key)
+        if idempotency_key is not None:
+            first = s.scalars(
+                select(Booking).where(
+                    Booking.hotel_id == ctx.hotel_id, Booking.idempotency_key == idempotency_key
+                )
+            ).one_or_none()
+            if first is not None:
+                return _summary(s, ctx, _hotel_rules(s, ctx), first)
+        _check_not_expired(_now(now), expires_at)
         hotel, rt, free, n, lines = _plan_new(s, ctx, args, _now(now))
         start_at, end_at = rules.stay_range(args.check_in, args.check_out, hotel)
         booking = _insert_booking(
@@ -881,6 +943,7 @@ def create_booking(
             payment_status="pay_at_hotel",  # BR-19
             channel=ctx.channel,
             conversation_id=ctx.conversation_id,
+            idempotency_key=idempotency_key,
         )
         _store_extras(s, ctx, booking, lines)
         summary = _summary(s, ctx, hotel, booking)
@@ -892,6 +955,7 @@ def create_booking(
             booking=booking,
             args=args.model_dump(mode="json"),
             result=summary,
+            idempotency_key=idempotency_key,
         )
         return summary
 
@@ -1033,12 +1097,19 @@ def change_booking(
     ctx: ToolContext,
     args: ChangeBookingArgs,
     *,
+    idempotency_key: uuid.UUID | None = None,
+    expires_at: datetime | None = None,
     now: datetime | None = None,
     engine: Engine | None = None,
 ) -> BookingSummary | BookingError:
     """Confirm-gate write for BR-30: one transaction, booking row locked, re-checked."""
 
     def fn(s: Session) -> BookingSummary:
+        _lock_key(s, idempotency_key)
+        earlier = _earlier_result(s, ctx, idempotency_key)
+        if earlier is not None:
+            return earlier
+        _check_not_expired(_now(now), expires_at)
         plan = _plan_change(s, ctx, args, _now(now), lock=True)
         hotel, booking, rt, free, ci, co, room_total, lines, _ = plan
         start_at, end_at = rules.stay_range(ci, co, hotel)
@@ -1061,6 +1132,7 @@ def change_booking(
             booking=booking,
             args=args.model_dump(mode="json"),
             result=summary,
+            idempotency_key=idempotency_key,
         )
         return summary
 
@@ -1133,6 +1205,8 @@ def extend_booking(
     ctx: ToolContext,
     args: ExtendBookingArgs,
     *,
+    idempotency_key: uuid.UUID | None = None,
+    expires_at: datetime | None = None,
     now: datetime | None = None,
     engine: Engine | None = None,
 ) -> BookingSummary | BookingError:
@@ -1140,6 +1214,11 @@ def extend_booking(
     copied per-night extras; total = room + extras (AC-16)."""
 
     def fn(s: Session) -> BookingSummary:
+        _lock_key(s, idempotency_key)
+        earlier = _earlier_result(s, ctx, idempotency_key)
+        if earlier is not None:
+            return earlier
+        _check_not_expired(_now(now), expires_at)
         plan = _plan_extend(s, ctx, args, _now(now), lock=True)
         hotel, booking, _, free, ci, co, price, lines, _ = plan
         start_at, end_at = rules.stay_range(ci, co, hotel)
@@ -1171,6 +1250,7 @@ def extend_booking(
             booking=new,
             args=args.model_dump(mode="json"),
             result=summary,
+            idempotency_key=idempotency_key,
         )
         return summary
 
@@ -1221,12 +1301,19 @@ def cancel_booking(
     ctx: ToolContext,
     args: CancelBookingArgs,
     *,
+    idempotency_key: uuid.UUID | None = None,
+    expires_at: datetime | None = None,
     now: datetime | None = None,
     engine: Engine | None = None,
 ) -> BookingSummary | BookingError:
     """Confirm-gate write for BR-32. The cutoff is checked again inside the transaction."""
 
     def fn(s: Session) -> BookingSummary:
+        _lock_key(s, idempotency_key)
+        earlier = _earlier_result(s, ctx, idempotency_key)
+        if earlier is not None:
+            return earlier
+        _check_not_expired(_now(now), expires_at)
         hotel, booking = _plan_cancel(s, ctx, args, _now(now), lock=True)
         booking.status = "cancelled"
         s.flush()
@@ -1239,6 +1326,7 @@ def cancel_booking(
             booking=booking,
             args=args.model_dump(mode="json"),
             result=summary,
+            idempotency_key=idempotency_key,
         )
         return summary
 

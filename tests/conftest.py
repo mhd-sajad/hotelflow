@@ -254,3 +254,59 @@ def conversation(app_engine: Engine) -> Callable[[HotelFixture], uuid.UUID]:
             return conv.id
 
     return _make
+
+
+# --------------------------------------------------------------------------- Day 4: guest graph
+
+
+@dataclass
+class Guest:
+    """A guest chatting with one test hotel through the real session layer, LLM faked."""
+
+    hotel: HotelFixture
+    llm: Any
+    deps: Any
+    conversation_id: uuid.UUID | None = None
+    last: Any = None
+
+    def say(self, text: str, client_message_id: str | None = None, **kw: Any) -> Any:
+        from hotelflow.agents.session import handle_message
+
+        self.last = handle_message(
+            self.deps,
+            text,
+            conversation_id=self.conversation_id,
+            client_message_id=client_message_id,
+            **kw,
+        )
+        self.conversation_id = self.last.conversation_id
+        return self.last
+
+
+@pytest.fixture
+def guest(
+    app_engine: Engine, make_hotel: Callable[..., HotelFixture], monkeypatch
+) -> Callable[..., Guest]:  # type: ignore[no-untyped-def]
+    """``guest(hotel=None, now=NOW)``: a Guest on a fresh hotel with TEST_EXTRAS.
+
+    Phrasing uses code-built texts (``RESERVATION_PHRASING=template``) unless a test turns it
+    on, so scripts only need Classification / ExtractedDetails / ConfirmReply items.
+    """
+    from hotelflow.agents.state import GuestDeps
+    from hotelflow.llm.gateway import LLMGateway
+    from tests.fakes import WorkflowLLM
+
+    monkeypatch.setenv("RESERVATION_PHRASING", "template")
+
+    def _make(hotel: HotelFixture | None = None, now: datetime = NOW) -> Guest:
+        h = hotel or make_hotel(extras=TEST_EXTRAS)
+        llm = WorkflowLLM()
+        deps = GuestDeps(
+            ctx=h.ctx(),
+            gateway=LLMGateway(provider="groq", model="fake", client=llm, max_retries=0),
+            engine=app_engine,
+            now=now,
+        )
+        return Guest(hotel=h, llm=llm, deps=deps)
+
+    return _make
