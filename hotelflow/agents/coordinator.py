@@ -81,6 +81,10 @@ class ConditionCheck(BaseModel):
     )
 
 
+# Draft statuses where the workflow waits for the guest's details (SPEC §5.4).
+_OPEN_DRAFT = ("asked", "unavailable", "not_verified")
+
+
 def waiting_for_yes(state: GuestState) -> bool:
     """A read-back is waiting at the confirm gate."""
     draft = state.get("draft") or {}
@@ -114,7 +118,7 @@ def _open_question(state: GuestState) -> str:
             "The assistant read back a reservation and is waiting for yes or no; the guest's "
             "message is about something else."
         )
-    if draft.get("task") and draft.get("status") in ("asked", "unavailable", "not_verified"):
+    if draft.get("task") and draft.get("status") in _OPEN_DRAFT:
         return (
             f"The assistant asked the guest for details of a reservation request "
             f"({draft['task']}); details such as dates, room type, guests, name, phone or a "
@@ -130,14 +134,24 @@ def _open_question(state: GuestState) -> str:
     return "(none)"
 
 
+def _answers_draft(state: GuestState) -> bool:
+    """The workflow is waiting for details of a request it already holds (SPEC §5.4)."""
+    draft = state.get("draft") or {}
+    return bool(draft.get("task")) and draft.get("status") in _OPEN_DRAFT
+
+
 def plan_rows(
-    plan: Plan, first: int = 1, *, own_goal: bool = False
+    plan: Plan, first: int = 1, *, own_goal: bool = False, answers_draft: bool = False
 ) -> tuple[list[dict[str, Any]], dict[str, dict]]:
     """Plan → state rows, ids renumbered from ``t<first>`` (a re-plan after "yes, and ...").
 
     A reservation task reads its own goal (``message``) instead of the guest's whole message when
     it refers to an earlier request ("yes, book it anyway": the goal carries the details) or when
-    the message holds two booking requests (each must read only its own details)."""
+    the message holds two booking requests (each must read only its own details).
+
+    ``answers_draft``: the workflow asked for details (or offered other rooms) and the draft holds
+    the request so far; the guest's own words answer it, so ``refers_to_earlier`` gives no goal.
+    A restated goal could pick up dates the assistant only offered (NIM run, 15 Dec)."""
     ids = {t.id: f"t{first + n}" for n, t in enumerate(plan.tasks)}
     # Two booking requests in one message: each reads its own goal, never the other's details.
     several = sum(t.agent == "reservation" for t in plan.tasks) > 1
@@ -148,7 +162,8 @@ def plan_rows(
         row["id"] = ids[task.id]
         if task.depends_on:
             row["depends_on"] = ids.get(task.depends_on, task.depends_on)
-        if task.agent == "reservation" and (task.refers_to_earlier or several or own_goal):
+        earlier = task.refers_to_earlier and not answers_draft
+        if task.agent == "reservation" and (earlier or several or own_goal):
             row["message"] = task.goal
         row.pop("refers_to_earlier", None)
         rows.append(row)
@@ -237,7 +252,7 @@ def coordinator(state: GuestState, runtime: Runtime[GuestDeps]) -> dict[str, Any
         results[tid] = {"agent": "replan", "status": "replanned", "goal": old_plan[i]["goal"]}
         return {**update, "plan": old_plan[: i + 1] + rows, "current_task": i + 1,
                 "task_results": results}  # fmt: skip
-    rows, results = plan_rows(plan)
+    rows, results = plan_rows(plan, answers_draft=_answers_draft(state))
     deferred = (state.get("task_results") or {}).get("deferred") or {}
     if deferred.get("status") == "waiting" and not waiting_for_yes(state):
         results["deferred"] = {"status": "dropped"}  # its read-back is gone (hand-off, guard)
