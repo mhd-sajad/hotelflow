@@ -1,6 +1,10 @@
 /**
  * Policy PDF upload + document list + coverage checklist with "Missing info" answers
  * (BR-61, BR-62, AC-12, AC-17). Used by the Documents tab and wizard step 8.
+ *
+ * The API answers an upload with 202 and processes the PDF in the background; the list updates
+ * from live events and, as a fallback, every few seconds while a document is processing.
+ * "Archive" takes a live document out of use (status `superseded`).
  */
 import { AlertTriangle, CheckCircle2, FileUp, MessageSquareText } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
@@ -31,6 +35,8 @@ export function DocumentsPanel({
   const [notice, setNotice] = useState<string | null>(null)
   const [uploading, setUploading] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [confirmArchive, setConfirmArchive] = useState<string | null>(null)
+  const [archiving, setArchiving] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
 
   const fail = (e: unknown) => {
@@ -50,13 +56,44 @@ export function DocumentsPanel({
     [slug, token], // eslint-disable-line react-hooks/exhaustive-deps
   )
 
+  const processing = docs?.some((d) => d.status === 'uploaded' || d.status === 'processing') ?? false
+  useEffect(() => {
+    if (!processing) return
+    const t = setInterval(load, 3000)
+    // the coverage check finishes just after the document turns live: read it once more
+    return () => {
+      clearInterval(t)
+      setTimeout(() => api.getCoverage(slug, token).then(setCoverage).catch(fail), 4000)
+    }
+  }, [processing, slug, token]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function archive(doc: HotelDocument) {
+    setArchiving(true)
+    setError(null)
+    setNotice(null)
+    try {
+      await api.archiveDocument(slug, token, doc.id)
+      setNotice(`${doc.filename} v${doc.version} is archived. The guest agent no longer answers from it; the coverage check runs again.`)
+      setConfirmArchive(null)
+      load()
+    } catch (e) {
+      fail(e)
+    } finally {
+      setArchiving(false)
+    }
+  }
+
   async function upload(file: File) {
     setUploading(true)
     setError(null)
     setNotice(null)
     try {
       const r = await api.uploadDocument(slug, token, file)
-      setNotice(r.duplicate ? 'This exact file is already live, so it was skipped.' : `Uploaded ${file.name}. Processing and the coverage check run now.`)
+      setNotice(
+        r.duplicate
+          ? 'This exact file is already live, so it was skipped.'
+          : `Uploaded ${file.name}. Reading the PDF and the coverage check take about a minute; this list updates by itself.`,
+      )
       load()
     } catch (e) {
       fail(e)
@@ -86,8 +123,6 @@ export function DocumentsPanel({
   }
 
   const missing = coverage?.filter((c) => c.status === 'missing') ?? []
-  const processing = docs?.some((d) => d.status === 'processing')
-
   return (
     <div className="flex flex-col gap-4">
       <Card>
@@ -117,6 +152,9 @@ export function DocumentsPanel({
                   <Th>Version</Th>
                   <Th>Status</Th>
                   <Th>Uploaded</Th>
+                  <Th>
+                    <span className="sr-only">Actions</span>
+                  </Th>
                 </tr>
               </thead>
               <tbody>
@@ -133,6 +171,23 @@ export function DocumentsPanel({
                       <DocStatusBadge status={d.status} />
                     </Td>
                     <Td className="whitespace-nowrap">{formatDateTime(d.uploaded_at, timezone)}</Td>
+                    <Td className="whitespace-nowrap text-right">
+                      {d.status === 'ready' &&
+                        (confirmArchive === d.id ? (
+                          <span className="flex items-center justify-end gap-1">
+                            <Button size="sm" variant="outline" disabled={archiving} onClick={() => void archive(d)}>
+                              {archiving ? 'Archiving…' : 'Yes, archive'}
+                            </Button>
+                            <Button size="sm" variant="ghost" onClick={() => setConfirmArchive(null)}>
+                              Keep
+                            </Button>
+                          </span>
+                        ) : (
+                          <Button size="sm" variant="ghost" onClick={() => setConfirmArchive(d.id)} aria-label={`Archive ${d.filename} version ${d.version}`}>
+                            Archive
+                          </Button>
+                        ))}
+                    </Td>
                   </tr>
                 ))}
               </tbody>

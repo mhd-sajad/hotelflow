@@ -277,8 +277,10 @@ flowchart TD
 
 React + Vite + TypeScript, Tailwind v4, shadcn/ui-style components (SPEC §11). Every page talks
 to one typed interface, `HotelFlowApi`; `src/api/index.ts` picks the implementation with one
-switch, `VITE_API_MODE` (`mock`, the default, or `http`). Pages never import `http.ts` or
-`mock/` directly, so wiring the FastAPI routes on Day 5/6 changes no page.
+switch, `VITE_API_MODE` (`http`, the default since Day 5, or `mock`). Pages never import `http.ts`
+or `mock/` directly. The housekeeping page is `pages/housekeeping/HousekeepingPage.tsx`
+(`/{hotel}/housekeeping`, `getHousekeepingToday`); the Vite dev server proxies `/api` (with
+WebSocket) and `/media` (uploaded room photos) to :8000.
 
 ```mermaid
 flowchart LR

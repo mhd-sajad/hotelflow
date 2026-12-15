@@ -32,5 +32,12 @@ const DOC: Record<DocumentStatus, BadgeTone> = {
   failed: 'red',
   superseded: 'neutral',
 }
-export const DocStatusBadge = ({ status }: { status: DocumentStatus }) => <Badge tone={DOC[status]}>{status}</Badge>
+const DOC_LABEL: Record<DocumentStatus, string> = {
+  uploaded: 'uploaded',
+  processing: 'processing',
+  ready: 'live',
+  failed: 'failed',
+  superseded: 'not in use', // replaced by a newer version, or archived
+}
+export const DocStatusBadge = ({ status }: { status: DocumentStatus }) => <Badge tone={DOC[status]}>{DOC_LABEL[status]}</Badge>
 

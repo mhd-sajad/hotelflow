@@ -11,7 +11,7 @@ import type { ChatResponse, CoverageItem, HotelDocument, LiveEvent } from '../ty
 import { emit, listen, loadDb, saveDb, type MockDb, type MockHotel } from './db'
 import { guestTurn, type Ctx } from './guestAgent'
 import { COVERAGE_QUESTIONS, emptyChat, newHotel, seedDb } from './seed'
-import { bookingView, conversationDetail, conversationSummary, dashboard, filterBookings, roomGrid, roomTypeView } from './views'
+import { bookingView, conversationDetail, conversationSummary, dashboard, filterBookings, housekeepingToday, roomGrid, roomTypeView } from './views'
 
 let LATENCY_MS = 250
 
@@ -362,6 +362,22 @@ export const mockApi: HotelFlowApi = {
       else h.documents.push({ id: `${slug}-faq`, filename: 'Manager FAQ', kind: 'manager_faq', version: 1, status: 'ready', error: null, page_count: null, uploaded_at: now })
       return h.coverage
     }),
+
+  archiveDocument: (slug, token, id) =>
+    mutate(
+      slug,
+      token,
+      (h) => {
+        const doc = h.documents.find((d) => d.id === id)
+        if (!doc) throw new ApiError(404, 'Document not found', 'not_found')
+        if (doc.status !== 'ready') throw new ApiError(409, 'Only a live document can be archived.', 'conflict')
+        doc.status = 'superseded'
+        return doc
+      },
+      (doc) => [{ type: 'document', document: doc }],
+    ),
+
+  getHousekeepingToday: (slug, token) => read(slug, token, (h) => housekeepingToday(h)),
 
   managerChat: (slug, token, message) => read(slug, token, (h) => ({ reply: managerAnswer(h, message) })),
 
