@@ -173,7 +173,7 @@ Earlier Ragas runs (above) were judged by gpt-oss-20b: not directly comparable.
 - Mocked suite: 754 passed (37 new: `tests/unit/test_coordinator.py`,
   `tests/integration/test_coordinator_flows.py`). AC-14 is **built** (two-task turns with and
   without the condition, one combined reply); its eval cases are the next component.
-- Notebook 06 run end to end on NIM: two intents with a condition (breakfast → Deluxe booking,
+- notebook 08 run end to end on NIM: two intents with a condition (breakfast → Deluxe booking,
   one reply with the answer and the read-back), a check-in question while the read-back waited
   (answered, read-back kept, then "yes" booked it), a condition that did not hold (no booking,
   reply says why), a greeting.

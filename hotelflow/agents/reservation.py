@@ -962,9 +962,10 @@ def _more_rooms(draft: dict[str, Any]) -> dict[str, str] | None:
         + f", guest {draft.get('guest_name')}, phone {draft.get('phone')}"
         + (f" ({left} rooms)" if left > 1 else "")
     )
+    rest = "the second" if left == 1 else f"the other {left}, one at a time,"
     note = (
-        f"Each booking holds one room, so this is room 1 of {rooms}. I'll book the other "
-        f"{left} {room} {plural} as a separate booking right after you confirm this one."
+        f"You asked for {rooms} {room} rooms. Bookings are one room each, so I'll book the "
+        f"first {room} now and set up {rest} right after you confirm this one."
     )
     return {"goal": goal, "note": note}
 

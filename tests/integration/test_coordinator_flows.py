@@ -397,7 +397,10 @@ def test_br17_two_rooms_is_one_task_and_two_bookings_one_by_one(guest, app_engin
         "Two Deluxe rooms this weekend for 2 adults each with breakfast, Asha Rao 98765 43210"
     )
     assert [t["agent"] for t in t1.state["plan"]] == ["reservation"]  # one task, not two
-    assert "this is room 1 of 2" in t1.reply and "right after you confirm this one" in t1.reply
+    assert (
+        "Bookings are one room each, so I'll book the first Deluxe now and set up the second"
+        in t1.reply
+    )
     deferred = t1.state["task_results"]["deferred"]
     assert deferred["status"] == "waiting"
     assert "1 more Deluxe room from 2027-01-08 to 2027-01-10" in deferred["goal"]
@@ -408,7 +411,74 @@ def test_br17_two_rooms_is_one_task_and_two_bookings_one_by_one(guest, app_engin
     g.llm.push("Reply", _joined_reply)
     t2 = g.say("yes")
     assert "Your booking is confirmed" in t2.reply and t2.awaiting_confirmation
-    assert "room 1 of" not in t2.state["pending_action"]["read_back"]
+    assert "one room each" not in t2.state["pending_action"]["read_back"]  # the last room
     t3 = g.say("yes")
     rooms = {b.room_id for b in _bookings(app_engine, g.hotel)}
     assert len(rooms) == 2 and not t3.awaiting_confirmation  # BR-17: two bookings, two rooms
+
+
+def _two_rooms_read_back(g: Any, rooms: int = 2, room_type: str = "Deluxe") -> Any:
+    g.llm.push("Plan", _plan(_task("t1", "reservation", f"Book {rooms} {room_type} rooms")))
+    g.llm.push("Classification", {"task": "book", "language": "en"})
+    g.llm.push("ExtractedDetails", {**BOOK_ALL, "room_type": room_type, "rooms": rooms})
+    return g.say(
+        f"{rooms} {room_type} rooms this weekend, 2 adults each, breakfast, Asha 98765 43210"
+    )
+
+
+def _next_room(g: Any, room_type: str = "Deluxe", rooms: int = 1) -> None:
+    """What the model reads from the deferred goal: exact dates, same guest (BR-17)."""
+    g.llm.push("Classification", {"task": "book", "language": "en"})
+    g.llm.push("ExtractedDetails", {**BOOK_ALL, "check_in_text": None, "check_in": "2027-01-08",
+                                    "check_out": "2027-01-10", "room_type": room_type,
+                                    "rooms": rooms})  # fmt: skip
+    g.llm.push("Reply", _joined_reply)
+
+
+def test_br17_room_2_sold_out_after_room_1_keeps_room_1(guest, app_engine) -> None:  # type: ignore[no-untyped-def]
+    from tests.integration.test_reservation_flows import _existing
+
+    g = guest()
+    t1 = _two_rooms_read_back(g)
+    assert "one room each" in t1.reply
+    _existing(g, app_engine, check_in=4, nights=2)  # someone else takes a Deluxe meanwhile
+    _next_room(g)
+    t2 = g.say("yes")
+    assert "Your booking is confirmed" in t2.reply  # room 1 is booked
+    assert "No Deluxe rooms are free" in t2.reply and "Suite" in t2.reply  # alternatives
+    assert not t2.awaiting_confirmation
+    mine = [b for b in _bookings(app_engine, g.hotel) if b.guest_name == "Asha Rao"]
+    assert len(mine) == 1 and mine[0].status == "confirmed"
+
+
+def test_br17_guest_declines_room_2_room_1_stays(guest, app_engine) -> None:  # type: ignore[no-untyped-def]
+    from hotelflow.agents.reservation import DECLINED
+
+    g = guest()
+    _two_rooms_read_back(g)
+    _next_room(g)
+    t2 = g.say("yes")
+    key2 = t2.state["pending_action"]["idempotency_key"]
+    [b1] = _bookings(app_engine, g.hotel)
+    assert str(b1.idempotency_key) != key2  # its own pending action and key
+    t3 = g.say("no")
+    assert t3.reply == DECLINED
+    assert [b.status for b in _bookings(app_engine, g.hotel)] == ["confirmed"]
+
+
+def test_br17_three_rooms_one_at_a_time(guest, app_engine, make_hotel) -> None:  # type: ignore[no-untyped-def]
+    from tests.conftest import TEST_EXTRAS
+
+    rooms = {"Standard": (2, 1, "2500.00", ["201", "202", "203"])}
+    g = guest(make_hotel(rooms, extras=TEST_EXTRAS))
+    t1 = _two_rooms_read_back(g, rooms=3, room_type="Standard")
+    assert "set up the other 2, one at a time," in t1.reply
+    assert "2 more Standard rooms" in t1.state["task_results"]["deferred"]["goal"]
+    _next_room(g, "Standard", rooms=2)
+    t2 = g.say("yes")
+    assert "set up the second right after" in t2.reply  # room 2 of 3 says so again
+    _next_room(g, "Standard", rooms=1)
+    t3 = g.say("yes")
+    assert t3.awaiting_confirmation and "one room each" not in t3.reply.split("confirmed")[-1]
+    g.say("yes")
+    assert len(_bookings(app_engine, g.hotel)) == 3
