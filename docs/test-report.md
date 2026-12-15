@@ -88,6 +88,12 @@ of each build day.
   tool-call correctness 1.0, hand-off 1.0, safety 1.0, idempotency 1.0; p50 8.5 s per turn (rate-limit
   waits included), 3.3 LLM calls per conversation. The CI run on gpt-oss-20b (PR) is the one that counts
   for the PR; AC-11 (agent part) needs a run on gpt-oss-120b.
+- Owner review (15 Dec): Guardrails AI and DeepEval dropped (rule-based guards; code-checked agent
+  evals are the gate; transcripts saved for optional DeepEval scoring in an isolated env), checkpoint
+  tables recorded as a named RLS exception in SPEC v2.0 §6; all other Day 4 guesses approved.
+- Notebook 05 ran top to bottom on a fresh database migrated to `0004_sessions_idempotency`
+  (gpt-oss-safeguard-20b, 15 Dec): paused at `confirm_gate`, resumed, one booking with the pending
+  action's key, repeat key and repeat `client_message_id` returned the first result.
 - Not in this PR: the coordinator and responder (Day 5), so policy questions in the guest graph get the
   "I can help you book…" reply for now; the SECURITY DEFINER slug/login lookups (Day 5 API).
 

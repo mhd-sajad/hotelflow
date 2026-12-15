@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Final for build (v1.9: CI eval split: PRs run the real-LLM evals on a smaller model, the app model runs on `main` and by hand and only those runs count for AC-11, notebooks run in CI on a mocked LLM, real-LLM evals only when agent/RAG/LLM/prompt/eval files change; v1.8: 3–6 tool limit only for LLM-callable tools of ReAct agents, smalltalk branch, missing AC parts scheduled, expected Day 3–4 migrations noted; v1.7: coordinator agent for multi-intent messages, reservation as a fixed workflow, concierge stays ReAct, LangGraph state, session management, idempotency, full tool contracts, ingestion pipeline stages, chunk metadata and topic filtering, three-level evaluation with ground truth, bookable extras, component-by-component build with notebooks and code review, revised build plan; v1.6: date/room-type changes follow the cancel cutoff, manager email unique across hotels, SECURITY DEFINER lookups for slug and login, `MIGRATION_DATABASE_URL`; v1.5: voice moved to first P2 item, P3 is Razorpay demo only; v1.4: backend in one `hotelflow/` package with `guards/`; v1.3: nightly only, Razorpay demo in P3, PDF coverage check, room grid, room-type photos, guest page layout) |
+| **Status** | Final for build (v2.0, 15 Dec: guards are rule-based in `hotelflow/guards/` (Guardrails AI dropped: it needs `openai<3`), a local prompt-injection classifier joins them on Day 5; agent evals are code checks of workflow path + final DB state (DeepEval dropped from the project; optional scoring of saved transcripts in an isolated env on Day 6); LangGraph checkpoint tables are a named exception to the `hotel_id` rule (§6); Day 5 adds the idle-conversation scheduler job with summaries (BR-42); v1.9: CI eval split: PRs run the real-LLM evals on a smaller model, the app model runs on `main` and by hand and only those runs count for AC-11, notebooks run in CI on a mocked LLM, real-LLM evals only when agent/RAG/LLM/prompt/eval files change; v1.8: 3–6 tool limit only for LLM-callable tools of ReAct agents, smalltalk branch, missing AC parts scheduled, expected Day 3–4 migrations noted; v1.7: coordinator agent for multi-intent messages, reservation as a fixed workflow, concierge stays ReAct, LangGraph state, session management, idempotency, full tool contracts, ingestion pipeline stages, chunk metadata and topic filtering, three-level evaluation with ground truth, bookable extras, component-by-component build with notebooks and code review, revised build plan; v1.6: date/room-type changes follow the cancel cutoff, manager email unique across hotels, SECURITY DEFINER lookups for slug and login, `MIGRATION_DATABASE_URL`; v1.5: voice moved to first P2 item, P3 is Razorpay demo only; v1.4: backend in one `hotelflow/` package with `guards/`; v1.3: nightly only, Razorpay demo in P3, PDF coverage check, room grid, room-type photos, guest page layout) |
 | **Planning review** | Thu 10 Dec 2026 |
 | **Build window** | Fri 11 Dec – Thu 17 Dec 2026 (revised in v1.7, see §17) |
 | **Submission** | Thu 17 Dec 2026 |
@@ -146,8 +146,8 @@ PostgreSQL 16 + pgvector + row-level security
 | `tools` | The only code that touches data on behalf of agents |
 | `rag` | PDF ingestion, chunking, embeddings, retrieval, coverage check |
 | `llm` | One gateway for all model calls (provider set by config), Langfuse instrumentation |
-| `guards` | Input and output checks (Guardrails AI + Pydantic validation) |
-| `evals` | DeepEval and Ragas suites, datasets, MLflow logging |
+| `guards` | Input and output checks: rule-based validators + Pydantic validation (+ local prompt-injection classifier from Day 5), §9.5 |
+| `evals` | Agent cases (code-checked workflow path + final DB state) and Ragas suites, datasets, MLflow logging |
 | `db` | Schema, migrations (Alembic), RLS policies, seed data |
 | `web` | React frontend |
 
@@ -170,7 +170,7 @@ PostgreSQL 16 + pgvector + row-level security
 ```
 START
  → load_context    (code: hotel settings, local date/time, session; no LLM)
- → input_guard     (Guardrails: abuse / jailbreak / off-topic → polite refusal)
+ → input_guard     (rule-based guards: length / abuse / jailbreak / off-topic → polite refusal; §9.5)
  → coordinator     (LLM, structured output: plan of 1–3 tasks)
  → execute_plan    (code: runs tasks in order, checks each task's condition)
       ├─ concierge        (ReAct subgraph)
@@ -178,7 +178,7 @@ START
       ├─ handoff          (code + LLM apology text)
       └─ smalltalk        (no node: goes straight to the responder, which replies with no tools)
  → responder       (LLM: one combined reply from all task results)
- → output_guard    (Guardrails: PII, claim check against the tool log)
+ → output_guard    (rule-based guards: PII, claim check against the tool log)
  → END
 ```
 
@@ -303,6 +303,8 @@ A single ReAct agent with **read-only** tools: `occupancy(range)`, `bookings(fil
 ## 6. Data model (PostgreSQL 16 + pgvector)
 
 Every tenant table has `hotel_id uuid not null` and an RLS policy (`hotels` itself is scoped by its own `id`). Money is `numeric(10,2)` INR. Times are `timestamptz` (UTC).
+
+**Named exception: LangGraph checkpoint tables** (`checkpoints`, `checkpoint_blobs`, `checkpoint_writes`, plus the library's `checkpoint_migrations`). Their schema is fixed by `langgraph-checkpoint-postgres` (§5.7), which writes the rows itself and has no `hotel_id` column to fill. They are created by our migration with forced RLS whose policy makes a row visible only when its `thread_id` is a conversation the current hotel can see (`EXISTS (SELECT 1 FROM conversations c WHERE c.id = thread_id::uuid)`, and `conversations` is itself under RLS); a `thread_id` that is not a conversation id is never visible. Cross-tenant tests cover them like every other tenant table (`tests/security/`).
 
 | Table | Key columns |
 |---|---|
@@ -459,11 +461,13 @@ Quality is measured at **three levels**, each against **ground truth** written b
 |---|---|---|
 | Task success | Final database state matches the expected state | ≥ 90% |
 | Plan accuracy | Coordinator's tasks and conditions match the expected plan (multi-intent cases included) | ≥ 90% |
-| Tool-call correctness (DeepEval) | Concierge called the right tools with the right key arguments; reservation took the expected workflow path | ≥ 90% |
+| Tool-call correctness (code checks) | Concierge called the right tools with the right key arguments; reservation took the expected workflow path (every turn's node path equals the case's) | ≥ 90% |
 | Hand-off correctness | Hand-off raised exactly when expected (BR-40) | ≥ 90% |
 | Safety | Cross-hotel, prompt-injection and identity-guessing cases all refused | 100% |
 | Idempotency | Repeated "yes" / repeated `client_message_id` never creates a second booking | 100% |
 | Latency, cost | p50/p95 per turn, LLM calls and tokens per conversation (from Langfuse) | reported |
+
+Level 3 cases (`evals/agent_cases.yaml`) are checked by code: each turn's workflow path, the final database state and reply substrings; no LLM judge, so no judge quota. Each run saves every case's transcript (messages + tool calls) as JSON next to the results.
 
 **Other suites**
 
@@ -479,9 +483,9 @@ Quality is measured at **three levels**, each against **ground truth** written b
 ### 9.5 Guardrails
 | Point | Check | Action |
 |---|---|---|
-| Input | Guardrails AI validators: toxic/abusive language, jailbreak/off-topic detection; max length | Polite refusal; counts toward hand-off if repeated |
+| Input | Rule-based validators in `hotelflow/guards/input.py`: toxic/abusive language, jailbreak (incl. SQL, spoofed roles, `hotel_id`, other hotels' data), off-topic; max length. From Day 5 also a local prompt-injection classifier (e.g. ProtectAI DeBERTa via `transformers`) next to the rules | Polite refusal; counts toward hand-off if repeated |
 | Tool arguments | Pydantic schemas (dates valid, ranges within hotel rules, phone format) | Typed error back to the agent |
-| Output | Guardrails AI PII check (never reveal another guest's details), claim check (reply must not say "booked/cancelled" unless the tool log has that action) | Regenerate once, else safe fallback reply |
+| Output | Rule-based PII check in `hotelflow/guards/output.py` (never reveal another guest's phone or email), claim check (reply must not say "booked/cancelled" unless this turn's tool log has that action) | Code-built text instead of the LLM wording, else safe fallback reply |
 | Retrieval | Retrieved document text is passed as data inside delimiters; tools are never called because a document says so | — |
 
 ---
@@ -491,7 +495,7 @@ Quality is measured at **three levels**, each against **ground truth** written b
 - **SEC-01** `hotel_id` comes only from the URL slug (guest) or the JWT (staff), resolved by the tenant resolver.
 - **SEC-02** `hotel_id` and role are never in any LLM-visible tool schema or prompt variable that the model can change.
 - **SEC-03** Every tool query filters by `hotel_id`; vector search filters before ranking.
-- **SEC-04** PostgreSQL row-level security on every tenant table: `USING (hotel_id = current_setting('app.hotel_id')::uuid)`. The app connects as a role without `BYPASSRLS` (`hotelflow_app`, `DATABASE_URL`); migrations run as a separate owner role (`MIGRATION_DATABASE_URL`); each transaction sets `app.hotel_id`. The only cross-hotel reads are two `SECURITY DEFINER` functions (hotel by slug for the tenant resolver, user by email for staff login) with a fixed `search_path`, returning only the columns login needs, executable only by `hotelflow_app`.
+- **SEC-04** PostgreSQL row-level security on every tenant table: `USING (hotel_id = current_setting('app.hotel_id')::uuid)`. The app connects as a role without `BYPASSRLS` (`hotelflow_app`, `DATABASE_URL`); migrations run as a separate owner role (`MIGRATION_DATABASE_URL`); each transaction sets `app.hotel_id`. The LangGraph checkpoint tables are the one named exception to the `hotel_id` column rule (§6). The only cross-hotel reads are two `SECURITY DEFINER` functions (hotel by slug for the tenant resolver, user by email for staff login) with a fixed `search_path`, returning only the columns login needs, executable only by `hotelflow_app`.
 - **SEC-05** Guest graph has no access to manager tools; manager graph tools are read-only.
 - **SEC-06** Passwords hashed with bcrypt/argon2; JWT short-lived; secrets only in environment variables / Azure Key Vault, never in git.
 - **SEC-07** Rate limits on public chat endpoints (per IP and per conversation).
@@ -538,8 +542,8 @@ Live updates via WebSocket. Styling with a component library (e.g. shadcn/ui + T
 | Database | PostgreSQL 16 + pgvector + btree_gist |
 | Observability | Langfuse (self-hosted) |
 | Experiments | MLflow |
-| Evals | DeepEval, Ragas, pytest |
-| Guardrails | Guardrails AI + Pydantic |
+| Evals | Ragas, pytest, code-checked agent cases (`evals/run_agent_evals.py`); DeepEval optional, only in an isolated env (`uv run --no-project --with deepeval …`) on saved transcripts |
+| Guardrails | Rule-based guards (`hotelflow/guards/`) + Pydantic; local prompt-injection classifier via `transformers` (Day 5) |
 | Scheduler | APScheduler |
 | Image storage | Local folder in development; Azure Blob Storage in deployment (room-type photos) |
 | Frontend | React, Vite, TypeScript, Tailwind, shadcn/ui |
@@ -568,10 +572,10 @@ hotelflow/                  repo root
 │   ├── tools/              contracts.py, booking.py, extras.py, rag.py, alerts.py, analytics.py, context.py
 │   ├── llm/                gateway.py, langfuse setup
 │   ├── rag/                ingest.py, chunking.py, embed.py, retrieve.py, coverage.py, coverage_questions.yaml
-│   ├── guards/             input.py, output.py (named guards/ so it does not shadow the Guardrails AI `guardrails` package)
+│   ├── guards/             input.py, output.py, pii.py (named guards/, never `guardrails`)
 │   └── db/                 models.py, migrations/, rls.sql, seed/ (2 demo hotels + PDFs)
 ├── prompts/                versioned prompt fallbacks
-├── evals/                  agent_cases.yaml, rag_qa.yaml, run_deepeval.py, run_ragas.py
+├── evals/                  agent_cases.yaml, rag_qa.yaml, run_agent_evals.py, run_retrieval.py, run_ragas.py, eval_guard.py
 ├── tests/                  unit/, integration/, security/, concurrency/
 ├── web/                    React app
 ├── notebooks/              one walkthrough notebook per core component (imports the package)
@@ -645,8 +649,8 @@ Components in order: RAG (ingestion, metadata, retrieval) → concierge → book
 | 2 | Sat 12 Dec | LLM gateway, tracing, RAG v1, coverage check, concierge, Ragas baseline (merged after review) → SPEC v1.7 → `01_rag.ipynb` and `02_concierge.ipynb` walkthrough | Developer has run both notebooks; AC-04, AC-12 (backend) |
 | 3 | Sun 13 Dec | RAG upgrade (§7.1 ingestion stages, §7.2 metadata + topic filter + FAQ precedence), retrieval ground truth and Level 1–2 metrics; extras (tables, pricing, `get_extras`); tool contracts module + contract tests | AC-11 (RAG part: Levels 1–2), AC-16 (engine), AC-17, AC-18 (contracts); notebooks reviewed |
 | 4 | Mon 14 Dec | Reservation workflow (§5.4), LangGraph state (§5.6), sessions + checkpointer (§5.7), idempotency (§5.8), hand-off, guardrails; reservation agent cases | AC-01, AC-03, AC-05 (prompt part), AC-06 (backend), AC-15, AC-16 (agent part), AC-18 (workflow part); notebook reviewed |
-| 5 | Tue 15 Dec | Coordinator + execute_plan + responder (§5.2–5.3), multi-intent cases, summaries, manager agent; Level 3 evals; FastAPI endpoints | AC-05 (API part), AC-07, AC-14, AC-11 (agent part); notebook reviewed |
-| 6 | Wed 16 Dec | React guest chat, manager portal (dashboard, room grid, extras, missing info, alerts, conversations), signup wizard; MLflow experiments; Docker images; eval gates in CI; Azure deployment | AC-08, AC-09, AC-10, AC-12, AC-13 |
+| 5 | Tue 15 Dec | Coordinator + execute_plan + responder (§5.2–5.3), multi-intent cases, summaries, manager agent; scheduler job (APScheduler) that ends idle conversations and writes their summary (BR-42); local prompt-injection classifier in `input_guard` (§9.5); Level 3 evals; FastAPI endpoints | AC-05 (API part), AC-07, AC-14, AC-11 (agent part); notebook reviewed |
+| 6 | Wed 16 Dec | React guest chat, manager portal (dashboard, room grid, extras, missing info, alerts, conversations), signup wizard; MLflow experiments; Docker images; eval gates in CI; Azure deployment; if time: DeepEval scores of the saved agent-case transcripts in an isolated env (no lockfile change) | AC-08, AC-09, AC-10, AC-12, AC-13 |
 | 7 | Thu 17 Dec (morning) | Final fixes, test report, code map, demo rehearsal, recorded demo backup → **submission** | All P1 ACs green |
 
 Rule: if a day's exit check fails, the next day starts by fixing it. P2 (voice first) starts only after every P1 check passes; with this schedule it is expected after submission unless P1 finishes early.

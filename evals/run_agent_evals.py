@@ -24,6 +24,12 @@ Metrics (SPEC §9.4 Level 3; plan accuracy comes with the coordinator on Day 5):
 * ``idempotency``: share of ``idempotency`` cases that pass every check (target 100%);
 * latency p50/p95 per turn and LLM calls per conversation (reported, not gated).
 
+Every case's transcript (each turn's input, reply, path and tool calls, the conversation's
+``tool_calls`` rows and the final DB state; phones masked) is saved as
+``<out dir>/transcripts/<case>.json`` and attached to the MLflow run, so it can be scored later
+with DeepEval in an isolated env (``uv run --no-project --with deepeval …``) without touching
+``uv.lock`` (owner, 15 Dec).
+
     uv run --group evals python evals/run_agent_evals.py [--gate] [--subset core|all]
                                                        [--case ID ...] [--dry-run]
 
@@ -70,10 +76,12 @@ from hotelflow.db.models import (  # noqa: E402
     Extra,
     Room,
     RoomType,
+    ToolCall,
 )
 from hotelflow.db.scratch import create_scratch_hotel, demo_spec, drop_scratch_hotel  # noqa: E402
 from hotelflow.db.seed import HotelSeed  # noqa: E402
 from hotelflow.db.session import tenant_session  # noqa: E402
+from hotelflow.guards.pii import mask_phone_numbers  # noqa: E402
 from hotelflow.llm.gateway import LLMGateway  # noqa: E402
 from hotelflow.llm.prompts import get_prompt  # noqa: E402
 from hotelflow.rag.metrics import failed_targets  # noqa: E402
@@ -336,6 +344,7 @@ class CaseResult:
     expected_alerts: list[str] = field(default_factory=list)
     alerts: list[str] = field(default_factory=list)
     llm_calls: int = 0
+    transcript: dict[str, Any] = field(default_factory=dict)  # saved as JSON (owner, 15 Dec)
 
     @property
     def passed(self) -> bool:
@@ -377,6 +386,7 @@ def run_case(
             now=now,
         )
         conv: uuid.UUID | None = None
+        turns_out: list[dict[str, Any]] = []
         for turn in case["turns"]:
             if minutes := turn.get("advance_minutes"):
                 deps = replace(deps, now=(deps.now or now) + timedelta(minutes=int(minutes)))
@@ -391,6 +401,7 @@ def run_case(
             check = TurnCheck(say, res.path, res.reply, clock.perf_counter() - started)
             check_turn(turn, check, scratch.refs, today)
             result.turns.append(check)
+            turns_out.append(transcript_turn(say, res, check))
         result.path_ok = all(not p.startswith("path") for t in result.turns for p in t.problems)
         result.replies_ok = all(p.startswith("path") for t in result.turns for p in t.problems)
 
@@ -406,9 +417,80 @@ def run_case(
         result.expected_alerts = sorted(expect.get("alerts", []))
         result.alerts = open_alerts(owner, scratch.hotel_id)
         result.alerts_ok = result.alerts == result.expected_alerts
+        result.transcript = {
+            "case": case["id"],
+            "kind": result.kind,
+            "model": gateway.model,
+            "eval_now": now.isoformat(),
+            "turns": turns_out,
+            "tool_calls": logged_tool_calls(owner, scratch.hotel_id, conv),
+            "final_db": {
+                "bookings": [_show(r) for r in rows],
+                "alerts": result.alerts,
+            },
+            "passed": result.passed,
+        }
     finally:
         drop_scratch(owner, scratch)
     return result
+
+
+# --------------------------------------------------------------------------- transcripts
+
+
+def transcript_turn(say: str, res: Any, check: TurnCheck) -> dict[str, Any]:
+    """One turn for the transcript file: input, output, path and this turn's tool calls.
+
+    Shaped so a later DeepEval run (isolated env, Day 6) can read ``input`` /
+    ``actual_output`` / ``tools_called`` directly. Phone numbers are masked (SEC-08).
+    """
+    state = res.state or {}
+    turn_no = sum(1 for m in state.get("messages") or [] if m.get("role") == "user")
+    tools = [
+        {k: e.get(k) for k in ("tool", "ok", "code", "result") if e.get(k) is not None}
+        for e in state.get("tool_log") or []
+        if e.get("turn") == turn_no
+    ]
+    return mask_phone_numbers(
+        {
+            "input": say,
+            "actual_output": res.reply,
+            "path": res.path,
+            "duplicate": res.duplicate,
+            "awaiting_confirmation": res.awaiting_confirmation,
+            "tools_called": tools,
+            "latency_s": round(check.latency_s, 2),
+            "problems": check.problems,
+        }
+    )
+
+
+def logged_tool_calls(
+    engine: Engine, hotel_id: uuid.UUID, conversation_id: uuid.UUID | None
+) -> list[dict[str, Any]]:
+    """The conversation's ``tool_calls`` rows (args already masked when they were logged)."""
+    if conversation_id is None:
+        return []
+    with tenant_session(hotel_id, engine, allow_owner=True) as s:
+        rows = s.scalars(
+            select(ToolCall)
+            .where(ToolCall.hotel_id == hotel_id, ToolCall.conversation_id == conversation_id)
+            .order_by(ToolCall.created_at, ToolCall.id)
+        ).all()
+        return mask_phone_numbers(
+            [
+                {"tool": r.tool, "ok": r.ok, "args": r.args_json, "result": r.result_json}
+                for r in rows
+            ]
+        )
+
+
+def write_transcripts(results: list[CaseResult], out_dir: Path) -> None:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for r in results:
+        (out_dir / f"{r.id}.json").write_text(
+            json.dumps(r.transcript, indent=2, ensure_ascii=False, default=str), encoding="utf-8"
+        )
 
 
 # --------------------------------------------------------------------------- scoring
@@ -471,7 +553,9 @@ def to_json(results: list[CaseResult]) -> list[dict[str, Any]]:
     ]
 
 
-def log_mlflow(summary: dict[str, float], gateway: LLMGateway, out: Path, subset: str) -> str:
+def log_mlflow(
+    summary: dict[str, float], gateway: LLMGateway, out: Path, subset: str, transcripts: Path
+) -> str:
     import mlflow
 
     mlflow.set_tracking_uri(os.environ.get("MLFLOW_TRACKING_URI", "sqlite:///mlflow.db"))
@@ -501,6 +585,7 @@ def log_mlflow(summary: dict[str, float], gateway: LLMGateway, out: Path, subset
         mlflow.log_params(params)
         mlflow.log_metrics({k: v for k, v in summary.items() if not math.isnan(v)})
         mlflow.log_artifact(str(out))
+        mlflow.log_artifacts(str(transcripts), artifact_path="transcripts")
         return str(run.info.run_id)
 
 
@@ -592,7 +677,10 @@ def main() -> int:
         json.dumps({"summary": summary, "cases": to_json(results)}, indent=2, ensure_ascii=False),
         encoding="utf-8",
     )
-    run_id = log_mlflow(summary, gateway, args.out, args.subset)
+    transcripts = args.out.parent / "transcripts"
+    write_transcripts(results, transcripts)
+    print(f"Transcripts: {transcripts}/<case>.json")
+    run_id = log_mlflow(summary, gateway, args.out, args.subset, transcripts)
 
     lines = ["| metric | value | target |", "|---|---|---|"]
     for k, v in summary.items():

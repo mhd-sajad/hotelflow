@@ -137,7 +137,7 @@ uv run --group evals python evals/run_ragas.py       # Ragas baseline → MLflow
 hotelflow/            all backend code, one Python package (SPEC §13)
   api/ agents/ tools/ llm/ rag/ guards/ db/
 prompts/              git fallback for Langfuse-managed prompts
-evals/                DeepEval + Ragas suites
+evals/                agent cases + Ragas suites
 tests/                unit/ integration/ security/ concurrency/
 web/                  React + Vite + TypeScript
 infra/postgres/       first-start SQL (extensions, Langfuse database)
