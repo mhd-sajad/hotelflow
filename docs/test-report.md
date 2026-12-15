@@ -236,3 +236,14 @@ redoing a finished booking; run 2 has that fix; run 3 also has the offered-dates
   met / not met / unknown behave as the owner asked, and multi-room requests became sequential
   bookings (BR-17), including room 2 sold out and the guest declining room 2.
 - Mocked suite: 871 passed. "Expired pending booking, then yes" is `book_expired_pending_action`.
+
+## Day 5, component 3 (16 Dec 2026): BR-42 conversation job and summaries
+
+- Mocked suite: 896 passed (new: `tests/unit/test_summary.py`, `tests/integration/test_summary_job.py`,
+  `tests/security/test_job_isolation.py`). AC-07 proof: every ended chat in the integration tests
+  gets one summary whose outcome equals `outcome_from_log()` of its tool calls, including when
+  the model is down or its text is rejected.
+- NIM run (notebook 09, nemotron-3.5-super-vl-120b-a12b): four chats (booking, greeting, hand-off,
+  closed by the guest); the closed one summarised before 30 minutes, the other three ended and
+  summarised at 31 minutes; stored outcome = outcome from the tool log for all four (booked, info,
+  handed_off, info); a second run did nothing. Groq not called.
