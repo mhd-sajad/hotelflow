@@ -2,10 +2,14 @@
 
 The JWT comes as the WebSocket subprotocol pair ``bearer, <token>``. A missing or bad token, a
 token for another hotel or a non-manager role closes the socket with code 1008 before it is
-accepted, so nothing is ever sent to it.
+accepted, so nothing is ever sent to it. The socket closes (1008) when the token expires, so a
+feed never outlives the login; the web client logs in again and reconnects.
 """
 
 from __future__ import annotations
+
+import asyncio
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect, status
 
@@ -38,9 +42,21 @@ async def live(websocket: WebSocket, hotel: str) -> None:
         return
     hub.add(claims.hotel_id, websocket)
     try:
-        while True:
-            await websocket.receive_text()  # the client sends nothing; this waits for close
+        await asyncio.wait_for(_until_closed(websocket), timeout=_seconds_left(claims.expires_at))
+    except TimeoutError:  # token expired while connected
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
     except WebSocketDisconnect:
         pass
     finally:
         hub.remove(claims.hotel_id, websocket)
+
+
+def _seconds_left(expires_at: datetime | None) -> float:
+    if expires_at is None:
+        return 0.0
+    return max(0.0, (expires_at - datetime.now(UTC)).total_seconds())
+
+
+async def _until_closed(websocket: WebSocket) -> None:
+    while True:
+        await websocket.receive_text()  # the client sends nothing; this waits for close

@@ -20,7 +20,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from hotelflow.api import views
+from hotelflow.api import media, views
 from hotelflow.api.deps import EngineDep, ManagerDep
 from hotelflow.api.errors import ApiError
 from hotelflow.api.media import save_room_photo
@@ -168,7 +168,10 @@ def update_room_type(
     return _save_room_type(staff, engine, body, room_type_id)
 
 
-@router.put("/room-types/{room_type_id}/image", response_model=RoomTypeOut)
+@router.put(
+    "/room-types/{room_type_id}/image",
+    response_model=RoomTypeOut,
+)
 def upload_room_type_image(
     room_type_id: uuid.UUID,
     file: Annotated[UploadFile, File()],
@@ -177,7 +180,7 @@ def upload_room_type_image(
 ) -> RoomTypeOut:
     with tenant_session(staff.hotel_id, engine) as s:
         _get(s, RoomType, staff.hotel_id, room_type_id)  # 404 before storing anything
-    url = save_room_photo(file.file.read(5 * 1024 * 1024 + 1))
+    url = save_room_photo(file.file.read(media.MAX_BYTES + 1))
     with tenant_session(staff.hotel_id, engine) as s:
         rt = _get(s, RoomType, staff.hotel_id, room_type_id)
         rt.image_url = url

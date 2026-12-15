@@ -167,3 +167,34 @@ def test_live_feed_refuses_bad_tokens(live_client, make_hotel, staff_headers, ca
         with live_client.websocket_connect(f"/api/{a.slug}/live", subprotocols=proto) as ws:
             ws.receive_json()
     assert exc.value.code == 1008
+
+
+@pytest.mark.parametrize(
+    "path", ["dashboard", "bookings", "settings", "conversations", "alerts", "documents", "rooms"]
+)
+def test_sec05_housekeeping_token_cannot_use_manager_routes(
+    api, make_hotel, staff_headers, path
+) -> None:  # type: ignore[no-untyped-def]
+    h = make_hotel()
+    res = api.get(f"/api/{h.slug}/{path}", headers=staff_headers(h, "housekeeping"))
+    assert res.status_code == 403 and res.json()["code"] == "forbidden"
+
+
+def test_live_feed_closes_when_the_token_expires(live_client, make_hotel, api_settings) -> None:  # type: ignore[no-untyped-def]
+    import uuid
+    from datetime import UTC, datetime
+
+    from hotelflow.api.security import StaffClaims, create_token
+
+    h = make_hotel()
+    claims = StaffClaims(uuid.uuid4(), h.id, h.slug, "manager", "m@example.test")
+    issued = datetime.now(UTC) - timedelta(minutes=api_settings.jwt_ttl_minutes, seconds=-2)
+    token = create_token(claims, api_settings, now=issued)  # expires in about 2 s
+    started = time.monotonic()
+    with pytest.raises(WebSocketDisconnect) as exc:
+        with live_client.websocket_connect(
+            f"/api/{h.slug}/live", subprotocols=["bearer", token]
+        ) as ws:
+            ws.receive_json()
+    assert exc.value.code == 1008
+    assert time.monotonic() - started < 10

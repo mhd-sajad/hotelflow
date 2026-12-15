@@ -77,7 +77,11 @@ def run_ingestion(
         log.exception("ingestion job failed for document %s", doc_id)
 
 
-@router.post("", response_model=UploadResult, status_code=202)
+@router.post(
+    "",
+    response_model=UploadResult,
+    status_code=202,
+)
 def upload_document(
     file: Annotated[UploadFile, File()],
     staff: ManagerDep,
@@ -102,13 +106,16 @@ def upload_document(
         if live is not None:  # AC-17: the same file is skipped
             return UploadResult(document=views.document_out(live), duplicate=True)
     doc_id, _ = ingest.register_upload(ctx, filename=filename, kind="policy_pdf", engine=engine)
-    background.add_task(run_ingestion, ctx, doc_id, data, engine, gateway)
     with tenant_session(staff.hotel_id, engine) as s:
         doc = s.scalars(
             select(Document).where(Document.hotel_id == staff.hotel_id, Document.id == doc_id)
         ).one()
         audit(s, staff, "document.upload", "document", doc.id, {"filename": filename})
-        return UploadResult(document=views.document_out(doc), duplicate=False)
+        result = UploadResult(document=views.document_out(doc), duplicate=False)
+    # Ingestion starts only once the audit row is saved (SEC-09): if that write fails, the new
+    # row stays "uploaded" and never goes live.
+    background.add_task(run_ingestion, ctx, doc_id, data, engine, gateway)
+    return result
 
 
 def run_coverage(ctx: ToolContext, engine: object, gw: object) -> None:

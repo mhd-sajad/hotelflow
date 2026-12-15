@@ -469,3 +469,39 @@ def test_tool_log_actions_never_show_phone(
         )
     d = api.get(f"/api/{h.slug}/conversations/{conv}", headers=hdr).json()
     assert d["actions"][0]["summary"] == "Looked up a booking (failed: not_verified)"
+
+
+def test_photo_with_too_many_pixels_is_refused_before_decoding(
+    api, make_hotel, staff_headers, tmp_path, monkeypatch
+) -> None:  # type: ignore[no-untyped-def]
+    monkeypatch.setenv("MEDIA_DIR", str(tmp_path))
+    h = make_hotel()
+    buf = io.BytesIO()
+    Image.new("1", (8000, 8000)).save(buf, "PNG")  # 64 MP, a few KB on disk
+    res = api.put(
+        f"/api/{h.slug}/room-types/{h.room_types['Deluxe']}/image",
+        headers=staff_headers(h),
+        files={"file": ("bomb.png", buf.getvalue(), "image/png")},
+    )
+    assert res.status_code == 415
+    assert not (tmp_path / "rooms").exists()
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "limit"),
+    [
+        ("post", "documents", 10 * 1024 * 1024),
+        ("put", "room-types/{rt}/image", 5 * 1024 * 1024),
+    ],
+)
+def test_oversized_upload_is_refused_from_its_headers(
+    api, make_hotel, staff_headers, method, path, limit
+) -> None:  # type: ignore[no-untyped-def]
+    h = make_hotel()
+    url = f"/api/{h.slug}/" + path.format(rt=h.room_types["Deluxe"])
+    res = getattr(api, method)(
+        url,
+        headers=staff_headers(h),
+        files={"file": ("big.bin", b"\0" * (limit + 200 * 1024), "application/pdf")},
+    )
+    assert res.status_code == 413 and res.json()["code"] == "file_too_large"

@@ -17,6 +17,7 @@ from sqlalchemy import text
 
 from hotelflow import __version__
 from hotelflow.api import errors
+from hotelflow.api.bodylimit import UploadSizeLimit
 from hotelflow.api.deps import EngineDep, get_engine
 from hotelflow.api.errors import ApiError
 from hotelflow.api.live import LiveHub
@@ -45,6 +46,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 def create_app() -> FastAPI:
     app = FastAPI(title="HotelFlow AI", version=__version__, lifespan=lifespan)
     errors.install(app)
+    app.add_middleware(UploadSizeLimit)  # inside CORS, so a 413 still carries CORS headers
     app.add_middleware(
         CORSMiddleware,
         allow_origins=list(get_settings().cors_origins),
