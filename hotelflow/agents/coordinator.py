@@ -126,9 +126,12 @@ def _open_question(state: GuestState) -> str:
 def plan_rows(plan: Plan, first: int = 1) -> tuple[list[dict[str, Any]], dict[str, dict]]:
     """Plan → state rows, ids renumbered from ``t<first>`` (a re-plan after "yes, and ...").
 
-    A reservation task that refers to an earlier request reads its own goal, not the guest's
-    short answer ("yes, book it anyway"): the goal carries the details (``message``)."""
+    A reservation task reads its own goal (``message``) instead of the guest's whole message when
+    it refers to an earlier request ("yes, book it anyway": the goal carries the details) or when
+    the message holds two booking requests (each must read only its own details)."""
     ids = {t.id: f"t{first + n}" for n, t in enumerate(plan.tasks)}
+    # Two booking requests in one message: each reads its own goal, never the other's details.
+    several = sum(t.agent == "reservation" for t in plan.tasks) > 1
     rows: list[dict[str, Any]] = []
     results: dict[str, dict[str, Any]] = {}
     for task in plan.tasks:
@@ -136,7 +139,7 @@ def plan_rows(plan: Plan, first: int = 1) -> tuple[list[dict[str, Any]], dict[st
         row["id"] = ids[task.id]
         if task.depends_on:
             row["depends_on"] = ids.get(task.depends_on, task.depends_on)
-        if task.agent == "reservation" and task.refers_to_earlier:
+        if task.agent == "reservation" and (task.refers_to_earlier or several):
             row["message"] = task.goal
         row.pop("refers_to_earlier", None)
         rows.append(row)
