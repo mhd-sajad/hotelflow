@@ -269,6 +269,9 @@ class Guest:
     conversation_id: uuid.UUID | None = None
     last: Any = None
 
+    def llm_requests(self, schema: str) -> list[str]:
+        return list(self.llm.requests(schema))
+
     def say(self, text: str, client_message_id: str | None = None, **kw: Any) -> Any:
         from hotelflow.agents.session import handle_message
 

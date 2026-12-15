@@ -58,6 +58,11 @@ class PlanTask(BaseModel):
     handoff_reason: HandoffReason | None = Field(
         default=None, description="Only for agent=handoff: why the guest needs the manager"
     )
+    refers_to_earlier: bool | None = Field(
+        default=None,
+        description="true if the guest accepts or repeats a request from earlier in the chat "
+        "(e.g. 'yes, book it anyway'), so the goal carries the details",
+    )
 
 
 class Plan(BaseModel):
@@ -70,7 +75,16 @@ class Plan(BaseModel):
 
 class ConditionCheck(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    holds: bool
+    answer: Literal["yes", "no", "unknown"] = Field(
+        description="yes: the result shows the condition is true; no: it shows it is false; "
+        "unknown: the result does not say"
+    )
+
+
+def waiting_for_yes(state: GuestState) -> bool:
+    """A read-back is waiting at the confirm gate."""
+    draft = state.get("draft") or {}
+    return bool(state.get("pending_action")) and draft.get("status") == "proposed"
 
 
 def plan_problems(plan: Plan) -> list[str]:
@@ -109,21 +123,24 @@ def _open_question(state: GuestState) -> str:
     return "(none)"
 
 
-def _first_reservation_only(plan: Plan) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
-    """Plan → state rows. A second reservation task in one message is deferred: the workflow
-    has one draft, so it handles one booking request per turn (docs/decisions.md, 15 Dec)."""
+def plan_rows(plan: Plan, first: int = 1) -> tuple[list[dict[str, Any]], dict[str, dict]]:
+    """Plan → state rows, ids renumbered from ``t<first>`` (a re-plan after "yes, and ...").
+
+    A reservation task that refers to an earlier request reads its own goal, not the guest's
+    short answer ("yes, book it anyway"): the goal carries the details (``message``)."""
+    ids = {t.id: f"t{first + n}" for n, t in enumerate(plan.tasks)}
     rows: list[dict[str, Any]] = []
     results: dict[str, dict[str, Any]] = {}
-    seen_reservation = False
     for task in plan.tasks:
         row = task.model_dump(exclude_none=True)
-        status = "pending"
-        if task.agent == "reservation":
-            if seen_reservation:
-                status = "deferred"
-            seen_reservation = True
+        row["id"] = ids[task.id]
+        if task.depends_on:
+            row["depends_on"] = ids.get(task.depends_on, task.depends_on)
+        if task.agent == "reservation" and task.refers_to_earlier:
+            row["message"] = task.goal
+        row.pop("refers_to_earlier", None)
         rows.append(row)
-        results[task.id] = {"agent": task.agent, "status": status, "goal": task.goal}
+        results[row["id"]] = {"agent": task.agent, "status": "pending", "goal": task.goal}
     return rows, results
 
 
@@ -141,12 +158,20 @@ def coordinator(state: GuestState, runtime: Runtime[GuestDeps]) -> dict[str, Any
     deps = runtime.context
     reservation._sync_budget(state, deps)
     prompt = get_prompt("coordinator")
+    old_plan = list(state.get("plan") or [])
+    i = int(state.get("current_task") or 0)
+    replanning = i < len(old_plan) and old_plan[i].get("agent") == "replan"
+    message = reservation._last_user_text(state)
+    open_question = _open_question(state)
+    if replanning:  # "yes, and ...": plan only the other request, after the finished tasks
+        message = str(old_plan[i].get("message") or old_plan[i].get("goal") or "")
+        open_question = "(none: the guest's answer to the read-back was already handled)"
     messages = prompt.compile(
         hotel_name=reservation._hotel_name(deps),
         local_now=str(state.get("local_now") or ""),
-        open_question=_open_question(state),
+        open_question=open_question,
         history=reservation._history(state),
-        message=reservation._last_user_text(state),
+        message=message,
     )
     plan: Plan | None = None
     problems: list[str] = []
@@ -183,8 +208,26 @@ def coordinator(state: GuestState, runtime: Runtime[GuestDeps]) -> dict[str, Any
         update["tool_log"] = [
             {"tool": "coordinator", "ok": False, "code": "invalid_plan", "turn": _turn(state)}
         ]
+        if replanning:  # the confirmed booking stands; hand off the other request only
+            tid = str(old_plan[i]["id"])
+            old_plan[i] = {**old_plan[i], "agent": "handoff"}
+            return {
+                **update,
+                "plan": old_plan,
+                "task_results": {tid: {"agent": "handoff", "status": "running"}},
+                **request_handoff("agent_error"),
+            }
         return {**update, **_handoff_plan(state, "agent_error"), **request_handoff("agent_error")}
-    rows, results = _first_reservation_only(plan)
+    if replanning:
+        rows, results = plan_rows(plan, first=i + 2)  # ids after the re-plan task's
+        tid = str(old_plan[i]["id"])
+        results[tid] = {"agent": "replan", "status": "replanned", "goal": old_plan[i]["goal"]}
+        return {**update, "plan": old_plan[: i + 1] + rows, "current_task": i + 1,
+                "task_results": results}  # fmt: skip
+    rows, results = plan_rows(plan)
+    deferred = (state.get("task_results") or {}).get("deferred") or {}
+    if deferred.get("status") == "waiting" and not waiting_for_yes(state):
+        results["deferred"] = {"status": "dropped"}  # its read-back is gone (hand-off, guard)
     return {
         **update,
         "plan": rows,
@@ -198,16 +241,19 @@ def _turn(state: GuestState) -> int:
     return reservation.turn_number(state)
 
 
-def condition_holds(state: GuestState, deps: GuestDeps, task: dict[str, Any]) -> tuple[bool, dict]:
+def condition_answer(state: GuestState, deps: GuestDeps, task: dict[str, Any]) -> tuple[str, dict]:
     """Does ``task['condition']`` hold for the earlier task's result? (SPEC §5.3)
 
-    Code first: a skipped, failed or handed-off earlier task, or one with no reply, means no.
-    Otherwise a small structured LLM call reads the earlier result. An LLM error means no
-    (never run a conditional task on a guess). Returns (holds, LLMOps state update).
+    ``yes`` / ``no`` / ``unknown``. Code first: an earlier task that was skipped, failed or
+    handed off means ``no``; one with no reply means ``unknown``. Otherwise a small structured
+    LLM call reads the earlier result; an LLM error is ``unknown``. Only ``yes`` runs the task
+    (never act on a guess, owner 15 Dec). Returns (answer, LLMOps state update).
     """
     dep = (state.get("task_results") or {}).get(str(task.get("depends_on"))) or {}
-    if dep.get("status") in NOT_USABLE or not dep.get("reply"):
-        return False, {}
+    if dep.get("status") in NOT_USABLE:
+        return "no", {}
+    if not dep.get("reply"):
+        return "unknown", {}
     reservation._sync_budget(state, deps)
     prompt = get_prompt("plan_condition")
     try:
@@ -224,8 +270,42 @@ def condition_holds(state: GuestState, deps: GuestDeps, task: dict[str, Any]) ->
             reasoning=fast_reasoning(),
         )
     except LLMError:
-        return False, {"llm_calls": deps.budget.used}
-    return out.holds, reservation._llm_update(state, deps, prompt.name, prompt.version)
+        return "unknown", {"llm_calls": deps.budget.used}
+    return out.answer, reservation._llm_update(state, deps, prompt.name, prompt.version)
+
+
+def skipped_reply(task: dict[str, Any], answer: str) -> str:
+    """Code-built text for a task that did not run because of its condition."""
+    goal = str(task.get("goal") or "").rstrip(".")
+    condition = str(task.get("condition") or "").rstrip(".")
+    if answer == "unknown":
+        offer = (
+            " Would you like me to book it anyway? I'll show you the details to confirm first."
+            if task.get("agent") == "reservation"
+            else " Would you like me to go ahead anyway?"
+        )
+        return (
+            f"I haven't done this yet: {goal}, because I couldn't confirm that {condition}.{offer}"
+        )
+    return f"I haven't done this: {goal}, because the condition you gave ({condition}) isn't met."
+
+
+DEFERRED_REPLY = (
+    "You also asked: {goal}. One booking request at a time, so I'll start on that right after "
+    "you confirm this one."
+)
+RESERVATION_BUSY = frozenset({"proposed", "asked", "unavailable", "not_verified", "reask"})
+
+
+def _reservation_busy(state: GuestState, plan: list[dict], results: dict[str, dict]) -> bool:
+    """A reservation request of this turn is still open (waiting for yes or for details)."""
+    if waiting_for_yes(state):
+        return True
+    return any(
+        t.get("agent") == "reservation"
+        and (results.get(str(t["id"])) or {}).get("status") in RESERVATION_BUSY
+        for t in plan
+    )
 
 
 def execute_plan(state: GuestState, runtime: Runtime[GuestDeps]) -> dict[str, Any]:
@@ -260,20 +340,44 @@ def execute_plan(state: GuestState, runtime: Runtime[GuestDeps]) -> dict[str, An
             if _handed_off(plan[:i], results):
                 r.update(status="skipped", reason="handed off to the manager")
             elif task.get("depends_on") and task.get("condition"):
-                holds, llm = condition_holds({**state, "task_results": results}, deps, task)
+                answer, llm = condition_answer({**state, "task_results": results}, deps, task)
                 extra.update(llm)
-                if not holds:
-                    r.update(status="skipped", reason=f"condition not met: {task['condition']}")
+                if answer != "yes":
+                    why = (
+                        "condition not met" if answer == "no" else "condition could not be checked"
+                    )
+                    r.update(
+                        status="skipped",
+                        reason=f"{why}: {task['condition']}",
+                        reply=skipped_reply(task, answer),
+                    )
             elif task.get("depends_on"):
                 dep = results.get(str(task["depends_on"])) or {}
                 if dep.get("status") in NOT_USABLE:
                     r.update(status="skipped", reason="the earlier task did not finish")
+            if (
+                r.get("status") == "pending"
+                and task["agent"] == "reservation"
+                and _reservation_busy(state, plan[:i], results)
+            ):
+                # One booking request at a time (owner, 15 Dec): it starts after the confirm.
+                goal = str(task.get("message") or task.get("goal") or "")
+                r.update(status="deferred", reply=DEFERRED_REPLY.format(goal=goal.rstrip(".")))
+                changed["deferred"] = {"status": "waiting", "goal": goal}
             if r.get("status") == "pending":
                 if task["agent"] == "smalltalk":
                     r["status"] = "smalltalk"  # SPEC §5.2: no node, the responder answers
                 else:
                     r["status"] = "running"
                     results[tid] = changed[tid] = r
+                    if task.get("message") and task["agent"] == "reservation":
+                        # A deferred request starting now (it is no longer waiting).
+                        deferred = results.get("deferred") or {}
+                        if (
+                            deferred.get("status") == "waiting"
+                            and deferred.get("goal") == task["message"]
+                        ):
+                            changed["deferred"] = {"status": "started"}
                     if task["agent"] == "handoff":
                         extra.update(
                             request_handoff(task.get("handoff_reason") or "asked_for_human")
@@ -301,6 +405,8 @@ def route_plan(state: GuestState) -> str:
         return "concierge"
     if agent == "handoff":
         return "handoff"
+    if agent == "replan":
+        return "coordinator"
     return reservation.route_start(state)
 
 

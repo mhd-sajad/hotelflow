@@ -63,6 +63,7 @@ Task = Literal["book", "change", "cancel", "extend", "add_extras", "lookup", "no
 IDENTITY_TASKS = frozenset({"change", "cancel", "extend", "add_extras", "lookup"})
 MAX_IDENTITY_FAILURES = 3  # BR-22
 MAX_CLARIFICATIONS = 2  # BR-40
+MAX_ROOMS_IN_ONE_ASK = 5  # BR-17: one room per booking; more rooms = more bookings, one by one
 WRITE_TOOLS = frozenset({"create_booking", "change_booking", "extend_booking", "cancel_booking"})
 
 NOT_RESERVATION = (
@@ -136,6 +137,7 @@ class ExtractedDetails(BaseModel):
     room_type: str | None = None
     adults: int | None = None
     children: int | None = None
+    rooms: int | None = Field(default=None, description="How many rooms of this type (null = 1)")
     extras: list[ExtraAsk] | None = None
     remove_extras: list[str] | None = None
     guest_name: str | None = None
@@ -147,6 +149,10 @@ class ExtractedDetails(BaseModel):
 class ConfirmReply(BaseModel):
     model_config = ConfigDict(extra="forbid")
     decision: Literal["yes", "no", "change", "other", "unclear"]
+    other_request: str | None = Field(
+        default=None,
+        description="Anything else the guest asks in the same message, besides the answer",
+    )
 
 
 class Phrased(BaseModel):
@@ -172,6 +178,17 @@ def _last_user_text(state: GuestState) -> str:
         if m.get("role") == "user":
             return str(m.get("content", ""))
     return ""
+
+
+def task_message(state: GuestState) -> str:
+    """The words the workflow reads for the current task: the guest's message, or the task's
+    own ``message`` when the coordinator or code gave it one (a deferred second request, a
+    request from an earlier turn the guest now accepts, a request after "yes, and ...")."""
+    plan = state.get("plan") or []
+    i = int(state.get("current_task") or 0)
+    if i < len(plan) and plan[i].get("message"):
+        return str(plan[i]["message"])
+    return _last_user_text(state)
 
 
 def _history(state: GuestState, n: int = 6) -> str:
@@ -380,7 +397,7 @@ def classify_task(state: GuestState, runtime: Runtime[GuestDeps]) -> dict[str, A
             prompt.compile(
                 hotel_name=_hotel_name(deps),
                 history=_history(state),
-                message=_last_user_text(state),
+                message=task_message(state),
             ),
             Classification,
             prompt=prompt,
@@ -451,6 +468,8 @@ def apply_details(draft: dict[str, Any], got: ExtractedDetails, today: date) -> 
             new["check_out"] = co.isoformat()
         if got.room_type:
             new["room_type"] = got.room_type
+        if got.rooms is not None and task == "book":
+            new["rooms"] = max(1, min(int(got.rooms), MAX_ROOMS_IN_ONE_ASK))
     for key in ("adults", "children", "guest_name", "phone", "email"):
         value = getattr(got, key)
         if key == "phone" and value and is_masked_phone(str(value), new.get("phone")):
@@ -514,7 +533,7 @@ def extract_details(state: GuestState, runtime: Runtime[GuestDeps]) -> dict[str,
                 if isinstance(extras, list)
                 else "",
                 history=_history(state),
-                message=_last_user_text(state),
+                message=task_message(state),
             ),
             ExtractedDetails,
             prompt=prompt,
@@ -901,11 +920,14 @@ def propose(state: GuestState, runtime: Runtime[GuestDeps]) -> dict[str, Any]:
     template = pending.read_back
     if draft.pop("expired_note", False):
         template = f"{EXPIRED_NOTE}\n{template}"
+    more = _more_rooms(draft)
+    if more:
+        template = f"{template}\n{more['note']}"
     text, llm = say(state, deps, "read_back", template)
     draft["status"] = "proposed"
     data = pending.model_dump(mode="json")
     data["read_back"] = text
-    return _merge(
+    update = _merge(
         llm,
         {
             "draft": draft,
@@ -915,6 +937,36 @@ def propose(state: GuestState, runtime: Runtime[GuestDeps]) -> dict[str, Any]:
         },
         _reply(state, text, "proposed"),
     )
+    if more:  # the next room is the next booking request (agents/coordinator.py, deferred)
+        update["task_results"]["deferred"] = {"status": "waiting", "goal": more["goal"]}
+    return update
+
+
+def _more_rooms(draft: dict[str, Any]) -> dict[str, str] | None:
+    """BR-17: one room per booking. For "two Deluxe rooms" this booking is room 1; the rest
+    becomes a deferred booking request with every detail, started after this one's "yes"."""
+    rooms = int(draft.get("rooms") or 1)
+    if draft.get("task") != "book" or rooms < 2:
+        return None
+    left = rooms - 1
+    room = str(draft.get("room_type"))
+    plural = "room" if left == 1 else "rooms"
+    guests = f"{draft.get('adults')} adults" + (
+        f" and {draft['children']} children" if draft.get("children") else ""
+    )
+    extras = ", ".join(str(e.get("extra")) for e in draft.get("extras") or [])
+    goal = (
+        f"Book {left} more {room} {plural} from {draft.get('check_in')} to "
+        f"{draft.get('check_out')} for {guests} per room"
+        + (f" with {extras}" if extras else "")
+        + f", guest {draft.get('guest_name')}, phone {draft.get('phone')}"
+        + (f" ({left} rooms)" if left > 1 else "")
+    )
+    note = (
+        f"Each booking holds one room, so this is room 1 of {rooms}. I'll book the other "
+        f"{left} {room} {plural} as a separate booking right after you confirm this one."
+    )
+    return {"goal": goal, "note": note}
 
 
 def read_confirmation(text: str) -> Literal["yes", "no", "unclear"]:
@@ -949,6 +1001,7 @@ def confirm_gate(state: GuestState, runtime: Runtime[GuestDeps]) -> dict[str, An
     with tracing.observe("node.confirm_gate", "span", input={"reply": text}) as obs:
         guard = check_input(text)
         decision: str
+        also = ""
         if not guard.ok:
             decision = "unclear"
         elif guard.signals:
@@ -969,6 +1022,7 @@ def confirm_gate(state: GuestState, runtime: Runtime[GuestDeps]) -> dict[str, An
                         name="llm.reservation_confirm",
                     )
                     decision = out.decision
+                    also = (out.other_request or "").strip()
                     update = _merge(update, _llm_update(state, deps, prompt.name, prompt.version))
                 except LLMError:
                     decision = "unclear"
@@ -990,8 +1044,33 @@ def confirm_gate(state: GuestState, runtime: Runtime[GuestDeps]) -> dict[str, An
             pass  # the pending action stays; the coordinator re-plans this message (§5.2)
         else:
             update["clarifications_in_a_row"] = 0
-        obs.update(output={"decision": decision})
+        if decision in ("yes", "no", "expired"):
+            update = _merge(update, _follow_on_tasks(state, text, also))
+        obs.update(output={"decision": decision, "also": bool(also)})
     return update
+
+
+def _follow_on_tasks(state: GuestState, text: str, also: str) -> dict[str, Any]:
+    """After the guest answered the read-back: the deferred second booking request (if one is
+    waiting) and anything else asked in the same message ("yes, and what time is breakfast?")
+    become later tasks of this turn. The first runs only after this task finished without a
+    hand-off; the second is planned by the coordinator (agents/coordinator.py, ``replan``)."""
+    plan = [{"id": "t1", "agent": "reservation", "goal": text}]
+    results: dict[str, Any] = {"t1": {"agent": "reservation", "status": "running", "goal": text}}
+    deferred = (state.get("task_results") or {}).get("deferred") or {}
+    if deferred.get("status") == "waiting":
+        goal = str(deferred.get("goal") or "")
+        plan.append(
+            {"id": "t2", "agent": "reservation", "goal": goal, "message": goal, "depends_on": "t1"}
+        )
+        results["t2"] = {"agent": "reservation", "status": "pending", "goal": goal}
+    if also:
+        tid = f"t{len(plan) + 1}"
+        plan.append({"id": tid, "agent": "replan", "goal": also, "message": also})
+        results[tid] = {"agent": "replan", "status": "pending", "goal": also}
+    if len(plan) == 1:
+        return {}
+    return {"plan": plan, "task_results": results}
 
 
 @_traced("reask")

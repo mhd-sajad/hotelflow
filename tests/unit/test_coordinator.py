@@ -60,12 +60,22 @@ def test_sec02_plan_schema_has_no_hotel_or_role() -> None:
     assert "hotel" not in schema and "role" not in schema
 
 
-def test_second_reservation_task_is_deferred() -> None:
-    rows, results = c._first_reservation_only(
-        plan(t("t1", "reservation"), t("t2"), t("t3", "reservation"))
+def test_plan_rows_renumber_and_carry_the_goal_for_earlier_requests() -> None:
+    p = plan(
+        t("t1"),
+        t("t2", "reservation", depends_on="t1", condition="ok", refers_to_earlier=True),
     )
-    assert [x["id"] for x in rows] == ["t1", "t2", "t3"]
-    assert [results[k]["status"] for k in ("t1", "t2", "t3")] == ["pending", "pending", "deferred"]
+    rows, results = c.plan_rows(p, first=3)
+    assert [x["id"] for x in rows] == ["t3", "t4"] and rows[1]["depends_on"] == "t3"
+    assert rows[1]["message"] == "goal t2" and "refers_to_earlier" not in rows[1]
+    assert {k: v["status"] for k, v in results.items()} == {"t3": "pending", "t4": "pending"}
+
+
+def test_skipped_replies_explain_and_offer_to_book_anyway() -> None:
+    task = {"agent": "reservation", "goal": "Book a Suite Friday", "condition": "dogs are allowed"}
+    unknown = c.skipped_reply(task, "unknown")
+    assert "couldn't confirm that dogs are allowed" in unknown and "book it anyway" in unknown
+    assert "isn't met" in c.skipped_reply(task, "no")
 
 
 # --------------------------------------------------------------------------- routing
@@ -107,7 +117,6 @@ def test_code_reply_joins_results_in_order() -> None:
     results = [{"reply": "A."}, {"status": "skipped"}, {"reply": "B."}]
     assert r.code_reply(results) == "A.\n\nB."
     assert r.code_reply([]) == r.GREETING
-    assert r.code_reply([{"reply": "A."}, {"status": "deferred"}]).endswith(r.DEFERRED_TEXT)
 
 
 def test_reply_keeps_facts_no_more_no_fewer() -> None:

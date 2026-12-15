@@ -8,8 +8,9 @@
   amount, reference and exact date of every result and adds none (:func:`readback.fact_tokens`),
   keeps the fixed sentences (BR-22, BR-41) and passes the output guard; otherwise the results
   are joined by code (:func:`code_reply`).
-* **Skipped tasks** (condition not met, after a hand-off) and a **deferred** second reservation
-  request are given to the model with their reason, so the guest hears why.
+* **Skipped tasks** (condition not met or not checkable, after a hand-off) and a **deferred**
+  second booking request carry a code-built reply (``agents/coordinator.py``), so the guest hears
+  why, and is offered to book anyway when the condition could not be checked.
 * **Waiting for "yes":** if a read-back from an earlier turn is still waiting (the guest asked
   something else meanwhile), the reply ends with :data:`PENDING_REMINDER` (code text), and the
   turn goes back to the confirm gate.
@@ -45,7 +46,6 @@ PENDING_REMINDER = (
     "Your booking details above are still waiting for your answer: reply yes to go ahead, or "
     "no to drop them."
 )
-DEFERRED_TEXT = "I can help with your other booking request as soon as this one is done."
 EXACT_SENTENCES = (NOT_VERIFIED_MESSAGE, APOLOGY, ASK_PHONE)
 
 
@@ -60,7 +60,7 @@ def turn_results(state: GuestState) -> list[dict[str, Any]]:
     out = []
     for task in state.get("plan") or []:
         r = results.get(str(task["id"])) or {}
-        if r.get("status") in (None, "pending", "running"):
+        if r.get("status") in (None, "pending", "running", "replanned"):
             continue
         out.append({"id": task["id"], "agent": task.get("agent"), **r})
     return out
@@ -76,8 +76,6 @@ def waiting_for_yes(state: GuestState) -> bool:
 def code_reply(results: list[dict[str, Any]]) -> str:
     """The safe combination: every reply as written, in plan order."""
     parts = [str(r["reply"]).strip() for r in results if r.get("reply")]
-    if any(r.get("status") == "deferred" for r in results):
-        parts.append(DEFERRED_TEXT)
     if not parts:
         return GREETING
     return "\n\n".join(parts)
@@ -115,7 +113,9 @@ def _for_prompt(results: list[dict[str, Any]]) -> str:
 def responder(state: GuestState, runtime: Runtime[GuestDeps]) -> dict[str, Any]:
     """One reply for the whole turn (SPEC §5.2)."""
     deps = runtime.context
-    results = turn_results(state)
+    # Tasks with something to say (a task skipped without a text, e.g. after a hand-off, has
+    # nothing for the guest: the hand-off apology covers it).
+    results = [r for r in turn_results(state) if r.get("reply") or r.get("status") == "smalltalk"]
     with_reply = [r for r in results if r.get("reply")]
     needs_llm = len(results) > 1 or any(r.get("status") == "smalltalk" for r in results)
     update: dict[str, Any] = {}

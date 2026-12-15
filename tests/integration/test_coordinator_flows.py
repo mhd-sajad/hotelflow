@@ -13,7 +13,7 @@ from typing import Any
 from sqlalchemy import Engine, select
 
 from hotelflow.agents.handoff import APOLOGY
-from hotelflow.agents.responder import DEFERRED_TEXT, GREETING, PENDING_REMINDER
+from hotelflow.agents.responder import GREETING, PENDING_REMINDER
 from hotelflow.db.models import Alert, Booking
 from hotelflow.db.session import tenant_session
 from tests.fakes import completion, tool_call
@@ -75,7 +75,7 @@ def test_ac14_two_tasks_condition_holds_one_combined_reply(guest, app_engine) ->
     g = guest()
     g.llm.push("Plan", CONDITIONAL_PLAN)
     _concierge_answers(g, BREAKFAST_ANSWER)
-    g.llm.push("ConditionCheck", {"holds": True})
+    g.llm.push("ConditionCheck", {"answer": "yes"})
     g.llm.push("Classification", {"task": "book", "language": "en"})
     g.llm.push("ExtractedDetails", BOOK_ALL)
     g.llm.push("Reply", _joined_reply)
@@ -106,7 +106,7 @@ def test_ac14_condition_does_not_hold_skips_the_booking(guest, app_engine) -> No
     g = guest()
     g.llm.push("Plan", CONDITIONAL_PLAN)
     _concierge_answers(g, NO_BREAKFAST)
-    g.llm.push("ConditionCheck", {"holds": False})
+    g.llm.push("ConditionCheck", {"answer": "no"})
     g.llm.push("Reply", _joined_reply)
     t1 = g.say(MULTI)
     assert t1.path == [*START, "concierge", *END]  # the reservation never ran
@@ -222,7 +222,7 @@ def test_second_reservation_task_is_deferred(guest) -> None:  # type: ignore[no-
     t1 = g.say("Book a Deluxe this weekend for 2, and cancel HF-123456")
     assert t1.state["task_results"]["t2"]["status"] == "deferred"
     assert t1.awaiting_confirmation
-    assert DEFERRED_TEXT in t1.reply or "Here you go." in t1.reply
+    assert "right after you confirm this one" in t1.reply
 
 
 # --------------------------------------------------------------------------- at the confirm gate
@@ -259,10 +259,156 @@ def test_new_turn_plan_replaces_the_previous_turns_results(guest) -> None:  # ty
     g = guest()
     g.llm.push("Plan", CONDITIONAL_PLAN)
     _concierge_answers(g, NO_BREAKFAST)
-    g.llm.push("ConditionCheck", {"holds": False})
+    g.llm.push("ConditionCheck", {"answer": "no"})
     g.llm.push("Reply", _joined_reply)
     g.say(MULTI)
     g.llm.push("Plan", _plan(_task("t1", "smalltalk", "Thank the guest")))
     g.llm.push("Reply", {"message": "You're welcome!"})
     t2 = g.say("ok thanks")
     assert t2.reply == "You're welcome!"  # the old t2 result is not part of this turn
+
+
+# --------------------------------------------------------------------------- owner rules, 15 Dec
+
+
+def test_condition_that_cannot_be_checked_offers_to_book_anyway(guest, app_engine) -> None:  # type: ignore[no-untyped-def]
+    g = guest()
+    g.llm.push("Plan", CONDITIONAL_PLAN)
+    _concierge_answers(g, "I'm not sure whether breakfast is served; I can ask the manager.")
+    g.llm.push("ConditionCheck", {"answer": "unknown"})
+    g.llm.push("Reply", _joined_reply)
+    t1 = g.say(MULTI)
+    skipped = t1.state["task_results"]["t2"]
+    assert skipped["status"] == "skipped" and "could not be checked" in skipped["reason"]
+    assert "couldn't confirm that breakfast is available" in t1.reply
+    assert "book it anyway" in t1.reply and _bookings(app_engine, g.hotel) == []
+
+    # "Yes, book it anyway": the reservation reads the earlier request (the task goal).
+    goal = "Book a Deluxe room this weekend for 2 adults with breakfast, Asha Rao, 98765 43210"
+    g.llm.push("Plan", _plan(_task("t1", "reservation", goal, refers_to_earlier=True)))
+    g.llm.push("Classification", {"task": "book", "language": "en"})
+    g.llm.push("ExtractedDetails", BOOK_ALL)
+    t2 = g.say("yes, book it anyway")
+    extract_prompt = g.llm_requests("ExtractedDetails")[-1]
+    assert f"<guest>{goal}</guest>" in extract_prompt
+    assert t2.awaiting_confirmation and "Total: ₹8,800.00" in t2.reply
+    assert _bookings(app_engine, g.hotel) == []  # still only after "yes" (BR-20)
+
+
+def test_second_booking_request_starts_after_the_first_is_confirmed(guest, app_engine) -> None:  # type: ignore[no-untyped-def]
+    g = guest()
+    second = "Book a Suite from 2027-01-15 to 2027-01-16 for 2 adults, Asha Rao, 98765 43210"
+    g.llm.push(
+        "Plan",
+        _plan(
+            _task("t1", "reservation", "Book a Deluxe this weekend"),
+            _task("t2", "reservation", second),
+        ),
+    )
+    g.llm.push("Classification", {"task": "book", "language": "en"})
+    g.llm.push("ExtractedDetails", BOOK_ALL)
+    g.llm.push("Reply", _joined_reply)
+    t1 = g.say("Book a Deluxe this weekend for 2 with breakfast, and a Suite on the 15th")
+    assert t1.state["task_results"]["t2"]["status"] == "deferred"
+    assert "right after you confirm this one" in t1.reply
+
+    g.llm.push("Classification", {"task": "book", "language": "en"})
+    g.llm.push(
+        "ExtractedDetails",
+        {"check_in": "2027-01-15", "check_out": "2027-01-16", "room_type": "Suite", "adults": 2,
+         "guest_name": "Asha Rao", "phone": "98765 43210"},
+    )  # fmt: skip
+    g.llm.push("Reply", _joined_reply)
+    t2 = g.say("yes")
+    assert t2.path == ["confirm_gate", "execute", "result", "execute_plan", "classify_task",
+                       "extract_details", *READ_BACK]  # fmt: skip
+    assert "Your booking is confirmed" in t2.reply and "Suite" in t2.reply
+    assert f"<guest>{second}</guest>" in g.llm_requests("ExtractedDetails")[-1]
+    assert t2.awaiting_confirmation and len(_bookings(app_engine, g.hotel)) == 1
+
+    t3 = g.say("yes")
+    assert len(_bookings(app_engine, g.hotel)) == 2
+    assert t3.state["task_results"]["deferred"]["status"] == "started"
+
+
+def test_yes_and_a_question_confirms_and_answers(guest, app_engine) -> None:  # type: ignore[no-untyped-def]
+    g = guest()
+    g.llm.push("Classification", {"task": "book", "language": "en"})
+    g.llm.push("ExtractedDetails", BOOK_ALL)
+    g.say("Book a Deluxe this weekend for 2 with breakfast")
+    g.llm.push("ConfirmReply", {"decision": "yes", "other_request": "what time is breakfast?"})
+    g.llm.push("Plan", _plan(_task("t1", "concierge", "What time is breakfast served?")))
+    _concierge_answers(g, "Breakfast is served from 7:00 to 10:30.")
+    g.llm.push("Reply", _joined_reply)
+    t2 = g.say("yes, and what time is breakfast?")
+    assert t2.path == ["confirm_gate", "execute", "result", "execute_plan", "coordinator",
+                       "execute_plan", "concierge", *END]  # fmt: skip
+    assert [t["id"] for t in t2.state["plan"]] == ["t1", "t2", "t3"]  # t2 = the re-plan task
+    assert "Your booking is confirmed" in t2.reply and "7:00 to 10:30" in t2.reply
+    assert len(_bookings(app_engine, g.hotel)) == 1 and not t2.awaiting_confirmation
+
+
+def test_yes_and_cancel_my_other_booking_needs_its_own_confirm(guest, app_engine) -> None:  # type: ignore[no-untyped-def]
+    from tests.integration.test_reservation_flows import PHONE, _existing
+
+    g = guest()
+    ref = _existing(g, app_engine, check_in=20, nights=2)
+    g.llm.push("Classification", {"task": "book", "language": "en"})
+    g.llm.push("ExtractedDetails", BOOK_ALL)
+    g.say("Book a Deluxe this weekend for 2 with breakfast")
+    other = f"cancel my other booking {ref}, phone {PHONE}"
+    g.llm.push("ConfirmReply", {"decision": "yes", "other_request": other})
+    g.llm.push("Plan", _plan(_task("t1", "reservation", f"Cancel booking {ref}")))
+    g.llm.push("Classification", {"task": "cancel", "language": "en"})
+    g.llm.push("ExtractedDetails", {"reference": ref, "phone": PHONE})
+    g.llm.push("Reply", _joined_reply)
+    t2 = g.say(f"yes, and {other}")
+    assert "Your booking is confirmed" in t2.reply
+    assert t2.awaiting_confirmation and t2.state["pending_action"]["action"] == "cancel_booking"
+    statuses = sorted(b.status for b in _bookings(app_engine, g.hotel))
+    assert statuses == ["confirmed", "confirmed"]  # the cancel waits for its own "yes"
+    t3 = g.say("yes")
+    assert sorted(b.status for b in _bookings(app_engine, g.hotel)) == ["cancelled", "confirmed"]
+    assert "cancel" in t3.reply.lower()
+
+
+def test_handoff_mid_plan_lists_the_tasks_that_did_not_run(guest, app_engine) -> None:  # type: ignore[no-untyped-def]
+    g = guest()
+    g.llm.push(
+        "Plan",
+        _plan(
+            _task("t1", "handoff", "Cake in the room", handoff_reason="unsupported_request"),
+            _task("t2", "concierge", "What time is checkout?"),
+        ),
+    )
+    t1 = g.say("Can you put a birthday cake in our room? And what time is checkout? 98765 43210")
+    assert t1.path == [*START, "handoff", *END]
+    assert t1.state["task_results"]["t2"]["status"] == "skipped"
+    [alert] = _alerts(app_engine, g.hotel)
+    assert "Not done (the hand-off stopped them): What time is checkout?" in alert.summary
+
+
+def test_br17_two_rooms_is_one_task_and_two_bookings_one_by_one(guest, app_engine) -> None:  # type: ignore[no-untyped-def]
+    g = guest()
+    g.llm.push("Plan", _plan(_task("t1", "reservation", "Book two Deluxe rooms this weekend")))
+    g.llm.push("Classification", {"task": "book", "language": "en"})
+    g.llm.push("ExtractedDetails", {**BOOK_ALL, "rooms": 2})
+    t1 = g.say(
+        "Two Deluxe rooms this weekend for 2 adults each with breakfast, Asha Rao 98765 43210"
+    )
+    assert [t["agent"] for t in t1.state["plan"]] == ["reservation"]  # one task, not two
+    assert "this is room 1 of 2" in t1.reply and "right after you confirm this one" in t1.reply
+    deferred = t1.state["task_results"]["deferred"]
+    assert deferred["status"] == "waiting"
+    assert "1 more Deluxe room from 2027-01-08 to 2027-01-10" in deferred["goal"]
+
+    g.llm.push("Classification", {"task": "book", "language": "en"})
+    g.llm.push("ExtractedDetails", {**BOOK_ALL, "check_in_text": None, "check_in": "2027-01-08",
+                                    "check_out": "2027-01-10", "rooms": 1})  # fmt: skip
+    g.llm.push("Reply", _joined_reply)
+    t2 = g.say("yes")
+    assert "Your booking is confirmed" in t2.reply and t2.awaiting_confirmation
+    assert "room 1 of" not in t2.state["pending_action"]["read_back"]
+    t3 = g.say("yes")
+    rooms = {b.room_id for b in _bookings(app_engine, g.hotel)}
+    assert len(rooms) == 2 and not t3.awaiting_confirmation  # BR-17: two bookings, two rooms

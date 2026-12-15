@@ -180,7 +180,7 @@ def build_guest_graph(checkpointer: Any = None) -> Any:
     g.add_conditional_edges(
         "execute_plan",
         route_plan,
-        ["concierge", "handoff", "responder", *reservation.ENTRY],
+        ["concierge", "handoff", "responder", "coordinator", *reservation.ENTRY],
     )
     g.add_conditional_edges("concierge", route_after_concierge, ["execute_plan", "handoff"])
     g.add_edge("handoff", "execute_plan")
