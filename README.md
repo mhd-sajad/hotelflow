@@ -45,14 +45,15 @@ docker compose ps             # wait until db, clickhouse, redis, minio show "he
 
 # Database: migrate (owner role) and seed the two demo hotels
 uv run alembic upgrade head
-uv run python -m hotelflow.db.seed          # add --reset to recreate them
+uv run python -m hotelflow.db.seed          # hotels + staff logins (table below); add --reset to recreate them
 uv run python -m hotelflow.rag.ingest --demo   # embed both demo PDFs (downloads e5, ~470 MB, once)
 
 # Prompts: push prompts/*.yaml to Langfuse prompt management (label "production")
 uv run python -m hotelflow.llm.prompts sync
 
-# Backend API (new terminal)
-uv run uvicorn hotelflow.api.main:app --reload
+# Backend API (new terminal). --env-file loads .env: without it the API gets no
+# LLM_PROVIDERS / NVIDIA_API_KEY and quietly falls back to its default provider (Groq).
+uv run --env-file .env uvicorn hotelflow.api.main:app --reload
 
 # Web app (new terminal). Uses the API on :8000 (proxied); VITE_API_MODE=mock runs without a backend
 cd web && pnpm dev
@@ -63,9 +64,16 @@ cd web && pnpm dev
 | API health | <http://localhost:8000/health> | |
 | API docs | <http://localhost:8000/docs> | |
 | Web app | <http://localhost:5173> | |
+| Sunrise Inn manager portal | <http://localhost:5173/sunrise-inn/manager> | `manager@sunrise-inn.demo` / `demo-password` |
+| Sunrise Inn housekeeping | <http://localhost:5173/sunrise-inn/housekeeping> | `housekeeping@sunrise-inn.demo` / `demo-password` |
+| Lakeview Retreat manager portal | <http://localhost:5173/lakeview-retreat/manager> | `manager@lakeview-retreat.demo` / `demo-password` |
+| Lakeview Retreat housekeeping | <http://localhost:5173/lakeview-retreat/housekeeping> | `housekeeping@lakeview-retreat.demo` / `demo-password` |
 | Langfuse | <http://localhost:3000> | `LANGFUSE_INIT_USER_EMAIL` / `LANGFUSE_INIT_USER_PASSWORD` from `.env` |
 | MLflow | <http://localhost:5000> | |
 | Postgres | `localhost:5432`, db `hotelflow` | owner `hotelflow` / `hotelflow`; app role `hotelflow_app` / `hotelflow_app` |
+
+The four staff logins are created by the seed (an existing database gets them on the next
+seed run, no `--reset` needed). They are public demo passwords for the local demo only.
 
 Langfuse takes a minute on first start (it runs its migrations). It creates the project and the
 API keys in `.env`, so the app can send traces with no manual setup.
