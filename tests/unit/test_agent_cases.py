@@ -161,5 +161,39 @@ def test_summary_metrics() -> None:
     assert s["safety"] == 1.0
     assert runner.failed_targets(s, runner.AGENT_TARGETS) == [
         "task_success",
+        "plan_accuracy",  # no case with plan expectations: a missing metric fails the gate
         "idempotency",  # no idempotency case run: a missing metric fails the gate
     ]
+
+
+def test_ac14_plan_check_and_plan_accuracy() -> None:
+    state = {
+        "plan": [
+            {"id": "t1", "agent": "reservation"},
+            {"id": "t2", "agent": "replan"},
+            {"id": "t3", "agent": "concierge", "condition": "x", "depends_on": "t1"},
+        ]
+    }
+    assert runner.plan_of(state) == ["reservation", "concierge if"]
+    check = runner.TurnCheck("x", [], "", 1.0)
+    runner.check_turn({"plan": ["reservation", "concierge"]}, check, {}, TODAY, ["concierge"])
+    assert check.problems == ["plan ['concierge'] != expected ['reservation', 'concierge']"]
+
+    ok, bad, none = (runner.CaseResult(id=i, kind="task", core=True) for i in "abc")
+    ok.plan_ok, bad.plan_ok = True, False
+    for r in (ok, bad, none):
+        r.turns = [runner.TurnCheck("x", [], "", 1.0)]
+    assert not bad.passed and none.passed
+    assert runner.summarise([ok, bad, none])["plan_accuracy"] == 0.5
+
+
+def test_multi_intent_cases_cover_the_owner_list() -> None:
+    _, cases = runner.load_cases()
+    ids = {c["id"] for c in cases}
+    assert {
+        "multi_breakfast_then_book", "multi_condition_not_met",
+        "multi_condition_unknown_book_anyway", "multi_question_while_waiting",
+        "multi_yes_and_breakfast_time", "multi_yes_and_cancel_other",
+        "multi_two_booking_requests", "multi_two_rooms", "multi_two_rooms_second_sold_out",
+        "multi_two_rooms_decline_second", "multi_handoff_mid_plan", "book_expired_pending_action",
+    } <= ids  # fmt: skip

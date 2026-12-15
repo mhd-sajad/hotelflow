@@ -71,6 +71,18 @@ def test_plan_rows_renumber_and_carry_the_goal_for_earlier_requests() -> None:
     assert {k: v["status"] for k, v in results.items()} == {"t3": "pending", "t4": "pending"}
 
 
+def test_answer_to_an_open_reservation_question_reads_the_guests_words() -> None:
+    """BR-51 (NIM run 15 Dec, book_not_available_then_alternative): "Okay, the Suite then."
+    after "no Deluxe; Suite free; nearest dates Sun 10 Jan ..." was restated by the coordinator
+    as "Book a Suite ... from Sun 10 Jan". While the workflow waits for details, the
+    reservation reads the guest's own message; the draft already holds the earlier details."""
+    p = plan(t("t1", "reservation", refers_to_earlier=True))
+    rows, _ = c.plan_rows(p, answers_draft=True)
+    assert "message" not in rows[0]
+    rows, _ = c.plan_rows(p)
+    assert rows[0]["message"] == "goal t1"
+
+
 def test_skipped_replies_explain_and_offer_to_book_anyway() -> None:
     task = {"agent": "reservation", "goal": "Book a Suite Friday", "condition": "dogs are allowed"}
     unknown = c.skipped_reply(task, "unknown")
@@ -108,6 +120,14 @@ def test_open_question_tells_the_coordinator_what_we_wait_for() -> None:
     assert "(book)" in c._open_question(asked)
     waiting: Any = {"pending_action": {"action": "create_booking"}}
     assert "waiting for yes or no" in c._open_question(waiting)
+
+
+def test_open_question_says_a_finished_request_is_not_redone() -> None:
+    """AC-15 double_yes (NIM run 15 Dec): a third "yes" after the booking was planned as the
+    same booking again. A finished request tells the coordinator a bare yes is smalltalk."""
+    done: Any = {"draft": {"task": "book", "status": "done"}}
+    text = c._open_question(done)
+    assert "finished" in text and "smalltalk" in text
 
 
 # --------------------------------------------------------------------------- responder

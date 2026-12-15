@@ -331,6 +331,10 @@ def phrasing_mode() -> str:
     return os.environ.get("RESERVATION_PHRASING", "llm").lower()
 
 
+# A line that echoes a prompt variable ("language: en") instead of talking to the guest.
+_PROMPT_FIELD_LINE = re.compile(r"(?im)^\s*(language|kind|draft|hotel_name)\s*:")
+
+
 def say(state: GuestState, deps: GuestDeps, kind: str, draft: str) -> tuple[str, dict[str, Any]]:
     """Phrase a code-built message with the LLM, keeping it only if no fact was lost.
 
@@ -358,6 +362,8 @@ def say(state: GuestState, deps: GuestDeps, kind: str, draft: str) -> tuple[str,
     text = out.message.strip()
     # Same facts, no more and no fewer: the model may reword, never add a price, date or reference.
     if not text or readback.fact_tokens(draft) != readback.fact_tokens(text):
+        return draft, update
+    if _PROMPT_FIELD_LINE.search(text):  # echoed "language: en" etc. (NIM run, 15 Dec)
         return draft, update
     if not check_output(text, this_turn_log(state), own_phones=_own_phones(state)).ok:
         return draft, update
@@ -436,13 +442,46 @@ def _merge_extras(current: list[dict[str, Any]], asks: list[ExtraAsk]) -> list[d
     return list(by_key.values())
 
 
-def apply_details(draft: dict[str, Any], got: ExtractedDetails, today: date) -> dict[str, Any]:
+_FILLER = frozenset({"the", "a", "an", "on", "in", "at", "for", "of", "to", "from", "and", "then"})
+
+
+def _words_in(text: str | None, said: str) -> bool:
+    """The guest's message shares a real word with the date text ("12th January" ~ "the 12th")."""
+    words = {w for w in re.findall(r"\w+", str(text or "").lower()) if w not in _FILLER}
+    return bool(words & set(re.findall(r"\w+", said.lower())))
+
+
+def _dates_from_guest(draft: dict[str, Any], got: ExtractedDetails, said: str) -> ExtractedDetails:
+    """Once the draft has dates, only the guest's own date words may change them (BR-51).
+
+    The model sees the conversation, so it may return dates the assistant only offered
+    ("nearest dates: Sun 10 Jan ...") when the guest just picked another room type (NIM run,
+    15 Dec). A date text not found in the guest's message is dropped; with no date words of
+    the guest's left, the model's ISO dates are dropped too."""
+    if not draft.get("check_in"):
+        return got
+    keep = {
+        f: getattr(got, f) if _words_in(getattr(got, f), said) else None
+        for f in ("check_in_text", "check_out_text", "nights_text")
+    }
+    if not any(keep.values()):
+        keep |= {"check_in": None, "check_out": None}
+    return got.model_copy(update=keep)
+
+
+def apply_details(
+    draft: dict[str, Any], got: ExtractedDetails, today: date, said: str | None = None
+) -> dict[str, Any]:
     """Merge extracted details into the draft (code, testable without an LLM).
 
     Dates: the guest's words are resolved by ``agents/dates.py`` first (BR-51); the model's ISO
     reading is the fallback. For change/extend tasks, dates and room type are the new ones.
+    ``said`` is the text the guest wrote for this task: once a booking draft has dates, only
+    date words found in it may change them (:func:`_dates_from_guest`).
     """
     task = draft.get("task")
+    if said is not None and task == "book":
+        got = _dates_from_guest(draft, got, said)
     new = dict(draft)
     ci, co = dates.resolve_stay(got.check_in_text, got.check_out_text, got.nights_text, today)
     ci = ci or _parse_iso(got.check_in)
@@ -543,7 +582,7 @@ def extract_details(state: GuestState, runtime: Runtime[GuestDeps]) -> dict[str,
         )
     except LLMError:
         return _merge({"llm_calls": deps.budget.used}, request_handoff("agent_error"))
-    new = apply_details(draft, out, local_now.date())
+    new = apply_details(draft, out, local_now.date(), said=task_message(state))
     # A turn that added nothing is a clarification (BR-40); progress resets the count.
     progressed = {k: v for k, v in new.items() if k != "status"} != {
         k: v for k, v in draft.items() if k != "status"

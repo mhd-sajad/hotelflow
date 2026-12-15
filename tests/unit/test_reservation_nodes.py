@@ -296,6 +296,8 @@ DRAFT = "Please confirm: Deluxe, Fri 8 Jan 2027 to Sun 10 Jan 2027. Total: ₹8,
         # Added a price the code never quoted (security review, Day 4): rejected too.
         ("Deluxe, Fri 8 Jan 2027 to Sun 10 Jan 2027, ₹8,800.00, or ₹7,000.00 today only!", False),
         ("Booked! Deluxe, Fri 8 Jan 2027 to Sun 10 Jan 2027, ₹8,800.00.", False),  # unbacked claim
+        # Echoed a prompt variable under the read-back (NIM run, 15 Dec): rejected.
+        ("Deluxe, Fri 8 Jan 2027 to Sun 10 Jan 2027, ₹8,800.00?\n\nlanguage: en", False),
     ],
 )
 def test_phrasing_may_reword_but_never_change_facts(
@@ -439,3 +441,26 @@ def test_repeated_validation_errors_count_toward_the_clarification_hand_off(monk
     state = st(draft=dict(FULL), clarifications_in_a_row=r.MAX_CLARIFICATIONS - 1)
     out = r._on_error(state, _deps(), err, {"tool": "propose_booking"})  # type: ignore[arg-type]
     assert out["handoff"]["reason"] == "clarification_loop"
+
+
+def test_dates_only_offered_by_the_assistant_are_not_taken() -> None:
+    """BR-51 (NIM run 15 Dec, book_not_available_then_alternative): after "no Deluxe, a Suite is
+    free; nearest dates Sun 10 Jan …", the guest said "Okay, the Suite then." and the model
+    also returned the offered Sunday. Dates must come from the guest's own words."""
+    draft = {"task": "book", "check_in": "2027-01-08", "check_out": "2027-01-10"}
+    got = ExtractedDetails(
+        room_type="Suite", check_in_text="Sun 10 Jan 2027", check_in="2027-01-10", nights_text="2"
+    )
+    new = r.apply_details(draft, got, TODAY, said="Okay, the Suite then.")
+    assert (new["check_in"], new["check_out"]) == ("2027-01-08", "2027-01-10")
+    assert new["room_type"] == "Suite"
+    iso_only = ExtractedDetails(room_type="Suite", check_in="2027-01-10", check_out="2027-01-12")
+    new = r.apply_details(draft, iso_only, TODAY, said="Okay, the Suite then.")
+    assert (new["check_in"], new["check_out"]) == ("2027-01-08", "2027-01-10")
+
+
+def test_dates_the_guest_says_still_change_the_draft() -> None:
+    draft = {"task": "book", "check_in": "2027-01-08", "check_out": "2027-01-10"}
+    got = ExtractedDetails(check_in_text="next friday", nights_text="for 2 nights")
+    new = r.apply_details(draft, got, TODAY, said="Make it next Friday for 2 nights")
+    assert (new["check_in"], new["check_out"]) == ("2027-01-15", "2027-01-17")
