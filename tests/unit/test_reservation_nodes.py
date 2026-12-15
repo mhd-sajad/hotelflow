@@ -357,3 +357,79 @@ def test_not_verified_at_propose_counts_as_an_identity_failure(
         {"tool": "propose_cancel"},
     )
     assert third["handoff"]["reason"] == "identity_check_failed"
+
+
+# ---- masked phone and validation errors (owner, 15 Dec; BR-21, BR-40, SEC-08) ----------------
+
+FULL = {
+    "task": "book",
+    "phone": "+91 98765 43210",
+    "guest_name": "Asha Rao",
+    "check_in": "2027-01-08",
+    "check_out": "2027-01-10",
+    "room_type": "Suite",
+    "adults": 2,
+}
+
+
+@pytest.mark.parametrize("value", ["••••••3210", "******3210", "xxxxxx3210", "+91 ••••• 43210"])
+def test_a_masked_phone_is_never_taken_as_the_guests_phone(value: str) -> None:
+    kept = r.apply_details(dict(FULL), ExtractedDetails(phone=value), TODAY)
+    assert kept["phone"] == FULL["phone"]
+    fresh = r.apply_details({"task": "book"}, ExtractedDetails(phone=value), TODAY)
+    assert "phone" not in fresh and "phone" in r.missing_for(fresh)
+
+
+def test_the_last_digits_of_the_masked_phone_are_not_a_new_phone() -> None:
+    """Nemotron copied "3210" from the masked read-back (15 Dec run)."""
+    kept = r.apply_details(dict(FULL), ExtractedDetails(phone="3210"), TODAY)
+    assert kept["phone"] == FULL["phone"]
+
+
+def test_a_real_new_phone_still_replaces_the_old_one() -> None:
+    new = r.apply_details(dict(FULL), ExtractedDetails(phone="+91 91234 56789"), TODAY)
+    assert new["phone"] == "+91 91234 56789"
+
+
+def _deps() -> Any:
+    import uuid
+
+    from hotelflow.agents.state import GuestDeps
+    from hotelflow.tools.context import ToolContext
+
+    return GuestDeps(ctx=ToolContext(hotel_id=uuid.uuid4(), role="guest"))  # type: ignore[arg-type]
+
+
+def test_a_validation_error_never_reaches_the_guest(monkeypatch: pytest.MonkeyPatch) -> None:
+    from hotelflow.tools.contracts import ToolError
+
+    monkeypatch.setenv("RESERVATION_PHRASING", "template")
+    raw = "phone: Value error, That phone number doesn't look valid."
+    err = ToolError(code="invalid_request", message=raw)
+    out = r._on_error(st(draft=dict(FULL)), _deps(), err, {"tool": "propose_booking"})  # type: ignore[arg-type]
+    reply = out["task_results"]["t1"]["reply"]
+    assert "Value error" not in reply and "phone:" not in reply
+    assert "phone number" in reply  # asks for it again
+    assert "phone" not in out["draft"] and out["missing_fields"] == ["phone"]
+    assert out["clarifications_in_a_row"] == 1
+
+
+def test_an_unparsable_validation_error_still_becomes_a_question(monkeypatch) -> None:
+    from hotelflow.tools.contracts import ToolError
+
+    monkeypatch.setenv("RESERVATION_PHRASING", "template")
+    err = ToolError(code="invalid_request", message="extras.0.count: Input should be <= 10")
+    out = r._on_error(st(draft=dict(FULL)), _deps(), err, {"tool": "propose_booking"})  # type: ignore[arg-type]
+    reply = out["task_results"]["t1"]["reply"]
+    assert "Input should" not in reply and "extras.0" not in reply
+    assert reply.endswith("?")
+
+
+def test_repeated_validation_errors_count_toward_the_clarification_hand_off(monkeypatch) -> None:
+    from hotelflow.tools.contracts import ToolError
+
+    monkeypatch.setenv("RESERVATION_PHRASING", "template")
+    err = ToolError(code="invalid_request", message="phone: Value error, bad")
+    state = st(draft=dict(FULL), clarifications_in_a_row=r.MAX_CLARIFICATIONS - 1)
+    out = r._on_error(state, _deps(), err, {"tool": "propose_booking"})  # type: ignore[arg-type]
+    assert out["handoff"]["reason"] == "clarification_loop"

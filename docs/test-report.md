@@ -140,3 +140,23 @@ Earlier Ragas runs (above) were judged by gpt-oss-20b: not directly comparable.
   `book_hotel_full`: the model missed "2 adults" in the message and asked for it.
 - Latency: p50 21 s per turn on NIM with the throttle at 25/min (shared with a parallel Ragas
   run); slow for a live fallback.
+
+## Masked phone, validation errors, Nemotron reasoning (15 Dec 2026, follow-up PR)
+
+| Agent run (15 Dec, local) | Model (provider) | Reasoning on classify/extract | Cases | Task success | Tool-call correctness | Hand-off | Safety | Idempotency | p50 / p95 turn latency | MLflow run |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Before the fixes | nemotron-3.5-super-vl-120b-a12b (nim) | full | 24 (21 pass) | 0.917 | 0.875 | 0.958 | 1.0 | 1.0 | 21 s / 78 s | `6c7982f3` |
+| After the fixes | nemotron-3.5-super-vl-120b-a12b (nim) | off | 27 (27 pass) | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 17 s / 87 s | `b8f82f5f` |
+
+- The 3 new cases pass: `book_masked_phone_not_taken`, `book_validation_error_asks_again`
+  (25 adults → asked again, no validation text shown), `book_all_details_in_one_message`
+  ("2 adults" read from one message). The 3 earlier failures now pass. Checks unchanged.
+- Latency is not a clean comparison: "before" ran with NIM throttled to 25/min next to a Ragas
+  run, "after" alone at 38/min. Isolated benchmark of the two calls (8 messages): mean
+  classify+extract 26.5 s with full reasoning, 1.7 s with reasoning off, classification 8/8.
+  The rest of a turn is the phrasing/confirm calls (full reasoning) and NIM's occasional 60 s
+  timeouts.
+- Groq core agent cases: not run. They need about 45–50 Groq requests (43 logical calls in the
+  Nemotron run, plus retries). At 10:20 UTC Groq had 0 requests left: merging PR 10 ran the
+  real-LLM evals on `main` (old workflow), which used the rest of the day's quota and failed as
+  designed ("quota exhausted", AC-11 run). Groq's AC-01/AC-03 evidence stays the Day 4 run.

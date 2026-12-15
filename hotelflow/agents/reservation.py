@@ -52,7 +52,7 @@ from hotelflow.guards.input import check_input
 from hotelflow.guards.output import check_output
 from hotelflow.guards.pii import mask_phone_numbers
 from hotelflow.llm import tracing
-from hotelflow.llm.gateway import LLMError
+from hotelflow.llm.gateway import LLMError, fast_reasoning
 from hotelflow.llm.prompts import get_prompt
 from hotelflow.tools import contracts, readback
 from hotelflow.tools.booking import NOT_VERIFIED_MESSAGE
@@ -386,6 +386,7 @@ def classify_task(state: GuestState, runtime: Runtime[GuestDeps]) -> dict[str, A
             prompt=prompt,
             budget=deps.budget,
             name="llm.reservation_classify",
+            reasoning=fast_reasoning(),
         )
     except LLMError:
         return _merge({"llm_calls": deps.budget.used}, request_handoff("agent_error"))
@@ -452,6 +453,8 @@ def apply_details(draft: dict[str, Any], got: ExtractedDetails, today: date) -> 
             new["room_type"] = got.room_type
     for key in ("adults", "children", "guest_name", "phone", "email"):
         value = getattr(got, key)
+        if key == "phone" and value and is_masked_phone(str(value), new.get("phone")):
+            continue  # never the guest's phone: keep the one we have, or ask (owner, 15 Dec)
         if value not in (None, ""):
             new[key] = value
     if got.reference:
@@ -463,6 +466,27 @@ def apply_details(draft: dict[str, Any], got: ExtractedDetails, today: date) -> 
             {*(new.get("remove_extras") or []), *(r.strip().lower() for r in got.remove_extras)}
         )
     return new
+
+
+# Characters a masked phone is shown with (SEC-08 masks with "•"; models re-type it as * or x).
+_MASK_CHARS = re.compile(r"[•*xX…·●]")
+MIN_PHONE_DIGITS = 10
+
+
+def is_masked_phone(value: str, known: Any = None) -> bool:
+    """A masked phone, or the visible tail of the one we already have, is not a phone.
+
+    The model sees the draft and the read-back with the phone masked (``••••••3210``) and may
+    copy it, with or without the mask characters. Taking it would replace the guest's real
+    number with a fragment (seen with Nemotron, 15 Dec).
+    """
+    if _MASK_CHARS.search(value):
+        return True
+    digits = re.sub(r"\D", "", value)
+    known_digits = re.sub(r"\D", "", str(known or ""))
+    return bool(
+        digits and len(digits) < MIN_PHONE_DIGITS and known_digits and known_digits.endswith(digits)
+    )
 
 
 @_traced("extract_details")
@@ -496,6 +520,7 @@ def extract_details(state: GuestState, runtime: Runtime[GuestDeps]) -> dict[str,
             prompt=prompt,
             budget=deps.budget,
             name="llm.reservation_extract",
+            reasoning=fast_reasoning(),
         )
     except LLMError:
         return _merge({"llm_calls": deps.budget.used}, request_handoff("agent_error"))
@@ -754,6 +779,8 @@ def _on_error(
         return _merge(base, {"draft": draft}, _reply(state, err.message, "failed", code=err.code))
     if err.code in ("internal_error", "rate_limited"):
         return _merge(base, request_handoff("agent_error"))
+    if err.code == "invalid_request":
+        return _merge(base, _clarify_invalid(state, deps, draft, err.message))
     # past_date, min_stay, too_far_ahead, invalid_phone, unknown_room_type, unknown_extra,
     # invalid_request: clear what was wrong and ask again.
     clear = {
@@ -788,6 +815,45 @@ def _on_error(
         base,
         {"draft": draft, "missing_fields": missing},
         _reply(state, f"{message}\n{ask}".strip(), "asked", code=err.code),
+    )
+
+
+# Tool input fields → the draft keys they come from (tool inputs use the SPEC §5.9 names).
+_FIELD_TO_DRAFT = {
+    "new_check_in": "new_check_in",
+    "new_check_out": "new_check_out",
+    "new_room_type": "new_room_type",
+    "extra_nights": "extra_nights",
+}
+
+
+def _clarify_invalid(
+    state: GuestState, deps: GuestDeps, draft: dict[str, Any], raw: str
+) -> dict[str, Any]:
+    """A validation error never reaches the guest (owner, 15 Dec): clear the field it names
+    and ask for it again. It is a clarification: counts toward the BR-40 hand-off."""
+    count = int(state.get("clarifications_in_a_row") or 0) + 1
+    if count >= MAX_CLARIFICATIONS:
+        return _merge({"clarifications_in_a_row": count}, request_handoff("clarification_loop"))
+    match = re.match(r"\s*([a-z_]+)", raw)
+    field = _FIELD_TO_DRAFT.get(match.group(1), match.group(1)) if match else ""
+    if field in draft and field != "task":
+        draft.pop(field, None)
+    draft["status"] = "asked"
+    missing = missing_for(draft)
+    if missing:
+        lead = (
+            "Sorry, that detail didn't look right."
+            if field in FIELD_LABELS
+            else ("Sorry, I didn't get that.")
+        )
+        ask = _ask_text({**state, "draft": draft, "missing_fields": missing}, deps)
+        text = f"{lead}\n{ask}"
+    else:
+        text = "Sorry, something in those details didn't look right. Could you check them for me?"
+    return _merge(
+        {"draft": draft, "missing_fields": missing, "clarifications_in_a_row": count},
+        _reply(state, text, "asked", code="invalid_request"),
     )
 
 

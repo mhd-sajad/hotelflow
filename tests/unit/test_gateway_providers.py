@@ -349,3 +349,33 @@ def test_the_provider_that_answered_is_on_the_generation_and_the_trace(spans):
     assert json.loads(attrs["langfuse.observation.metadata.fallback"]) is True
     assert attrs["langfuse.observation.model.name"] == "nvidia/fallback"
     assert "provider:nim" in attrs["langfuse.trace.tags"]
+
+
+# ------------------------------------------------------------------- reasoning level
+
+
+def test_reasoning_off_reaches_nim_only(monkeypatch: pytest.MonkeyPatch):
+    from pydantic import BaseModel
+
+    class Out(BaseModel):
+        a: int
+
+    nim = ScriptedLLM([completion('{"a": 1}')])
+    gw = LLMGateway(routes=[Route("nim", "n", nim)])
+    gw.structured(MSG, Out, prompt=PROMPT, reasoning="off")
+    assert nim.calls[0]["extra_body"] == {"chat_template_kwargs": {"enable_thinking": False}}
+    assert "_reasoning" not in nim.calls[0]
+    groq = ScriptedLLM([completion('{"a": 1}')])
+    LLMGateway(routes=[Route("groq", "g", groq)]).structured(
+        MSG, Out, prompt=PROMPT, reasoning="off"
+    )
+    assert "extra_body" not in groq.calls[0] and "_reasoning" not in groq.calls[0]
+
+
+def test_fast_reasoning_setting(monkeypatch: pytest.MonkeyPatch):
+    from hotelflow.llm.gateway import fast_reasoning
+
+    monkeypatch.delenv("LLM_FAST_REASONING", raising=False)
+    assert fast_reasoning() == "off"
+    monkeypatch.setenv("LLM_FAST_REASONING", "full")
+    assert fast_reasoning() is None
