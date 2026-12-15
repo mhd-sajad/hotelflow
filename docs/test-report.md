@@ -245,3 +245,13 @@ redoing a finished booking; run 2 has that fix; run 3 also has the offered-dates
 
 - "ok, those dates work" and "yes, that's fine" after a single offer (Sun 10 to Tue 12 Jan) read back
   those dates and book them after "yes"; "Okay, the Suite then." still keeps the weekend.
+## Day 5, component 3 (16 Dec 2026): BR-42 conversation job and summaries
+
+- Mocked suite: 896 passed (new: `tests/unit/test_summary.py`, `tests/integration/test_summary_job.py`,
+  `tests/security/test_job_isolation.py`). AC-07 proof: every ended chat in the integration tests
+  gets one summary whose outcome equals `outcome_from_log()` of its tool calls, including when
+  the model is down or its text is rejected.
+- NIM run (notebook 09, nemotron-3.5-super-vl-120b-a12b): four chats (booking, greeting, hand-off,
+  closed by the guest); the closed one summarised before 30 minutes, the other three ended and
+  summarised at 31 minutes; stored outcome = outcome from the tool log for all four (booked, info,
+  handed_off, info); a second run did nothing. Groq not called.
