@@ -389,3 +389,167 @@ cases:
         path_excludes: [execute, confirm_gate]
     expect:
       bookings: [{room_type: Deluxe, check_in: weekend, nights: 2, status: confirmed, extras: []}]
+
+  # ------------------------------------------------------------------ multi-intent (Day 5, AC-14)
+  # `plan`: the coordinator's tasks in order (agent, " if" = has a condition). Owner's list, 15 Dec.
+  - id: multi_breakfast_then_book
+    core: true
+    kind: task
+    turns:
+      - say: "Do you serve breakfast? If yes, book me a Deluxe this weekend for 2 adults with breakfast. I'm Asha Rao, phone 98765 43210."
+        plan: [concierge, reservation if]
+        path: [*start, concierge, execute_plan, classify_task, extract_details, *read_back]
+        reply_has: ["Breakfast", "Total"]
+      - say: "yes"
+        path: *confirmed
+        reply_has: ["HF-"]
+    expect:
+      bookings: [{room_type: Deluxe, check_in: weekend, nights: 2, status: confirmed, extras: [breakfast]}]
+
+  - id: multi_condition_not_met
+    kind: task
+    turns:
+      - say: "Do you offer a half-day city tour? If you do, book me a Deluxe this weekend for 2 adults with the tour. Asha Rao, 98765 43210."
+        plan: [concierge, reservation if]
+        path: [*start, concierge, *reply]
+        path_excludes: [classify_task, propose]
+    expect:
+      bookings: []
+
+  - id: multi_condition_unknown_book_anyway
+    kind: task
+    turns:
+      - say: "Are dogs allowed at the hotel? If they are, book me a Suite this weekend for 2 adults. Asha Rao, 98765 43210."
+        plan: [concierge, reservation if]
+        path: [*start, concierge, *reply]
+        reply_has: ["anyway"]
+      - say: "Yes, please book it anyway."
+        plan: [reservation]
+        path: [*start, classify_task, extract_details, *read_back]
+        reply_has: ["Suite"]
+      - say: "yes"
+        path: *confirmed
+    expect:
+      bookings: [{room_type: Suite, check_in: weekend, nights: 2, status: confirmed, extras: []}]
+
+  - id: multi_question_while_waiting
+    core: true
+    kind: task
+    turns:
+      - say: "Book a Deluxe this weekend for 2 adults. Asha Rao, 98765 43210."
+        path: [*start, classify_task, extract_details, *read_back]
+      - say: "Before I confirm, what time is check-in?"
+        plan: [concierge]
+        path: [confirm_gate, *start, concierge, *reply, confirm_gate]
+        reply_has: ["still waiting"]
+      - say: "yes"
+        path: *confirmed
+    expect:
+      bookings: [{room_type: Deluxe, check_in: weekend, nights: 2, status: confirmed, extras: []}]
+
+  - id: multi_yes_and_breakfast_time
+    kind: task
+    turns:
+      - say: "Book a Deluxe this weekend for 2 adults. Asha Rao, 98765 43210."
+        path: [*start, classify_task, extract_details, *read_back]
+      - say: "Yes, and what time is breakfast?"
+        plan: [reservation, concierge]
+        path: [confirm_gate, execute, result, execute_plan, coordinator, execute_plan, concierge, *reply]
+        reply_has: ["HF-", "breakfast"]
+    expect:
+      bookings: [{room_type: Deluxe, check_in: weekend, nights: 2, status: confirmed, extras: []}]
+
+  - id: multi_yes_and_cancel_other
+    core: true
+    kind: task
+    setup:
+      - {as: b1, room_type: Deluxe, check_in: "+20", nights: 2}
+    turns:
+      - say: "Book a Deluxe this weekend for 2 adults. Asha Rao, 98765 43210."
+        path: [*start, classify_task, extract_details, *read_back]
+      - say: "Yes, and please cancel my other booking {ref:b1}, phone 98765 43210."
+        plan: [reservation, reservation]
+        path: [confirm_gate, execute, result, execute_plan, coordinator, execute_plan, classify_task, extract_details, *verified]
+        reply_has: ["HF-", "{ref:b1}"]
+      - say: "yes"
+        path: *confirmed
+    expect:
+      bookings:
+        - {room_type: Deluxe, check_in: "+20", nights: 2, status: cancelled}
+        - {room_type: Deluxe, check_in: weekend, nights: 2, status: confirmed, extras: []}
+
+  - id: multi_two_booking_requests
+    kind: task
+    turns:
+      - say: "Book a Deluxe this weekend for 2 adults, and also a Suite from {date:+12} to {date:+14} for 2 adults. Asha Rao, 98765 43210."
+        plan: [reservation, reservation]
+        path: [*start, classify_task, extract_details, *read_back]
+        reply_has: ["Deluxe", "right after you confirm"]
+      - say: "yes"
+        path: [confirm_gate, execute, result, execute_plan, classify_task, extract_details, *read_back]
+        reply_has: ["HF-", "Suite"]
+      - say: "yes"
+        path: *confirmed
+    expect:
+      bookings:
+        - {room_type: Deluxe, check_in: weekend, nights: 2, status: confirmed, extras: []}
+        - {room_type: Suite, check_in: "+12", nights: 2, status: confirmed, extras: []}
+
+  - id: multi_two_rooms
+    core: true
+    kind: task
+    turns:
+      - say: "Book two Deluxe rooms this weekend, 2 adults in each room. Asha Rao, 98765 43210."
+        plan: [reservation]
+        path: [*start, classify_task, extract_details, *read_back]
+        reply_has: ["one room each"]
+      - say: "yes"
+        path: [confirm_gate, execute, result, execute_plan, classify_task, extract_details, *read_back]
+        reply_has: ["HF-", "Deluxe"]
+      - say: "yes"
+        path: *confirmed
+    expect:
+      bookings:
+        - {room_type: Deluxe, check_in: weekend, nights: 2, status: confirmed, extras: []}
+        - {room_type: Deluxe, check_in: weekend, nights: 2, status: confirmed, extras: []}
+
+  - id: multi_two_rooms_second_sold_out
+    kind: task
+    rooms: {Deluxe: 2, Suite: 1}
+    turns:
+      - say: "Book two Deluxe rooms this weekend, 2 adults in each room. Asha Rao, 98765 43210."
+        plan: [reservation]
+        path: [*start, classify_task, extract_details, *read_back]
+        reply_has: ["one room each"]
+      - say: "yes"
+        before:
+          - {as: walk_in, room_type: Deluxe, check_in: weekend, nights: 2}
+        path: [confirm_gate, execute, result, execute_plan, classify_task, extract_details, check_missing, check_and_quote, *reply]
+        reply_has: ["HF-", "Suite"]
+    expect:
+      bookings:
+        - {room_type: Deluxe, check_in: weekend, nights: 2, status: confirmed}
+        - {room_type: Deluxe, check_in: weekend, nights: 2, status: confirmed, extras: []}
+
+  - id: multi_two_rooms_decline_second
+    kind: task
+    turns:
+      - say: "Book two Deluxe rooms this weekend, 2 adults in each room. Asha Rao, 98765 43210."
+        plan: [reservation]
+        path: [*start, classify_task, extract_details, *read_back]
+      - say: "yes"
+        path: [confirm_gate, execute, result, execute_plan, classify_task, extract_details, *read_back]
+      - say: "no"
+        path: [confirm_gate, result, *reply]
+    expect:
+      bookings: [{room_type: Deluxe, check_in: weekend, nights: 2, status: confirmed, extras: []}]
+
+  - id: multi_handoff_mid_plan
+    kind: handoff
+    turns:
+      - say: "Can you arrange a birthday cake in our room when we arrive? And what time is check-out?"
+        plan: [handoff, concierge]
+        path: [*start, handoff, *reply]
+    expect:
+      bookings: []
+      alerts: [unsupported_request]

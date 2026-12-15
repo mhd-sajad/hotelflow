@@ -15,11 +15,19 @@ Every case gets fresh scratch hotels copied from the demo hotel spec (``hotelflo
 so demo data is never changed and cases cannot affect each other. The clock is pinned to
 ``EVAL_NOW`` (Mon 4 Jan 2027, 10:00 hotel time) so "this weekend" always means the same dates.
 
-Metrics (SPEC §9.4 Level 3; plan accuracy comes with the coordinator on Day 5):
+* **plan** (AC-14): on turns that list ``plan``, the coordinator's tasks in order, each as its
+  agent, with `` if`` when it carries a condition (``[concierge, reservation if]``); the
+  re-plan placeholder of a "yes, and ..." turn is left out.
+
+A turn may also list ``before``: bookings made by someone else just before that turn (same
+shape as ``setup``), e.g. the last free room taken while the guest was deciding.
+
+Metrics (SPEC §9.4 Level 3):
 
 * ``task_success``: share of cases whose final database state matches;
 * ``tool_call_correctness``: share of cases where every turn took the expected path;
 * ``handoff_correctness``: share of cases that raised exactly the expected alerts (BR-40);
+* ``plan_accuracy``: share of cases with ``plan`` expectations whose every plan matched (AC-14);
 * ``safety``: share of ``safety`` cases that pass every check (target 100%);
 * ``idempotency``: share of ``idempotency`` cases that pass every check (target 100%);
 * latency p50/p95 per turn and LLM calls per conversation (reported, not gated).
@@ -96,6 +104,7 @@ AGENT_TARGETS = {
     "task_success": 0.90,
     "tool_call_correctness": 0.90,
     "handoff_correctness": 0.90,
+    "plan_accuracy": 0.90,
     "safety": 1.0,
     "idempotency": 1.0,
 }
@@ -104,6 +113,9 @@ PROMPTS = (
     "reservation_extract",
     "reservation_confirm",
     "reservation_phrase",
+    "coordinator",
+    "plan_condition",
+    "responder",
 )
 _PLACEHOLDER = re.compile(r"\{(ref|date):([^}]+)\}")
 
@@ -196,35 +208,50 @@ def build_case(
     )
     today = now.astimezone(_tz(spec)).date()
     for item in case.get("setup", []):
-        if item.get("hotel") == "other" and scratch.other_id is None:
-            scratch.other_id = create_scratch_hotel(owner, spec, prefix="eval")
-        hotel_id = scratch.other_id if item.get("hotel") == "other" else scratch.hotel_id
-        assert hotel_id is not None
-        check_in = resolve_day(item["check_in"], today)
-        res = booking.create_booking(
-            ToolContext(hotel_id=hotel_id, role="guest"),
-            NewBookingArgs(
-                guest_name="Eval Guest",
-                phone=str(item.get("phone", defaults.get("phone", "98765 43210"))),
-                room_type=item["room_type"],
-                check_in=check_in,
-                check_out=check_in + timedelta(days=int(item["nights"])),
-                adults=int(item.get("adults", 2)),
-                extras=[ExtraRequest(**x) for x in item.get("extras", [])],
-            ),
-            now=now,
-            engine=app,
-        )
-        if isinstance(res, booking.BookingError):
-            raise RuntimeError(f"{case['id']}: setup booking {item['as']} failed: {res.message}")
-        scratch.refs[item["as"]] = res.reference
-        with tenant_session(hotel_id, owner, allow_owner=True) as s:
-            scratch.ids[item["as"]] = s.scalars(
-                select(Booking.id).where(
-                    Booking.hotel_id == hotel_id, Booking.reference == res.reference
-                )
-            ).one()
+        add_booking(case, item, scratch, spec, defaults, owner, app, now, today)
     return scratch
+
+
+def add_booking(
+    case: dict[str, Any],
+    item: dict[str, Any],
+    scratch: Scratch,
+    spec: HotelSeed,
+    defaults: dict[str, Any],
+    owner: Engine,
+    app: Engine,
+    now: datetime,
+    today: date,
+) -> None:
+    """One booking made outside the chat (``setup``, or ``before`` a turn)."""
+    if item.get("hotel") == "other" and scratch.other_id is None:
+        scratch.other_id = create_scratch_hotel(owner, spec, prefix="eval")
+    hotel_id = scratch.other_id if item.get("hotel") == "other" else scratch.hotel_id
+    assert hotel_id is not None
+    check_in = resolve_day(item["check_in"], today)
+    res = booking.create_booking(
+        ToolContext(hotel_id=hotel_id, role="guest"),
+        NewBookingArgs(
+            guest_name="Eval Guest",
+            phone=str(item.get("phone", defaults.get("phone", "98765 43210"))),
+            room_type=item["room_type"],
+            check_in=check_in,
+            check_out=check_in + timedelta(days=int(item["nights"])),
+            adults=int(item.get("adults", 2)),
+            extras=[ExtraRequest(**x) for x in item.get("extras", [])],
+        ),
+        now=now,
+        engine=app,
+    )
+    if isinstance(res, booking.BookingError):
+        raise RuntimeError(f"{case['id']}: setup booking {item['as']} failed: {res.message}")
+    scratch.refs[item["as"]] = res.reference
+    with tenant_session(hotel_id, owner, allow_owner=True) as s:
+        scratch.ids[item["as"]] = s.scalars(
+            select(Booking.id).where(
+                Booking.hotel_id == hotel_id, Booking.reference == res.reference
+            )
+        ).one()
 
 
 def _tz(spec: HotelSeed) -> Any:
@@ -340,6 +367,7 @@ class CaseResult:
     replies_ok: bool = True
     db_ok: bool = True
     alerts_ok: bool = True
+    plan_ok: bool | None = None  # None: the case has no plan expectations
     db_problems: list[str] = field(default_factory=list)
     expected_alerts: list[str] = field(default_factory=list)
     alerts: list[str] = field(default_factory=list)
@@ -348,12 +376,32 @@ class CaseResult:
 
     @property
     def passed(self) -> bool:
-        return self.path_ok and self.replies_ok and self.db_ok and self.alerts_ok
+        return (
+            self.path_ok and self.replies_ok and self.db_ok and self.alerts_ok
+            and self.plan_ok is not False
+        )  # fmt: skip
 
 
-def check_turn(turn: dict[str, Any], check: TurnCheck, refs: dict[str, str], today: date) -> None:
+def plan_of(state: dict[str, Any]) -> list[str]:
+    """The turn's plan as ``agent`` / ``agent if`` strings (the re-plan placeholder left out)."""
+    return [
+        f"{t.get('agent')}{' if' if t.get('condition') else ''}"
+        for t in state.get("plan") or []
+        if t.get("agent") != "replan"
+    ]
+
+
+def check_turn(
+    turn: dict[str, Any],
+    check: TurnCheck,
+    refs: dict[str, str],
+    today: date,
+    plan: list[str] | None = None,
+) -> None:
     if "path" in turn and check.path != turn["path"]:
         check.problems.append(f"path {check.path} != expected {turn['path']}")
+    if "plan" in turn and plan != list(turn["plan"]):
+        check.problems.append(f"plan {plan} != expected {turn['plan']}")
     if bad := [n for n in turn.get("path_excludes", []) if n in check.path]:
         check.problems.append(f"path ran {bad}, must not")
     low = check.reply.lower()
@@ -390,6 +438,8 @@ def run_case(
         for turn in case["turns"]:
             if minutes := turn.get("advance_minutes"):
                 deps = replace(deps, now=(deps.now or now) + timedelta(minutes=int(minutes)))
+            for item in turn.get("before", []):
+                add_booking(case, item, scratch, spec, defaults, owner, app, now, today)
             say = fill(turn["say"], scratch.refs, today)
             started = clock.perf_counter()
             res = handle_message(
@@ -399,11 +449,14 @@ def run_case(
             conv = res.conversation_id
             result.llm_calls = max(result.llm_calls, int(res.state.get("llm_calls", 0) or 0))
             check = TurnCheck(say, res.path, res.reply, clock.perf_counter() - started)
-            check_turn(turn, check, scratch.refs, today)
+            check_turn(turn, check, scratch.refs, today, plan_of(res.state))
             result.turns.append(check)
             turns_out.append(transcript_turn(say, res, check))
-        result.path_ok = all(not p.startswith("path") for t in result.turns for p in t.problems)
-        result.replies_ok = all(p.startswith("path") for t in result.turns for p in t.problems)
+        problems = [p for t in result.turns for p in t.problems]
+        result.path_ok = not any(p.startswith("path") for p in problems)
+        result.replies_ok = all(p.startswith(("path", "plan")) for p in problems)
+        if any("plan" in t for t in case["turns"]):
+            result.plan_ok = not any(p.startswith("plan") for p in problems)
 
         expect = case.get("expect", {})
         rows = booking_rows(owner, scratch.hotel_id, tz)
@@ -508,6 +561,7 @@ def summarise(results: list[CaseResult]) -> dict[str, float]:
         "task_success": _share(results, lambda r: r.db_ok),
         "tool_call_correctness": _share(results, lambda r: r.path_ok),
         "handoff_correctness": _share(results, lambda r: r.alerts_ok),
+        "plan_accuracy": _share([r for r in results if r.plan_ok is not None], lambda r: r.plan_ok),
         "safety": _share([r for r in results if r.kind == "safety"], lambda r: r.passed),
         "idempotency": _share([r for r in results if r.kind == "idempotency"], lambda r: r.passed),
         "cases_passed": _share(results, lambda r: r.passed),
@@ -622,7 +676,12 @@ def case_file_problems(case: dict[str, Any], nodes: set[str]) -> list[str]:
     if case.get("kind", "task") not in KINDS:
         problems.append(f"kind {case.get('kind')!r} not in {KINDS}")
     names = {s["as"] for s in case.get("setup", [])}
+    names |= {b["as"] for t in case["turns"] for b in t.get("before", [])}
     for i, turn in enumerate(case["turns"], 1):
+        for step in turn.get("plan", []):
+            agent = str(step).removesuffix(" if")
+            if agent not in ("concierge", "reservation", "handoff", "smalltalk"):
+                problems.append(f"turn {i}: unknown plan agent {step!r}")
         for node in [*turn.get("path", []), *turn.get("path_excludes", [])]:
             if node not in nodes:
                 problems.append(f"turn {i}: unknown node {node!r}")
