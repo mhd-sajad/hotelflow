@@ -152,15 +152,23 @@ class WorkflowLLM:
 
     ``script[schema_name]`` is a queue of dicts (or exceptions) returned for that schema, e.g.
     ``{"Classification": [{"task": "book", "language": "en"}], "ExtractedDetails": [{...}]}``.
-    ``Phrased`` with no scripted item echoes the code-built draft (the text after "Draft:").
-    Missing fields of an ``ExtractedDetails`` item default to null.
+    Plain chat calls (the concierge) use the queue ``"chat"`` with ready :func:`completion`
+    objects; an item may also be a function of the request. ``Phrased`` with no scripted item
+    echoes the code-built draft (the text after "Draft:").
+    Missing fields of an ``ExtractedDetails`` item default to null. An unscripted ``Plan`` (the
+    Day 5 coordinator) is one reservation task, so reservation tests only script the workflow.
     """
 
     script: dict[str, list[Any]] = field(default_factory=dict)
     calls: list[str] = field(default_factory=list)
+    seen: list[tuple[str, str]] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
+
+    def requests(self, schema: str) -> list[str]:
+        """The last message's text of every request made for ``schema`` (for prompt checks)."""
+        return [m for n, m in self.seen if n == schema]
 
     def push(self, schema: str, *items: Any) -> None:
         self.script.setdefault(schema, []).extend(items)
@@ -169,11 +177,16 @@ class WorkflowLLM:
         fmt = kwargs.get("response_format") or {}
         name = fmt.get("json_schema", {}).get("name", "chat")
         self.calls.append(name)
+        self.seen.append((name, str((kwargs.get("messages") or [{}])[-1].get("content", ""))))
         queue = self.script.get(name) or []
         if queue:
             item = queue.pop(0)
             if isinstance(item, Exception):
                 raise item
+            if callable(item):  # computed from the request (e.g. a reply built from the prompt)
+                item = item(kwargs)
+            if hasattr(item, "choices"):  # a ready completion (concierge tool calls, "chat")
+                return item
             if name == "ExtractedDetails":
                 schema = fmt["json_schema"]["schema"]
                 item = {k: item.get(k) for k in schema["properties"]}
@@ -181,4 +194,7 @@ class WorkflowLLM:
         if name == "Phrased":
             text = kwargs["messages"][-1]["content"].split("Draft:\n", 1)[-1].strip()
             return completion(json.dumps({"message": text}))
+        if name == "Plan":  # unscripted coordinator: the whole message is one reservation task
+            plan = {"tasks": [{"id": "t1", "agent": "reservation", "goal": "guest request"}]}
+            return completion(json.dumps({**plan, "language": "en"}))
         raise AssertionError(f"WorkflowLLM: nothing scripted for {name}")

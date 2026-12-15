@@ -109,12 +109,31 @@ def alert_summary(state: GuestState, reason: str) -> str:
         parts.append(f"Request: {wanted}.")
     done = [e["tool"] for e in state.get("tool_log") or [] if e.get("ok")]
     parts.append(f"Actions so far: {', '.join(done) if done else 'none'}.")
+    if not_done := tasks_not_run(state):  # owner, 15 Dec: the manager sees what was left
+        parts.append(f"Not done (the hand-off stopped them): {'; '.join(not_done)}.")
     last = next(
         (m["content"] for m in reversed(state.get("messages") or []) if m.get("role") == "user"),
         "",
     )
     parts.append(f"Last guest message: {last[:300]}")
     return mask_phone_numbers(" ".join(parts))[:2000]
+
+
+def tasks_not_run(state: GuestState) -> list[str]:
+    """Goals of this turn's later plan tasks (and a waiting deferred booking request) that the
+    hand-off stops (SPEC v2.4 §5.3)."""
+    plan = state.get("plan") or []
+    i = int(state.get("current_task") or 0)
+    results = state.get("task_results") or {}
+    goals = [
+        str(t.get("goal") or "")
+        for t in plan[i + 1 :]
+        if (results.get(str(t["id"])) or {}).get("status") in (None, "pending", "deferred")
+    ]
+    deferred = results.get("deferred") or {}
+    if deferred.get("status") == "waiting" and deferred.get("goal") not in goals:
+        goals.append(str(deferred.get("goal")))
+    return [g for g in goals if g]
 
 
 def _task_id(state: GuestState) -> str:

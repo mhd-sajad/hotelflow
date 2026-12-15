@@ -216,3 +216,76 @@ def answer_question(
         llm_calls=state.get("llm_calls", 0),
         handoff=bool(state.get("handoff")),
     )
+
+
+# --------------------------------------------------------------------------- guest graph task
+
+
+def concierge_task(state: Any, runtime: Runtime[Any]) -> dict[str, Any]:
+    """The ``concierge`` node of the guest graph: run this subgraph for the current plan task.
+
+    The question is the guest's own message when the plan has one task (keeps their language
+    and wording), otherwise the coordinator's self-contained ``goal``. Recent chat turns go in
+    as history. The hotel, engine, gateway and call budget are shared with the guest turn
+    through :class:`ConciergeDeps` (SEC-02, SPEC §9.1). The answer becomes the task's result;
+    the tools it called go to ``tool_log`` (BR-43) and the passages to ``retrieved`` (evals).
+    """
+    from hotelflow.agents import reservation
+    from hotelflow.agents.handoff import request_handoff
+
+    deps = runtime.context
+    reservation._sync_budget(state, deps)
+    plan = state.get("plan") or []
+    i = int(state.get("current_task") or 0)
+    task = plan[i] if i < len(plan) else {"id": "t1", "goal": ""}
+    question = reservation._last_user_text(state) if len(plan) == 1 else str(task.get("goal"))
+    history = [
+        {"role": m["role"], "content": str(m.get("content", ""))}
+        for m in (state.get("messages") or [])[-7:-1]
+        if m.get("role") in ("user", "assistant")
+    ]
+    cdeps = ConciergeDeps(
+        ctx=deps.ctx,
+        gateway=deps.gateway,
+        embedder=deps.embedder,
+        engine=deps.engine,
+        now=deps.now,
+        budget=deps.budget,
+    )
+    with tracing.observe("node.concierge", "agent", input={"question": question}):
+        out = concierge_graph().invoke(
+            {"messages": [*history, {"role": "user", "content": question}]}, context=cdeps
+        )
+    tools = [
+        tc["function"]["name"]
+        for m in out["messages"]
+        if m["role"] == "assistant"
+        for tc in m.get("tool_calls", [])
+    ]
+    turn = reservation.turn_number(state)
+    at = reservation._now(deps).isoformat()
+    versions = dict(state.get("prompt_versions") or {})
+    if out.get("prompt_version"):
+        versions["concierge"] = str(out["prompt_version"])
+    update: dict[str, Any] = {
+        "task_results": {
+            str(task["id"]): {
+                "agent": "concierge",
+                "goal": task.get("goal", ""),
+                "status": "failed" if out.get("handoff") else "answered",
+                "reply": out.get("reply") or FALLBACK_REPLY,
+                "tools": tools,
+            }
+        },
+        "retrieved": list(out.get("retrieved") or []),
+        "tool_log": [{"tool": t, "ok": True, "at": at, "turn": turn} for t in tools],
+        "llm_calls": deps.budget.used,
+        "prompt_versions": versions,
+    }
+    if out.get("handoff"):  # the model failed or the budget ran out (BR-40)
+        update.update(request_handoff("agent_error"))
+    return update
+
+
+def route_after_concierge(state: Any) -> str:
+    return "handoff" if (state.get("handoff") or {}).get("pending") else "execute_plan"

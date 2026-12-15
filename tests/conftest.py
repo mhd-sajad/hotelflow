@@ -269,6 +269,9 @@ class Guest:
     conversation_id: uuid.UUID | None = None
     last: Any = None
 
+    def llm_requests(self, schema: str) -> list[str]:
+        return list(self.llm.requests(schema))
+
     def say(self, text: str, client_message_id: str | None = None, **kw: Any) -> Any:
         from hotelflow.agents.session import handle_message
 
@@ -294,7 +297,7 @@ def guest(
     """
     from hotelflow.agents.state import GuestDeps
     from hotelflow.llm.gateway import LLMGateway
-    from tests.fakes import WorkflowLLM
+    from tests.fakes import HashEmbedder, WorkflowLLM
 
     monkeypatch.setenv("RESERVATION_PHRASING", "template")
 
@@ -306,6 +309,7 @@ def guest(
             gateway=LLMGateway(provider="groq", model="fake", client=llm, max_retries=0),
             engine=app_engine,
             now=now,
+            embedder=HashEmbedder(),
         )
         return Guest(hotel=h, llm=llm, deps=deps)
 

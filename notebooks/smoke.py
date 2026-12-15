@@ -33,6 +33,7 @@ NOTEBOOKS = [
     "05_reservation.ipynb",
     "06_api.ipynb",
     "07_manager_api.ipynb",
+    "08_coordinator.ipynb",
 ]
 
 SETUP = """\
