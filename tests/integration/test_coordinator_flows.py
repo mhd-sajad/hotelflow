@@ -363,6 +363,8 @@ def test_yes_and_cancel_my_other_booking_needs_its_own_confirm(guest, app_engine
     g.llm.push("ExtractedDetails", {"reference": ref, "phone": PHONE})
     g.llm.push("Reply", _joined_reply)
     t2 = g.say(f"yes, and {other}")
+    # The cancel reads its own goal, never the "yes" of the first booking.
+    assert f"<guest>Cancel booking {ref}</guest>" in g.llm_requests("Classification")[-1]
     assert "Your booking is confirmed" in t2.reply
     assert t2.awaiting_confirmation and t2.state["pending_action"]["action"] == "cancel_booking"
     statuses = sorted(b.status for b in _bookings(app_engine, g.hotel))

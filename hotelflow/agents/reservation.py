@@ -921,9 +921,9 @@ def propose(state: GuestState, runtime: Runtime[GuestDeps]) -> dict[str, Any]:
     if draft.pop("expired_note", False):
         template = f"{EXPIRED_NOTE}\n{template}"
     more = _more_rooms(draft)
-    if more:
-        template = f"{template}\n{more['note']}"
     text, llm = say(state, deps, "read_back", template)
+    if more:  # code text after phrasing: the guest must always see it (owner, 15 Dec)
+        text = f"{text}\n\n{more['note']}"
     draft["status"] = "proposed"
     data = pending.model_dump(mode="json")
     data["read_back"] = text

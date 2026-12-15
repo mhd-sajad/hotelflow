@@ -123,7 +123,9 @@ def _open_question(state: GuestState) -> str:
     return "(none)"
 
 
-def plan_rows(plan: Plan, first: int = 1) -> tuple[list[dict[str, Any]], dict[str, dict]]:
+def plan_rows(
+    plan: Plan, first: int = 1, *, own_goal: bool = False
+) -> tuple[list[dict[str, Any]], dict[str, dict]]:
     """Plan → state rows, ids renumbered from ``t<first>`` (a re-plan after "yes, and ...").
 
     A reservation task reads its own goal (``message``) instead of the guest's whole message when
@@ -139,7 +141,7 @@ def plan_rows(plan: Plan, first: int = 1) -> tuple[list[dict[str, Any]], dict[st
         row["id"] = ids[task.id]
         if task.depends_on:
             row["depends_on"] = ids.get(task.depends_on, task.depends_on)
-        if task.agent == "reservation" and (task.refers_to_earlier or several):
+        if task.agent == "reservation" and (task.refers_to_earlier or several or own_goal):
             row["message"] = task.goal
         row.pop("refers_to_earlier", None)
         rows.append(row)
@@ -222,7 +224,8 @@ def coordinator(state: GuestState, runtime: Runtime[GuestDeps]) -> dict[str, Any
             }
         return {**update, **_handoff_plan(state, "agent_error"), **request_handoff("agent_error")}
     if replanning:
-        rows, results = plan_rows(plan, first=i + 2)  # ids after the re-plan task's
+        # ids after the re-plan task's; a booking task reads its goal, not "yes, and ..."
+        rows, results = plan_rows(plan, first=i + 2, own_goal=True)
         tid = str(old_plan[i]["id"])
         results[tid] = {"agent": "replan", "status": "replanned", "goal": old_plan[i]["goal"]}
         return {**update, "plan": old_plan[: i + 1] + rows, "current_task": i + 1,
