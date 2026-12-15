@@ -1,0 +1,308 @@
+"""Coordinator and ``execute_plan`` (SPEC §5.2, §5.3, AC-14): decompose and delegate.
+
+::
+
+    coordinator (LLM, structured) ─ valid plan ─► execute_plan ─┬► concierge   ─┐
+                 └ invalid twice ─► handoff                      ├► reservation ─┤ (back to
+                                                                 ├► handoff    ─┤  execute_plan)
+                                                                 ├  smalltalk: no node
+                                                                 └► responder (all tasks done)
+
+* :func:`coordinator` turns the guest's message into a :class:`Plan` of 1-3 tasks. It never
+  calls a tool. The plan is checked by Pydantic and by :func:`plan_problems` (code); an invalid
+  plan gets **one retry** (the problems are sent back to the model), then the turn hands off
+  (``agent_error``).
+* :func:`execute_plan` (code) runs the tasks **in order**, one at a time. It is the loop head of
+  the turn: every specialist goes back to it, and it moves on to the next task. A task with a
+  ``condition`` runs only if the condition holds for its ``depends_on`` task's result, checked
+  by a small structured LLM call (:func:`condition_holds`); a failed or skipped earlier task
+  means the condition does not hold. After a hand-off the remaining tasks are skipped.
+* Results go to ``task_results`` (merged by task id): ``pending`` → ``running`` (dispatched) →
+  the specialist's own status (``answered``, ``asked``, ``proposed``, ``done``, ``handoff``...)
+  or ``skipped`` / ``smalltalk``. The responder (``agents/responder.py``) reads them.
+
+``hotel_id`` and the role never enter the prompt or the plan: they stay in the runtime context
+(SEC-02). The guest's text is data inside delimiters in the prompt.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Literal
+
+from langgraph.runtime import Runtime
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from hotelflow.agents import reservation
+from hotelflow.agents.handoff import request_handoff
+from hotelflow.agents.state import GuestDeps, GuestState
+from hotelflow.llm import tracing
+from hotelflow.llm.gateway import LLMError, fast_reasoning
+from hotelflow.llm.prompts import get_prompt
+
+MAX_TASKS = 3  # SPEC §5.3
+Agent = Literal["concierge", "reservation", "handoff", "smalltalk"]
+HandoffReason = Literal["asked_for_human", "frustrated", "unsupported_request"]
+# Statuses that mean "this task did not produce a usable result" for a condition (SPEC §5.3).
+NOT_USABLE = frozenset({"skipped", "handoff", "failed", "deferred"})
+
+
+class PlanTask(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str = Field(description="t1, t2 or t3, in the order the tasks run")
+    agent: Agent
+    goal: str = Field(description="The task in one self-contained sentence")
+    depends_on: str | None = Field(default=None, description="id of an earlier task, or null")
+    condition: str | None = Field(
+        default=None, description="Run only if this holds for the depends_on task's result"
+    )
+    handoff_reason: HandoffReason | None = Field(
+        default=None, description="Only for agent=handoff: why the guest needs the manager"
+    )
+
+
+class Plan(BaseModel):
+    """The coordinator's structured output (SPEC §5.3)."""
+
+    model_config = ConfigDict(extra="forbid")
+    tasks: list[PlanTask]
+    language: str = Field(description="ISO 639-1 code of the guest's language")
+
+
+class ConditionCheck(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    holds: bool
+
+
+def plan_problems(plan: Plan) -> list[str]:
+    """Code rules a plan must meet (SPEC §5.3). Empty list = valid."""
+    problems: list[str] = []
+    if not 1 <= len(plan.tasks) <= MAX_TASKS:
+        problems.append(f"a plan has 1 to {MAX_TASKS} tasks, not {len(plan.tasks)}")
+    seen: list[str] = []
+    for task in plan.tasks:
+        if task.id in seen:
+            problems.append(f"task id {task.id} is used twice")
+        if task.depends_on is not None and task.depends_on not in seen:
+            problems.append(f"{task.id} depends on {task.depends_on}, which is not an earlier task")
+        if task.condition and task.depends_on is None:
+            problems.append(f"{task.id} has a condition but no depends_on")
+        if not task.goal.strip():
+            problems.append(f"{task.id} has an empty goal")
+        seen.append(task.id)
+    return problems
+
+
+def _open_question(state: GuestState) -> str:
+    """What the assistant is waiting for, so the coordinator can tell an answer from a new ask."""
+    draft = state.get("draft") or {}
+    if state.get("pending_action"):
+        return (
+            "The assistant read back a reservation and is waiting for yes or no; the guest's "
+            "message is about something else."
+        )
+    if draft.get("task") and draft.get("status") in ("asked", "unavailable", "not_verified"):
+        return (
+            f"The assistant asked the guest for details of a reservation request "
+            f"({draft['task']}); details such as dates, room type, guests, name, phone or a "
+            "booking reference answer it (agent: reservation)."
+        )
+    return "(none)"
+
+
+def _first_reservation_only(plan: Plan) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
+    """Plan → state rows. A second reservation task in one message is deferred: the workflow
+    has one draft, so it handles one booking request per turn (docs/decisions.md, 15 Dec)."""
+    rows: list[dict[str, Any]] = []
+    results: dict[str, dict[str, Any]] = {}
+    seen_reservation = False
+    for task in plan.tasks:
+        row = task.model_dump(exclude_none=True)
+        status = "pending"
+        if task.agent == "reservation":
+            if seen_reservation:
+                status = "deferred"
+            seen_reservation = True
+        rows.append(row)
+        results[task.id] = {"agent": task.agent, "status": status, "goal": task.goal}
+    return rows, results
+
+
+def _handoff_plan(state: GuestState, reason: str) -> dict[str, Any]:
+    """A one-task plan that runs the ``handoff`` node (used by the guards and plan failures)."""
+    return {
+        "plan": [{"id": "t1", "agent": "handoff", "goal": reason}],
+        "current_task": 0,
+        "task_results": {"t1": {"agent": "handoff", "status": "running", "goal": reason}},
+    }
+
+
+def coordinator(state: GuestState, runtime: Runtime[GuestDeps]) -> dict[str, Any]:
+    """LLM, structured: the plan of 1-3 tasks for this message (SPEC §5.3). No tools."""
+    deps = runtime.context
+    reservation._sync_budget(state, deps)
+    prompt = get_prompt("coordinator")
+    messages = prompt.compile(
+        hotel_name=reservation._hotel_name(deps),
+        local_now=str(state.get("local_now") or ""),
+        open_question=_open_question(state),
+        history=reservation._history(state),
+        message=reservation._last_user_text(state),
+    )
+    plan: Plan | None = None
+    problems: list[str] = []
+    with tracing.observe("node.coordinator", "span") as obs:
+        for _attempt in range(2):  # one retry on an invalid plan (SPEC §5.3)
+            ask = messages
+            if problems:
+                note = "Your last plan was invalid: " + "; ".join(problems) + ". Fix it."
+                ask = [*messages, {"role": "user", "content": note}]
+            try:
+                plan = deps.gateway.structured(
+                    ask,
+                    Plan,
+                    prompt=prompt,
+                    budget=deps.budget,
+                    name="llm.coordinator",
+                    reasoning=fast_reasoning(),
+                )
+            except (LLMError, ValidationError) as exc:
+                plan, problems = None, [f"no valid plan ({type(exc).__name__})"]
+                continue
+            problems = plan_problems(plan)
+            if not problems:
+                break
+            plan = None
+        obs.update(
+            output={
+                "plan": plan.model_dump() if plan else None,
+                "problems": problems,
+            }
+        )
+    update = reservation._llm_update(state, deps, prompt.name, prompt.version)
+    if plan is None:
+        update["tool_log"] = [
+            {"tool": "coordinator", "ok": False, "code": "invalid_plan", "turn": _turn(state)}
+        ]
+        return {**update, **_handoff_plan(state, "agent_error"), **request_handoff("agent_error")}
+    rows, results = _first_reservation_only(plan)
+    return {
+        **update,
+        "plan": rows,
+        "current_task": 0,
+        "task_results": results,
+        "language": (plan.language or "en")[:5].lower(),
+    }
+
+
+def _turn(state: GuestState) -> int:
+    return reservation.turn_number(state)
+
+
+def condition_holds(state: GuestState, deps: GuestDeps, task: dict[str, Any]) -> tuple[bool, dict]:
+    """Does ``task['condition']`` hold for the earlier task's result? (SPEC §5.3)
+
+    Code first: a skipped, failed or handed-off earlier task, or one with no reply, means no.
+    Otherwise a small structured LLM call reads the earlier result. An LLM error means no
+    (never run a conditional task on a guess). Returns (holds, LLMOps state update).
+    """
+    dep = (state.get("task_results") or {}).get(str(task.get("depends_on"))) or {}
+    if dep.get("status") in NOT_USABLE or not dep.get("reply"):
+        return False, {}
+    reservation._sync_budget(state, deps)
+    prompt = get_prompt("plan_condition")
+    try:
+        out = deps.gateway.structured(
+            prompt.compile(
+                goal=str(dep.get("goal") or ""),
+                result=str(dep.get("reply")),
+                condition=str(task.get("condition")),
+            ),
+            ConditionCheck,
+            prompt=prompt,
+            budget=deps.budget,
+            name="llm.plan_condition",
+            reasoning=fast_reasoning(),
+        )
+    except LLMError:
+        return False, {"llm_calls": deps.budget.used}
+    return out.holds, reservation._llm_update(state, deps, prompt.name, prompt.version)
+
+
+def execute_plan(state: GuestState, runtime: Runtime[GuestDeps]) -> dict[str, Any]:
+    """Code: run the plan's tasks in order (SPEC §5.3). The loop head of every turn.
+
+    Moves past finished tasks, checks the next task's condition, marks smalltalk tasks (the
+    responder answers them, no tools) and dispatches the next real task by setting it to
+    ``running``; :func:`route_plan` then sends the graph to its specialist. When no task is left
+    the graph goes to the responder.
+    """
+    deps = runtime.context
+    plan = state.get("plan") or []
+    results = {k: dict(v) for k, v in (state.get("task_results") or {}).items()}
+    changed: dict[str, dict[str, Any]] = {}
+    extra: dict[str, Any] = {}
+    i = int(state.get("current_task") or 0)
+    with tracing.observe("node.execute_plan", "span") as obs:
+        while i < len(plan):
+            task = plan[i]
+            tid = str(task["id"])
+            r = results.get(tid) or {"status": "pending"}
+            status = r.get("status")
+            if status == "running":
+                # The specialist came back without a result of its own: nothing to say.
+                r = {**r, "status": "done"}
+                results[tid] = changed[tid] = r
+                status = "done"
+            if status != "pending":
+                i += 1
+                continue
+            r = {"agent": task["agent"], "goal": task.get("goal", ""), **r}
+            if _handed_off(plan[:i], results):
+                r.update(status="skipped", reason="handed off to the manager")
+            elif task.get("depends_on") and task.get("condition"):
+                holds, llm = condition_holds({**state, "task_results": results}, deps, task)
+                extra.update(llm)
+                if not holds:
+                    r.update(status="skipped", reason=f"condition not met: {task['condition']}")
+            elif task.get("depends_on"):
+                dep = results.get(str(task["depends_on"])) or {}
+                if dep.get("status") in NOT_USABLE:
+                    r.update(status="skipped", reason="the earlier task did not finish")
+            if r.get("status") == "pending":
+                if task["agent"] == "smalltalk":
+                    r["status"] = "smalltalk"  # SPEC §5.2: no node, the responder answers
+                else:
+                    r["status"] = "running"
+                    results[tid] = changed[tid] = r
+                    if task["agent"] == "handoff":
+                        extra.update(
+                            request_handoff(task.get("handoff_reason") or "asked_for_human")
+                        )
+                    break
+            results[tid] = changed[tid] = r
+            i += 1
+        obs.update(output={"current_task": i, "results": changed})
+    return {**extra, "current_task": i, "task_results": changed}
+
+
+def _handed_off(done: list[dict[str, Any]], results: dict[str, dict[str, Any]]) -> bool:
+    return any((results.get(str(t["id"])) or {}).get("status") == "handoff" for t in done)
+
+
+def route_plan(state: GuestState) -> str:
+    """Code: where ``execute_plan`` sends the graph next."""
+    plan = state.get("plan") or []
+    i = int(state.get("current_task") or 0)
+    if i >= len(plan):
+        return "responder"
+    task = plan[i]
+    agent = task["agent"]
+    if agent == "concierge":
+        return "concierge"
+    if agent == "handoff":
+        return "handoff"
+    return reservation.route_start(state)
+
+
+def route_after_coordinator(state: GuestState) -> str:
+    return "handoff" if (state.get("handoff") or {}).get("pending") else "execute_plan"

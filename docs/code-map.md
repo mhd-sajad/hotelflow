@@ -83,40 +83,51 @@ flowchart LR
     TC --> INV
 ```
 
-## Guest turn (Day 4)
+## Guest turn (Day 5: coordinator)
 
-`agents/session.py handle_message()` is the entry point (the Day 5 chat API will call it). Code picks
+`agents/session.py handle_message()` is the entry point (the chat API calls it). Code picks
 the hotel (`ToolContext`), opens or links the conversation, takes the per-conversation lock and loads
-the checkpoint; the graph then runs until it replies or pauses at `confirm_gate`.
+the checkpoint; the graph then runs until it replies, or replies and pauses at `confirm_gate`.
+The coordinator splits the message into 1-3 tasks; `execute_plan` runs them in order and every
+specialist returns to it; the responder builds one reply.
 
 ```mermaid
 flowchart TD
     M["guest message<br/>+ hotel from URL slug (code)<br/>+ client_message_id"] --> HM["agents/session.py<br/>handle_message()"]
     HM -->|"repeat client_message_id"| DUP(["stored reply, nothing runs (AC-15)"])
-    HM -->|"advisory lock per conversation<br/>PostgresSaver(thread_id = conversation id)"| LC["load_context<br/>local date/time, one-task plan"]
+    HM -->|"advisory lock per conversation<br/>PostgresSaver(thread_id = conversation id)"| LC["load_context<br/>local date/time"]
+    HM -->|"paused at the gate"| CG
     LC --> IG["input_guard<br/>guards/input.py"]
-    IG -->|"refused"| OG
+    IG -->|"refused"| RP
     IG -->|"human / frustrated / unsupported"| HO
-    IG -->|"waiting for a phone"| TP["take_phone"] --> OG
-    IG -->|"new task"| CT["classify_task (LLM)"]
-    IG -->|"answering our question"| ED
+    IG -->|"waiting for a phone"| TP["take_phone"] --> RP
+    IG --> CO["coordinator (LLM, structured)<br/>plan of 1-3 tasks, no tools<br/>invalid twice → handoff"]
+    CO --> EP{{"execute_plan (code)<br/>next task, condition check (LLM),<br/>smalltalk = no node"}}
+    EP -->|"concierge"| CC["concierge<br/>ReAct subgraph, 4 read tools"] --> EP
+    EP -->|"handoff"| HO["handoff<br/>create_alert, apology"] --> EP
+    EP -->|"reservation, new task"| CT["classify_task (LLM)"]
+    EP -->|"reservation, answering our question"| ED
     CT --> ED["extract_details (LLM)<br/>+ code: dates.py, apply_details"]
     ED --> CM["check_missing (code)"]
-    CM -->|"missing"| AD["ask_for_details"] --> OG
+    CM -->|"missing"| AD["ask_for_details"] --> EP
     CM -->|"change / cancel / extend / lookup"| VI["verify_identity<br/>reference + phone (BR-21)"]
     CM -->|"book"| CQ
     VI -->|"3 failures"| HO
     VI --> CQ["check_and_quote<br/>check_availability, get_price_quote"]
     CQ -->|"hotel full / after cutoff"| HO
     CQ --> PP["propose<br/>propose_* → pending action<br/>key + 10-min expiry, read-back"]
-    PP --> CG{{"confirm_gate<br/>interrupt() first"}}
+    PP --> EP
+    EP -->|"every task done"| RP["responder<br/>one result: as is; several / smalltalk: LLM,<br/>facts checked, else code join"]
+    RP --> OG["output_guard<br/>guards/output.py<br/>PII + claims vs tool log"]
+    OG -->|"read-back waiting"| CG{{"confirm_gate<br/>interrupt() first"}}
+    OG --> R(["reply (stored with the message)"])
     CG -->|"yes"| EX["execute<br/>write tool with stored args + key"]
     CG -->|"change"| ED
     CG -->|"expired"| CQ
     CG -->|"no"| RS["result"]
-    EX --> RS --> OG["output_guard<br/>guards/output.py<br/>PII + claims vs tool log"]
-    HO["handoff<br/>create_alert, apology"] --> OG
-    OG --> R(["reply (stored with the message)"])
+    CG -->|"unclear"| RA["reask"] --> EP
+    CG -->|"something else"| LC
+    EX --> RS --> EP
 ```
 
 ## Files
@@ -159,12 +170,14 @@ flowchart TD
 
 | File | Job | Calls | Called by |
 |---|---|---|---|
-| `concierge.py` | Concierge LangGraph: `concierge_agent` (LLM with tools) ⇄ `concierge_tools` (runs them), at most 3 tool rounds; deps (`ConciergeDeps`: ToolContext, gateway, embedder, budget) in the runtime context, not the state; `answer_question()` runs one traced turn. | `llm/gateway.py`, `llm/prompts.py`, `llm/tracing.py`, `tools/rag.py`, `db/session.py`, `db/models.py` | `evals/run_ragas.py`, tests, notebooks; Day 5 coordinator |
-| `state.py` | Day 4. `GuestState` (exactly the SPEC §5.6 fields, with reducers) and `GuestDeps` (runtime context: ToolContext, gateway, engine, clock, budget). | `llm/gateway.py`, `tools/context.py` | every node, `agents/session.py`, evals, tests |
+| `concierge.py` | Concierge LangGraph: `concierge_agent` (LLM with tools) ⇄ `concierge_tools` (runs them), at most 3 tool rounds; deps (`ConciergeDeps`: ToolContext, gateway, embedder, budget) in the runtime context, not the state; `answer_question()` runs one traced turn. Day 5: `concierge_task` node runs it for one plan task in the guest graph (the guest's own words for a one-task plan, else the task goal; shared budget; tools to `tool_log`). | `llm/gateway.py`, `llm/prompts.py`, `llm/tracing.py`, `tools/rag.py`, `db/session.py`, `db/models.py` | `evals/run_ragas.py`, `agents/guest_graph.py`, tests, notebooks |
+| `state.py` | Day 4. `GuestState` (exactly the SPEC §5.6 fields, with reducers) and `GuestDeps` (runtime context: ToolContext, gateway, engine, clock, budget; Day 5: embedder for the concierge). | `llm/gateway.py`, `tools/context.py` | every node, `agents/session.py`, evals, tests |
 | `dates.py` | Day 4. Guest date words → exact dates against the hotel's today (BR-51): weekends, weekdays, "tomorrow", "in N days", "N nights". Pure code. | — | `agents/reservation.py`, `evals/run_agent_evals.py` |
-| `reservation.py` | Day 4. The fixed reservation workflow (SPEC §5.4): nodes `classify_task` → `extract_details` → `check_missing` → `ask_for_details` / `verify_identity` → `check_and_quote` → `propose` → `confirm_gate` → `execute` → `result`, routers (code decides every transition), `call_tool` (contracts + `tool_log`), `say()` (optional LLM phrasing, fact-checked), `add_workflow()`. Only `execute` calls write tools; `confirm_gate` calls `interrupt()` first. | `tools/contracts.py`, `tools/booking.py`, `tools/readback.py`, `agents/dates.py`, `agents/handoff.py`, `guards/*`, `llm/*`, `db/*` | `agents/guest_graph.py`, tests |
+| `reservation.py` | Day 4. The fixed reservation workflow (SPEC §5.4): nodes `classify_task` → `extract_details` → `check_missing` → `ask_for_details` / `verify_identity` → `check_and_quote` → `propose` → `confirm_gate` → `execute` → `result`, routers (code decides every transition), `call_tool` (contracts + `tool_log`), `say()` (optional LLM phrasing, fact-checked), `add_workflow(end, gate, replan)`. Only `execute` calls write tools; `confirm_gate` calls `interrupt()` first. Day 5: every reply (read-back and re-ask included) is the task's result for the responder; `confirm_gate` starts a one-task plan on resume and sends an unrelated answer (`other`) back to the coordinator. | `tools/contracts.py`, `tools/booking.py`, `tools/readback.py`, `agents/dates.py`, `agents/handoff.py`, `guards/*`, `llm/*`, `db/*` | `agents/guest_graph.py`, tests |
 | `handoff.py` | Day 4. BR-40/41: `request_handoff(reason)`, `handoff` node (alert, apology, ask for a phone if none), `take_phone` node, code-built alert summary. | `tools/contracts.py` (`create_alert`), `tools/booking_rules.py`, `db/*`, `llm/tracing.py` | `agents/guest_graph.py`, `agents/reservation.py` |
-| `guest_graph.py` | Day 4. The guest graph: `load_context` → `input_guard` → reservation nodes / `handoff` / `take_phone` → `output_guard`. | `agents/reservation.py`, `agents/handoff.py`, `agents/state.py`, `guards/*` | `agents/session.py`, evals, notebook 05 |
+| `guest_graph.py` | Day 4, Day 5. The guest graph (SPEC §5.2): `load_context` → `input_guard` → `coordinator` → `execute_plan` ⇄ (`concierge` / reservation nodes / `handoff`) → `responder` → `output_guard` → `confirm_gate` when a read-back waits. Guard paths (refusal, hand-off signal, `take_phone`) skip the coordinator. | `agents/coordinator.py`, `agents/responder.py`, `agents/concierge.py`, `agents/reservation.py`, `agents/handoff.py`, `agents/state.py`, `guards/*` | `agents/session.py`, evals, notebooks 05, 06 |
+| `coordinator.py` | Day 5. SPEC §5.3: `coordinator` node (LLM, structured `Plan` of 1-3 tasks: concierge / reservation / handoff / smalltalk, `depends_on` + `condition`; `plan_problems()` code rules; one retry, then hand-off; a second reservation task is `deferred`), `execute_plan` node (runs tasks in order, `condition_holds()` = small structured LLM call, skips after a hand-off), routers `route_plan`, `route_after_coordinator`. Never calls tools. | `agents/reservation.py` (helpers, `route_start`), `agents/handoff.py`, `llm/*` | `agents/guest_graph.py`, tests, notebook 06 |
+| `responder.py` | Day 5. SPEC §5.2: one reply per turn from `task_results`. One result → as is (no LLM); several or smalltalk → `responder` prompt, kept only if `reply_keeps_facts()` (same ₹ amounts, references, dates; BR-22/BR-41 sentences word for word) and the output guard pass, else `code_reply()`; reminder when an earlier read-back still waits. Result in `task_results["responder"]`. | `agents/reservation.py` (helpers), `tools/readback.py`, `guards/output.py`, `llm/*` | `agents/guest_graph.py`, tests, notebook 06 |
 | `session.py` | Day 4. SPEC §5.7: `handle_message()` (open or link the conversation, per-conversation advisory lock, Postgres checkpointer, `client_message_id` dedupe, store the turn, trace), `end_conversation`, `end_idle_conversations` (30 min). | `agents/guest_graph.py`, `db/*`, `llm/tracing.py` | `evals/run_agent_evals.py`, tests, notebook 05; Day 5 chat API |
 
 ### `hotelflow/guards/`
@@ -198,7 +211,7 @@ flowchart TD
 
 | File | Job | Calls |
 |---|---|---|
-| `prompts/concierge.yaml` (v2: `get_extras`), `prompts/coverage_judge.yaml`, `prompts/topic_tagger.yaml`, `prompts/reservation_{classify,extract,confirm,phrase}.yaml` (Day 4) | Git copies of the Langfuse prompts, with version numbers. | read by `llm/prompts.py` |
+| `prompts/concierge.yaml` (v2: `get_extras`), `prompts/coverage_judge.yaml`, `prompts/topic_tagger.yaml`, `prompts/reservation_{classify,extract,confirm,phrase}.yaml` (Day 4; confirm v2 adds `other`), `prompts/{coordinator,plan_condition,responder}.yaml` (Day 5) | Git copies of the Langfuse prompts, with version numbers. | read by `llm/prompts.py` |
 | `evals/rag_qa.yaml` | RAG ground truth: 64 hand-written questions over both demo hotels (expected sections or `not_covered`, reference answer, `core` subset flag). | read by `rag/metrics.py` |
 | `evals/run_retrieval.py` | Level 1 without an LLM: every question through `retrieve()`, topic filter on and off → hit@5, MRR, section precision → MLflow; `--gate`. | `rag/retrieve.py`, `rag/metrics.py`, `rag/embed.py`, `db/seed` |
 | `evals/run_ragas.py` | Levels 1–2 with the real concierge: context recall, faithfulness, answer relevancy, answer correctness (Ragas), citation check, no-answer accuracy → MLflow; `--subset core|all`, `--gate`. Agent on `eval_gateway()` (one provider, no fallback), judge on `JUDGE_PROVIDER`/`JUDGE_MODEL`, both throttled. Citation rule: `rag.metrics.citation_score` (DB-only answers left out, `n_db_only`); `--recompute FILE` re-applies the code checks to saved results without an LLM. Resumable: `RunState` saves one JSON per question (answer + contexts, then each score) under `evals/results/ragas_state/<run key>/`; a re-run skips finished work; `--fresh` starts over. | `agents/concierge.py`, `llm/gateway.py`, `rag/*` |
@@ -213,8 +226,10 @@ flowchart TD
 | `tests/unit/test_contracts.py` | Contract tests (AC-18): parses SPEC §5.9 and compares it with `TOOL_CONTRACTS`; signatures; `invoke` behaviour; SEC-02 schemas. | `tools/contracts.py`, `tools/rag.py` |
 | `tests/security/test_extras_isolation.py` | Extras cross-tenant checks through the engine (AC-05). | `tools/booking.py` |
 | `notebooks/05_reservation.ipynb` | Day 4. One booking end to end in a scratch hotel: state after each node, the pause at `confirm_gate`, the resume, the booking row, a repeated "yes", the Langfuse trace. | `agents/*`, `tools/*`, `db/*`, `llm/*` |
+| `notebooks/06_coordinator.ipynb` | Day 5. The plan model and its code rules, the graph, a two-intent message with a condition, a question while a read-back waits, a condition that does not hold, smalltalk, the responder's fact check. | `agents/*`, `db/*`, `llm/*` |
 | `tests/unit/test_reservation_nodes.py`, `test_state.py`, `test_dates.py`, `test_readback.py`, `test_guards.py`, `test_idempotent_writes.py`, `test_alerts.py`, `test_agent_cases.py` | Day 4 unit tests: routers and transitions, SPEC §5.6 fields, dates, read-back wording, guards, idempotent writes, alerts, the eval case file. | the matching modules |
 | `tests/integration/test_reservation_flows.py`, `test_ac15_idempotency.py`, `test_sessions.py`, `test_agent_case_setup.py`; `tests/security/test_session_isolation.py`; `tests/concurrency/test_ac15_same_key.py` | Day 4: every flow through the real graph and DB on a scripted LLM, AC-15 repeats, sessions, checkpoint isolation, concurrent same-key writes. | `agents/session.py`, `tools/*` |
+| `tests/unit/test_coordinator.py`, `tests/integration/test_coordinator_flows.py` | Day 5: plan rules, routing, responder fact check; two-task turns with and without the condition, smalltalk, hand-off task, invalid plan, deferred second reservation, a question at the confirm gate (AC-14, AC-18). | `agents/coordinator.py`, `agents/responder.py`, `agents/session.py` |
 | `notebooks/smoke.py` | CI smoke run of the review notebooks on `OfflineLLM` + `HashEmbedder` (no real model calls). | the notebooks, `tests/fakes.py` |
 | `tests/fakes.py` | Test doubles: `ScriptedLLM` (fake model client), `OfflineLLM` (answers anything offline, for the notebook smoke run), `HashEmbedder` (offline embeddings). | — |
 | `.github/workflows/ci.yml` | `backend` (LLM mocked), `web`, `evals` (Level 1 retrieval gate with real e5; real LLM with `GROQ_API_KEY`: AC-12 judge, Ragas core subset and reservation agent core cases, gated on runs that count for AC-11; 30-min cap; quota stop = MLflow `skipped_quota`, warning on PRs, failure on main/manual AC-11 runs). New PR pushes cancel older PR runs. | — |

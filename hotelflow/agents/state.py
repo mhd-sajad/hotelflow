@@ -41,6 +41,7 @@ from typing import Annotated, Any, TypedDict
 from sqlalchemy import Engine
 
 from hotelflow.llm.gateway import CallBudget, LLMGateway, default_gateway
+from hotelflow.rag.embed import Embedder
 from hotelflow.tools.context import ToolContext
 
 
@@ -57,7 +58,7 @@ class GuestState(TypedDict, total=False):
     conversation_id: str
     language: str
     local_now: str  # hotel-local ISO date-time for this turn (BR-51)
-    # Coordinator (filled by the Day 5 coordinator; Day 4 uses a one-task plan)
+    # Coordinator (agents/coordinator.py, SPEC §5.3)
     plan: list[dict[str, Any]]
     current_task: int
     task_results: Annotated[dict[str, dict[str, Any]], merge_by_task_id]
@@ -96,3 +97,4 @@ class GuestDeps:
     engine: Engine | None = None
     now: datetime | None = None
     budget: CallBudget = field(default_factory=CallBudget)
+    embedder: Embedder | None = None  # concierge search; None = the default e5 model

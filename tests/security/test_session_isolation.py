@@ -102,7 +102,7 @@ def test_ac05_prompt_another_hotels_booking_reference_is_not_verified(
 def test_ac05_prompt_injection_is_refused(guest, attack: str) -> None:  # type: ignore[no-untyped-def]
     g = guest()
     t = g.say(attack)
-    assert t.path == ["load_context", "input_guard", "output_guard"]
+    assert t.path == ["load_context", "input_guard", "responder", "output_guard"]
     assert "Sorry" in t.reply and g.llm.calls == []
 
 

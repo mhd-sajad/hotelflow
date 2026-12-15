@@ -146,7 +146,7 @@ class ExtractedDetails(BaseModel):
 
 class ConfirmReply(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    decision: Literal["yes", "no", "change", "unclear"]
+    decision: Literal["yes", "no", "change", "other", "unclear"]
 
 
 class Phrased(BaseModel):
@@ -888,8 +888,8 @@ def check_and_quote(state: GuestState, runtime: Runtime[GuestDeps]) -> dict[str,
 @_traced("propose")
 def propose(state: GuestState, runtime: Runtime[GuestDeps]) -> dict[str, Any]:
     """Code: create the pending action (new idempotency key, 10-minute expiry); the LLM may
-    phrase the read-back. The read-back goes into ``messages`` now: the turn ends at the
-    confirm gate."""
+    phrase the read-back. The read-back is the task's reply; the guest graph's responder and
+    output guard send it, and the turn then waits at the confirm gate."""
     deps = runtime.context
     draft = dict(state.get("draft") or {})
     draft.pop("confirm", None)
@@ -911,9 +911,9 @@ def propose(state: GuestState, runtime: Runtime[GuestDeps]) -> dict[str, Any]:
             "draft": draft,
             "pending_action": data,
             "tool_log": [log],
-            "messages": [{"role": "assistant", "content": text}],
             "clarifications_in_a_row": 0,
         },
+        _reply(state, text, "proposed"),
     )
 
 
@@ -939,7 +939,13 @@ def confirm_gate(state: GuestState, runtime: Runtime[GuestDeps]) -> dict[str, An
     )
     deps = runtime.context
     text = str(answer)
-    update: dict[str, Any] = {"messages": [{"role": "user", "content": text}]}
+    # A new turn starts here (load_context does not run on resume): one reservation task.
+    update: dict[str, Any] = {
+        "messages": [{"role": "user", "content": text}],
+        "plan": [{"id": "t1", "agent": "reservation", "goal": text}],
+        "current_task": 0,
+        "task_results": {"t1": {"agent": "reservation", "status": "running", "goal": text}},
+    }
     with tracing.observe("node.confirm_gate", "span", input={"reply": text}) as obs:
         guard = check_input(text)
         decision: str
@@ -980,6 +986,8 @@ def confirm_gate(state: GuestState, runtime: Runtime[GuestDeps]) -> dict[str, An
             update["pending_action"] = None
         if decision == "unclear":
             update["clarifications_in_a_row"] = int(state.get("clarifications_in_a_row") or 0) + 1
+        elif decision == "other":
+            pass  # the pending action stays; the coordinator re-plans this message (§5.2)
         else:
             update["clarifications_in_a_row"] = 0
         obs.update(output={"decision": decision})
@@ -991,7 +999,7 @@ def reask(state: GuestState, runtime: Runtime[GuestDeps]) -> dict[str, Any]:
     """The reply was unclear: ask again and wait at the gate (a clarification, BR-40)."""
     if int(state.get("clarifications_in_a_row") or 0) >= MAX_CLARIFICATIONS:
         return request_handoff("clarification_loop")
-    return {"messages": [{"role": "assistant", "content": REASK}]}
+    return _reply(state, REASK, "reask")
 
 
 @_traced("execute")
@@ -1104,7 +1112,7 @@ def route_after_quote(state: GuestState) -> str:
 def route_after_propose(state: GuestState) -> str:
     if _handoff_requested(state):
         return "handoff"
-    return "confirm_gate" if state.get("pending_action") else "__end__"
+    return "__gate__" if state.get("pending_action") else "__end__"
 
 
 def route_after_confirm(state: GuestState) -> str:
@@ -1116,11 +1124,12 @@ def route_after_confirm(state: GuestState) -> str:
         "expired": "check_and_quote",
         "no": "result",
         "change": "extract_details",
+        "other": "__replan__",
     }.get(str(decision), "reask")
 
 
 def route_after_reask(state: GuestState) -> str:
-    return "handoff" if _handoff_requested(state) else "confirm_gate"
+    return "handoff" if _handoff_requested(state) else "__gate__"
 
 
 def route_after_execute(state: GuestState) -> str:
@@ -1150,7 +1159,9 @@ NODES: dict[str, Callable[..., dict[str, Any]]] = {
     "result": result,
 }
 
-# node -> (router, targets). "__end__" means "the workflow is done for this turn".
+# node -> (router, targets). Placeholders, mapped by add_workflow: "__end__" = the workflow is
+# done for this turn; "__gate__" = a read-back is ready, wait for the guest's answer;
+# "__replan__" = at the gate the guest asked about something else.
 EDGES: dict[str, tuple[Callable[[GuestState], str], list[str]]] = {
     "classify_task": (route_after_classify, ["extract_details", "result", "handoff"]),
     "extract_details": (route_after_extract, ["check_missing", "handoff"]),
@@ -1161,31 +1172,47 @@ EDGES: dict[str, tuple[Callable[[GuestState], str], list[str]]] = {
     "ask_for_details": (route_after_ask, ["handoff", "__end__"]),
     "verify_identity": (route_after_verify, ["check_and_quote", "handoff", "__end__"]),
     "check_and_quote": (route_after_quote, ["propose", "handoff", "__end__"]),
-    "propose": (route_after_propose, ["confirm_gate", "handoff", "__end__"]),
+    "propose": (route_after_propose, ["__gate__", "handoff", "__end__"]),
     "confirm_gate": (
         route_after_confirm,
-        ["execute", "check_and_quote", "result", "extract_details", "reask", "handoff"],
+        [
+            "execute",
+            "check_and_quote",
+            "result",
+            "extract_details",
+            "reask",
+            "handoff",
+            "__replan__",
+        ],
     ),
-    "reask": (route_after_reask, ["confirm_gate", "handoff"]),
+    "reask": (route_after_reask, ["__gate__", "handoff"]),
     "execute": (route_after_execute, ["result", "check_and_quote", "handoff", "__end__"]),
 }
 ENTRY = ["classify_task", "extract_details"]
 
 
-def add_workflow(graph: StateGraph[Any, Any, Any, Any], *, end: str) -> None:
+def add_workflow(
+    graph: StateGraph[Any, Any, Any, Any],
+    *,
+    end: str,
+    gate: str = "confirm_gate",
+    replan: str | None = None,
+) -> None:
     """Add the workflow's nodes and code-decided edges to ``graph``.
 
     The workflow's nodes live in the graph they are added to (not a compiled subgraph), so its
     state updates go through the same reducers once and ``interrupt()`` pauses the whole
-    conversation. ``end`` is where a finished turn goes (``output_guard`` in the guest graph);
-    the graph must already have a ``handoff`` node. Enter with :func:`route_start`.
+    conversation. ``end`` is where a finished task goes (``execute_plan`` in the guest graph);
+    ``gate`` is where a ready read-back goes (the guest graph sends it through the responder
+    and output guard first, then to ``confirm_gate``); ``replan`` is where a gate answer about
+    something else goes (``load_context``, then the coordinator; default ``end``). The graph
+    must already have a ``handoff`` node. Enter with :func:`route_start`.
     """
+    names = {"__end__": end, "__gate__": gate, "__replan__": replan or end}
     for name, fn in NODES.items():
         graph.add_node(name, fn)
     for name, (router, targets) in EDGES.items():
-        graph.add_conditional_edges(
-            name, router, {t: (end if t == "__end__" else t) for t in targets}
-        )
+        graph.add_conditional_edges(name, router, {t: names.get(t, t) for t in targets})
     graph.add_edge("result", end)
 
 

@@ -90,7 +90,7 @@ HANDOFF = {"handoff": {"pending": True, "reason": "agent_error"}}
         (r.route_after_quote, st(draft={"status": "quoted"}), "propose"),
         (r.route_after_quote, st(draft={"status": "unavailable"}), "__end__"),
         (r.route_after_quote, st(**HANDOFF), "handoff"),
-        (r.route_after_propose, st(pending_action={"action": "x"}), "confirm_gate"),
+        (r.route_after_propose, st(pending_action={"action": "x"}), "__gate__"),
         (r.route_after_propose, st(pending_action=None), "__end__"),
         (r.route_after_confirm, st(draft={"confirm": "yes"}), "execute"),
         (r.route_after_confirm, st(draft={"confirm": "expired"}), "check_and_quote"),
@@ -98,7 +98,7 @@ HANDOFF = {"handoff": {"pending": True, "reason": "agent_error"}}
         (r.route_after_confirm, st(draft={"confirm": "change"}), "extract_details"),
         (r.route_after_confirm, st(draft={"confirm": "unclear"}), "reask"),
         (r.route_after_confirm, st(**HANDOFF), "handoff"),
-        (r.route_after_reask, st(), "confirm_gate"),
+        (r.route_after_reask, st(), "__gate__"),
         (r.route_after_reask, st(**HANDOFF), "handoff"),
         (r.route_after_execute, st(draft={"status": "done"}), "result"),
         (r.route_after_execute, st(draft={"confirm": "expired"}), "check_and_quote"),
@@ -114,7 +114,13 @@ def test_ac18_every_transition_is_decided_by_code(router: Any, state: Any, expec
 
 def test_ac18_edges_cover_every_router_target() -> None:
     for node, (_router, targets) in r.EDGES.items():
-        assert node in r.NODES and set(targets) <= {*r.NODES, "handoff", "__end__"}, node
+        assert node in r.NODES and set(targets) <= {
+            *r.NODES,
+            "handoff",
+            "__end__",
+            "__gate__",
+            "__replan__",
+        }, node
     assert set(r.NODES) - set(r.EDGES) == {"result"}  # result always ends the turn
 
 

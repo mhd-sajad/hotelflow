@@ -31,6 +31,7 @@ NOTEBOOKS = [
     "03_rag_upgrade.ipynb",
     "04_extras_contracts.ipynb",
     "05_reservation.ipynb",
+    "06_coordinator.ipynb",
 ]
 
 SETUP = """\

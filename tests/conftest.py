@@ -294,7 +294,7 @@ def guest(
     """
     from hotelflow.agents.state import GuestDeps
     from hotelflow.llm.gateway import LLMGateway
-    from tests.fakes import WorkflowLLM
+    from tests.fakes import HashEmbedder, WorkflowLLM
 
     monkeypatch.setenv("RESERVATION_PHRASING", "template")
 
@@ -306,6 +306,7 @@ def guest(
             gateway=LLMGateway(provider="groq", model="fake", client=llm, max_retries=0),
             engine=app_engine,
             now=now,
+            embedder=HashEmbedder(),
         )
         return Guest(hotel=h, llm=llm, deps=deps)
 

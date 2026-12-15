@@ -103,7 +103,7 @@ def test_s57_unknown_conversation_id_starts_a_new_one(guest) -> None:  # type: i
 def test_budget_carries_over_between_turns(guest) -> None:  # type: ignore[no-untyped-def]
     g = guest()
     t1 = _book_turn(g)
-    assert t1.state["llm_calls"] == 2
+    assert t1.state["llm_calls"] == 3  # coordinator, classify, extract
     g.llm.push("ConfirmReply", {"decision": "unclear"})
     t2 = g.say("maybe, let me think")
-    assert t2.state["llm_calls"] == 3
+    assert t2.state["llm_calls"] == 4
