@@ -28,7 +28,8 @@ export function AgentPage() {
     setBusy(true)
     setError(null)
     try {
-      const r = await api.managerChat(slug, token, m)
+      const history = messages.map((x) => ({ role: x.role === 'me' ? ('user' as const) : ('assistant' as const), content: x.text }))
+      const r = await api.managerChat(slug, token, m, history)
       setMessages((x) => [...x, { role: 'agent', text: r.reply }])
     } catch (e) {
       handleError(e)

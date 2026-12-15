@@ -1,7 +1,7 @@
 # Code map
 
 Every backend file → its job → what it calls → what calls it (SPEC §17.1 step 4). Updated in every
-pull request that adds or changes a file. State: Day 4 (reservation workflow, guest graph, state,
+pull request that adds or changes a file. State: Day 5 API (tenant resolver, sign-up, login, guest chat, manager portal, documents, housekeeping view, live WebSocket; see "API request (Day 5)") on top of Day 4 (reservation workflow, guest graph, state,
 sessions, confirm gate and idempotency, hand-off, guards; see "Guest turn (Day 4)") on top of Day 3A (RAG upgrade: §7.1 ingestion stages, document
 versions, §7.2 metadata, topic filter, manager-FAQ precedence, Level 1–2 evals) on top of Day 2
 (PR 4: RAG, coverage check, concierge, LLM gateway, tracing).
@@ -130,6 +130,36 @@ flowchart TD
     EX --> RS --> EP
 ```
 
+## API request (Day 5)
+
+`hotelflow/api/` is the only door from the browser. The hotel comes from the URL slug (guest) or the
+JWT (staff), never from a body (SEC-01). Guest chat calls the same `handle_message()` as the evals.
+
+```mermaid
+flowchart TD
+    B["browser"] -->|"GET /api/hotels"| PU["api/routes/public.py"]
+    PU -->|"hotelflow_listed_hotels()"| LK[("SECURITY DEFINER lookups<br/>migration 0005, owner hotelflow_lookup")]
+    B -->|"/api/{hotel}/…"| GH["api/deps.py guest_hotel()<br/>slug → hotelflow_hotel_by_slug()"]
+    GH --> LK
+    B -->|"POST /api/signup, /api/login"| AU["api/routes/auth.py<br/>rate limit per IP"]
+    AU -->|"hotelflow_user_for_login()"| LK
+    AU -->|"argon2, JWT {sub, hid, slug, role, exp}"| SEC["api/security.py"]
+    AU -->|"signup: tenant_session(new id)<br/>hotel + manager in one transaction"| DB[("Postgres (RLS)")]
+    GH --> CH["api/routes/chat.py<br/>rate limit per IP + conversation"]
+    CH -->|"GuestDeps(ToolContext(hotel_id, guest))"| HM["agents/session.py handle_message()"]
+    HM -->|"TurnResult (reply, path, state)"| CV["api/chat_view.py<br/>read-back, Yes/No, confirmation,<br/>hand-off, room cards"]
+    CV -->|"summary_by_reference (this turn's write)"| BK["tools/booking.py"]
+    CV --> R(["ChatResponse (SPEC §8.1)"])
+    ST["api/routes/manager.py, documents.py,<br/>housekeeping.py"] -->|"api/deps.py manager()/any_staff():<br/>JWT hid + slug must match → else 404"| SEC
+    ST -->|"tenant_session(hid) + audit_log (manager)"| DB
+    ST -->|"rows → shapes, phones masked"| VW["api/views.py"]
+    ST -->|"upload: background job"| ING["rag/ingest.py process_pdf()<br/>rag/coverage.py"]
+    ST -->|"photos"| MD["api/media.py (Pillow → media/)"]
+    ST -->|"manager chat"| MA["agents/manager.py (agents thread)"]
+    DB -. "trigger: pg_notify('hotelflow_live', ids)" .-> HUB["api/live.py LiveHub<br/>LISTEN, re-read under RLS"]
+    HUB -->|"only sockets of that hotel"| WS["api/routes/live.py<br/>WS /api/{hotel}/live (bearer subprotocol)"]
+```
+
 ## Files
 
 ### `hotelflow/llm/` — model calls, tracing, prompts
@@ -160,7 +190,7 @@ flowchart TD
 | `context.py` | `ToolContext` (hotel_id, role, conversation_id, channel), built by code. | — | every tool, `rag/*`, `agents/concierge.py` |
 | `rag.py` | Concierge tools: `CONCIERGE_TOOLS` (LLM-visible schemas, no hotel/role), `search_hotel_docs` (query, optional checklist `topic`), `get_hotel_rules`, `get_room_types`, `get_extras` (Day 4), dispatcher `run_concierge_tool` (typed errors, Langfuse tool span, `tool_calls` row). | `rag/retrieve.py`, `rag/topics.py`, `tools/booking.py`, `guards/pii.py`, `db/session.py`, `llm/tracing.py` | `agents/concierge.py` |
 | `contracts.py` | Day 3B. Every tool's contract (SPEC §5.9): input models (LLM-visible fields only, `extra="forbid"`), output models, `ToolError` with the closed `ErrorCode` list, `TOOL_CONTRACTS` registry (users, kind, LLM-callable, errors, rules, implementing function), `invoke()` (validate → run → only declared outputs/errors; Langfuse tool span). | `tools/booking_rules.py`, `tools/context.py`, `llm/tracing.py`; `tools/booking.py` (looked up by name in `invoke`) | `tools/booking.py` (all its models), `tests/unit/test_contracts.py`, notebook 04; Day 4 reservation workflow (`invoke`, `PendingAction`) |
-| `booking.py` | Booking engine: read tools (`get_hotel_rules`, `get_room_types`, `get_extras`, `check_availability`, `get_price_quote`, `find_booking`), read-backs (`quote_booking`, `quote_change`, `quote_extend`, `quote_cancel`) and the writes only the confirm gate may call. Day 3B: prices extras (BR-70..BR-73) and stores them in `booking_extras`, total = room + extras. Day 4: writes take `idempotency_key` + `expires_at`; a repeat key returns the first result (booking row or the audit row's stored result), checked before expiry. | `tools/contracts.py`, `tools/booking_rules.py`, `db/session.py`, `db/models.py` | `tools/rag.py` (`get_hotel_rules`, `get_room_types`, `get_extras`, `BookingError`); `tools/contracts.py` (`invoke`); `tools/proposals.py`; `agents/reservation.py` (`execute`) |
+| `booking.py` | Booking engine: read tools (`get_hotel_rules`, `get_room_types`, `get_extras`, `check_availability`, `get_price_quote`, `find_booking`), read-backs (`quote_booking`, `quote_change`, `quote_extend`, `quote_cancel`) and the writes only the confirm gate may call. Day 3B: prices extras (BR-70..BR-73) and stores them in `booking_extras`, total = room + extras. Day 4: writes take `idempotency_key` + `expires_at`; a repeat key returns the first result (booking row or the audit row's stored result), checked before expiry. Day 5: `summary_by_reference` (code only, not a tool) for the chat confirmation card. | `tools/contracts.py`, `tools/booking_rules.py`, `db/session.py`, `db/models.py` | `tools/rag.py` (`get_hotel_rules`, `get_room_types`, `get_extras`, `BookingError`); `tools/contracts.py` (`invoke`); `tools/proposals.py`; `agents/reservation.py` (`execute`); `api/chat_view.py` |
 | `proposals.py` | Day 4. `propose_booking/change/extend/cancel`: quote via `booking.quote_*`, then a `PendingAction` with a fresh `idempotency_key`, `expires_at` = now + 10 min and the read-back text. Writes nothing. | `tools/booking.py`, `tools/readback.py`, `tools/contracts.py` | `tools/contracts.py` (`invoke`), `agents/reservation.py` (`propose`) |
 | `readback.py` | Day 4. Code-built guest texts: read-backs (each extra with its price, old vs new total, `dropped_extras` note; BR-72–74), confirmations, lookup text, `fact_tokens()` (₹ amounts, references, dates) for the phrasing check. | `tools/contracts.py` (models) | `tools/proposals.py`, `agents/reservation.py` |
 | `alerts.py` | Day 4. `create_alert` (BR-41): one open alert per conversation and reason (lock + partial unique index), summary with phones masked, `audit_log` + `tool_calls` rows. | `tools/contracts.py`, `db/session.py`, `db/models.py`, `guards/pii.py` | `tools/contracts.py` (`invoke`), `agents/handoff.py` |
@@ -199,13 +229,33 @@ flowchart TD
 | `migrations/versions/0002_extras.py` | Day 3B: `extras` and `booking_extras` tables, composite FKs, `total_price = unit_price × quantity` check, forced RLS, grants (no DELETE on `extras`). | — | Alembic |
 | `migrations/versions/0003_doc_versions.py` | Document versions (§7.1): `documents.content_hash`/`error`/`page_count`, `superseded` status, live-hash unique index, unique version per document; `doc_chunks` §7.2 metadata (`document_version`, `section_number`, `page`, `topic_tags` + GIN index, `language`). | — | Alembic |
 | `migrations/versions/0004_sessions_idempotency.py` | Day 4: `bookings.idempotency_key` (unique per hotel), `messages.client_message_id` (unique per conversation), conversation fields, audit-log key index, one open alert per reason, the LangGraph checkpoint tables with RLS through `conversations`. | — | Alembic |
+| `migrations/versions/0005_api_lookups.py` | Day 5: role `hotelflow_lookup` (NOLOGIN, column grants + read-only `lookup_read` policies), the three `SECURITY DEFINER` lookups (slug, login, listed hotels), `pg_notify` live triggers on bookings, alerts, documents, conversations. | — | Alembic |
 | `seed/` | Two demo hotels, rooms, bookings and extras (some bookings with breakfast); adds missing extras to existing demo hotels; the demo PDFs and their answer key. | `db/*`, `tools/booking_rules.py` | CLI, `rag/ingest.py` (`demo_hotel_id`), evals, notebooks |
 
 ### `hotelflow/api/`
 
 | File | Job | Calls | Called by |
 |---|---|---|---|
-| `main.py` | FastAPI app with `/health` (routes arrive Day 5). | — | Uvicorn |
+| `main.py` | `create_app()`: error shape, CORS, upload size limit, `/health`, `/ready` (DB + migration 0005), routers, `/media` static folder; lifespan starts the live hub (`LIVE_UPDATES`). | `api/errors.py`, `api/deps.py`, `api/routes/*`, `api/settings.py` | Uvicorn, tests, notebook 06 |
+| `settings.py` | Day 5. `ApiSettings` from env: `JWT_SECRET` (random per process if unset), `JWT_TTL_MINUTES`, `CORS_ORIGINS`, rate limits, `TRUSTED_PROXY`, reserved slugs. | — | `api/deps.py`, `api/routes/auth.py`, `api/main.py` |
+| `security.py` | Day 5. SEC-06: argon2id `hash_password`/`verify_password` (dummy hash for unknown users), HS256 `create_token`/`decode_token` (`StaffClaims`). | `api/settings.py` | `api/routes/auth.py`, `api/deps.py` |
+| `errors.py` | Day 5. `ApiError` → `{code, message}`; unexpected errors → plain 500. | — | every route, `api/main.py` |
+| `ratelimit.py` | Day 5. SEC-07: in-process sliding one-minute window per key. | — | `api/deps.py` |
+| `deps.py` | Day 5. Tenant resolver (`guest_hotel`: slug → `hotelflow_hotel_by_slug`), staff auth (`manager`, `any_staff`: JWT, slug must be the token's hotel, role), engine/gateway/settings providers, `limit()`. | `api/security.py`, `api/settings.py`, `api/ratelimit.py`, `db/session.py`, `llm/gateway.py` | `api/routes/*` |
+| `schemas.py` | Day 5. Request/response models (names as `web/src/api/types.ts`): public, auth, chat (§8.1 cards). Money as decimal strings; request bodies forbid unknown fields (no `hotel_id`). | `api/deps.py`, `api/security.py` | `api/routes/*`, `api/chat_view.py` |
+| `chat_view.py` | Day 5. `build_response()`: turn state → `ChatResponse` (read-back + Yes/No while paused at `confirm_gate`, confirmation card from this turn's write in `tool_log`, hand-off, room types named in the reply, reply message id). | `agents/session.py` (`TurnResult`), `tools/booking.py` (`summary_by_reference`), `db/*` | `api/routes/chat.py` |
+| `routes/public.py` | Day 5. `GET /api/hotels` (listed-hotels lookup), `GET /api/{hotel}/public` (room cards). | `api/deps.py`, `db/*` | `api/main.py` |
+| `routes/auth.py` | Day 5. `POST /api/signup` (hotel + manager in one tenant transaction, 409 on taken slug/email), `POST /api/login` (login lookup + argon2, one 401 for every failure). | `api/deps.py`, `api/security.py`, `db/*` | `api/main.py` |
+| `schemas_manager.py` | Day 5. Staff request/response models (settings, inventory, grid, bookings with `phone_masked`, conversations, alerts, dashboard, documents, coverage, manager chat, housekeeping). | `api/schemas.py` | `api/routes/manager.py`, `documents.py`, `housekeeping.py`, `api/views.py` |
+| `views.py` | Day 5. Rows → staff shapes inside a tenant session: hotel rules/today, night range, `bookings_out` (local dates, masked phone, extras lines), `room_grid` (AC-13), conversation/alert/document views, `tool_call_view` (one-line actions from `tool_calls`, BR-43). | `tools/booking.py`, `tools/booking_rules.py`, `db/models.py` | staff routes, `api/live.py` |
+| `bodylimit.py` | Day 5. ASGI middleware: refuses an oversized document or photo upload (413) from its `Content-Length` before the body is read. | `api/media.py`, `rag/ingest.py` (limits) | `api/main.py` |
+| `media.py` | Day 5. Room-type photo: decode with Pillow, JPEG/PNG/WebP ≤ 5 MB, ≤ 40 MP checked from the header before decoding, resize ≤ 1600 px, WebP under `MEDIA_DIR`, URL `/media/rooms/<random>.webp`. | `api/errors.py` | `api/routes/manager.py`, `api/main.py` (static mount) |
+| `live.py` | Day 5. `LiveHub`: one `LISTEN hotelflow_live` connection, re-reads each notified row under the hotel's RLS (`build_event`) and sends it to that hotel's sockets only. | `api/views.py`, `db/*` | `api/main.py` (lifespan), `api/routes/live.py` |
+| `routes/manager.py` | Day 5. Settings, room types (+ photo), rooms, extras, room grid, bookings (filters, check-in/out, cancel), conversations (+ actions and transcript), alerts (status moves), dashboard, manager chat; `audit()` helper. | `api/views.py`, `api/media.py`, `api/deps.py`, `agents/manager.py` (lazy) | `api/main.py`, `api/routes/documents.py` (`audit`) |
+| `routes/documents.py` | Day 5. Upload (duplicate check, register, background `process_pdf`), archive (`ready` → `superseded`, coverage re-run), coverage GET/PUT (`save_manager_answers`). | `rag/ingest.py`, `rag/coverage.py`, `rag/embed.py`, `api/views.py` | `api/main.py` |
+| `routes/housekeeping.py` | Day 5. `GET …/housekeeping/today`: rooms tonight, departures, arrivals by room number; any staff role; no guest details. | `api/views.py` | `api/main.py` |
+| `routes/live.py` | Day 5. `WS /api/{hotel}/live`: token from the `bearer` subprotocol, manager of that hotel only (else close 1008), registers the socket with the hub. | `api/deps.py`, `api/live.py` | `api/main.py` |
+| `routes/chat.py` | Day 5. `POST /api/{hotel}/chat` → `handle_message()` → `build_response()`; `POST …/chat/{id}/end` → `end_conversation()`. | `agents/session.py`, `api/chat_view.py`, `api/deps.py` | `api/main.py` |
 
 ### Outside the package
 
@@ -229,6 +279,10 @@ flowchart TD
 | `notebooks/08_coordinator.ipynb` | Day 5. The plan model and its code rules, the graph, a two-intent message with a condition, a question while a read-back waits, a condition that does not hold, smalltalk, the responder's fact check. | `agents/*`, `db/*`, `llm/*` |
 | `tests/unit/test_reservation_nodes.py`, `test_state.py`, `test_dates.py`, `test_readback.py`, `test_guards.py`, `test_idempotent_writes.py`, `test_alerts.py`, `test_agent_cases.py` | Day 4 unit tests: routers and transitions, SPEC §5.6 fields, dates, read-back wording, guards, idempotent writes, alerts, the eval case file. | the matching modules |
 | `tests/integration/test_reservation_flows.py`, `test_ac15_idempotency.py`, `test_sessions.py`, `test_agent_case_setup.py`; `tests/security/test_session_isolation.py`; `tests/concurrency/test_ac15_same_key.py` | Day 4: every flow through the real graph and DB on a scripted LLM, AC-15 repeats, sessions, checkpoint isolation, concurrent same-key writes. | `agents/session.py`, `tools/*` |
+| `notebooks/07_manager_api.ipynb` | Day 5. Manager portal through `TestClient` in a scratch hotel: token, settings, inventory, room grid before/after a booking, bookings with masked phones, front-desk actions + audit rows, alerts, dashboard, documents (upload, duplicate, archive), housekeeping view, live WebSocket event. No model calls. | `api/*`, `db/scratch.py` |
+| `tests/integration/test_api_manager.py`, `tests/security/test_api_manager_isolation.py` | Day 5: every staff route; photos; background ingestion (offline models); housekeeping without guest details; other hotels' ids are 404 on every route; live feed only sends own-hotel events, refuses bad tokens. | `api/*` |
+| `notebooks/06_api.ipynb` | Day 5. The API through `TestClient` in a scratch hotel: lookups, public routes, sign-up + JWT, login failures, token on another hotel's URL, chat read-back → yes → repeated id, end, rate limits. | `api/*`, `db/scratch.py` |
+| `tests/unit/test_api_security.py`, `tests/integration/test_api_guest.py`, `tests/security/test_api_isolation.py` | Day 5: passwords, tokens, limits, schemas; public, sign-up, login, chat cards (handle_message stubbed with real-tool state), end; lookups' privileges and cross-hotel API checks (AC-05 API part). | `api/*`, `tools/*` |
 | `tests/unit/test_coordinator.py`, `tests/integration/test_coordinator_flows.py` | Day 5: plan rules, routing, responder fact check; two-task turns with and without the condition, smalltalk, hand-off task, invalid plan, deferred second reservation, a question at the confirm gate (AC-14, AC-18). | `agents/coordinator.py`, `agents/responder.py`, `agents/session.py` |
 | `notebooks/smoke.py` | CI smoke run of the review notebooks on `OfflineLLM` + `HashEmbedder` (no real model calls). | the notebooks, `tests/fakes.py` |
 | `tests/fakes.py` | Test doubles: `ScriptedLLM` (fake model client), `OfflineLLM` (answers anything offline, for the notebook smoke run), `HashEmbedder` (offline embeddings). | — |
@@ -238,8 +292,10 @@ flowchart TD
 
 React + Vite + TypeScript, Tailwind v4, shadcn/ui-style components (SPEC §11). Every page talks
 to one typed interface, `HotelFlowApi`; `src/api/index.ts` picks the implementation with one
-switch, `VITE_API_MODE` (`mock`, the default, or `http`). Pages never import `http.ts` or
-`mock/` directly, so wiring the FastAPI routes on Day 5/6 changes no page.
+switch, `VITE_API_MODE` (`http`, the default since Day 5, or `mock`). Pages never import `http.ts`
+or `mock/` directly. The housekeeping page is `pages/housekeeping/HousekeepingPage.tsx`
+(`/{hotel}/housekeeping`, `getHousekeepingToday`); the Vite dev server proxies `/api` (with
+WebSocket) and `/media` (uploaded room photos) to :8000.
 
 ```mermaid
 flowchart LR

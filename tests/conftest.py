@@ -314,3 +314,75 @@ def guest(
         return Guest(hotel=h, llm=llm, deps=deps)
 
     return _make
+
+
+# --------------------------------------------------------------------------- Day 5: API
+
+API_SECRET = "test-secret-0123456789-0123456789-0123456789"  # noqa: S105 (test only)
+PASSWORD = "correct horse battery"  # noqa: S105 (test only)
+
+
+@pytest.fixture
+def api_settings() -> Any:
+    from hotelflow.api.settings import ApiSettings
+
+    return ApiSettings(jwt_secret=API_SECRET, rate_limit_per_min=0, auth_rate_limit_per_min=0)
+
+
+@pytest.fixture
+def api(app_engine: Engine, owner_engine: Engine, api_settings: Any) -> Iterator[Any]:
+    """A TestClient on the real app, app-role engine, fixed JWT secret, no rate limits.
+
+    Hotels made through ``POST /api/signup`` are deleted afterwards (``api.signed_up``).
+    """
+    from fastapi.testclient import TestClient
+
+    from hotelflow.api.deps import get_engine
+    from hotelflow.api.main import create_app
+    from hotelflow.api.ratelimit import limiter
+    from hotelflow.api.settings import get_settings
+
+    app = create_app()
+    app.dependency_overrides[get_engine] = lambda: app_engine
+    app.dependency_overrides[get_settings] = lambda: api_settings
+    limiter.reset()
+    client = TestClient(app)
+    client.app_ref = app  # type: ignore[attr-defined]
+    client.signed_up = []  # type: ignore[attr-defined]
+    yield client
+    limiter.reset()
+    for hotel_id in client.signed_up:  # type: ignore[attr-defined]
+        with tenant_session(hotel_id, owner_engine, allow_owner=True) as s:
+            s.execute(delete(Hotel).where(Hotel.id == hotel_id))
+
+
+@pytest.fixture
+def staff_user(owner_engine: Engine) -> Callable[..., str]:
+    """``staff_user(hotel, role="manager") -> email``: a user with PASSWORD (deleted with the
+    hotel)."""
+    from hotelflow.api.security import hash_password
+    from hotelflow.db.models import User
+
+    def _make(hotel: HotelFixture, role: str = "manager") -> str:
+        email = f"{role}-{uuid.uuid4().hex[:10]}@example.test"
+        with tenant_session(hotel.id, owner_engine, allow_owner=True) as s:
+            s.add(
+                User(
+                    hotel_id=hotel.id, email=email, password_hash=hash_password(PASSWORD), role=role
+                )
+            )
+        return email
+
+    return _make
+
+
+@pytest.fixture
+def staff_headers(api_settings: Any) -> Callable[..., dict[str, str]]:
+    """``staff_headers(hotel, role="manager")``: an Authorization header with a fresh JWT."""
+    from hotelflow.api.security import StaffClaims, create_token
+
+    def _make(hotel: HotelFixture, role: str = "manager") -> dict[str, str]:
+        claims = StaffClaims(uuid.uuid4(), hotel.id, hotel.slug, role, f"{role}@example.test")  # type: ignore[arg-type]
+        return {"Authorization": f"Bearer {create_token(claims, api_settings)}"}
+
+    return _make

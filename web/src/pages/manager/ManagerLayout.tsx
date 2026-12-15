@@ -15,7 +15,7 @@ import {
   Settings,
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { Link, NavLink, Outlet, useParams } from 'react-router'
+import { Link, Navigate, NavLink, Outlet, useParams } from 'react-router'
 import { api, API_MODE, ApiError, type LiveEvent } from '@/api'
 import { MockBanner } from '@/components/MockBanner'
 import { Monogram } from '@/components/Monogram'
@@ -45,6 +45,8 @@ export function ManagerLayout() {
   const { session, signOut } = useAuth()
 
   if (!session || session.hotel_slug !== slug) return <Login slug={slug} />
+  // Housekeeping staff have their own read-only page; the API refuses them here anyway (403).
+  if (session.role !== 'manager') return <Navigate to={`/${slug}/housekeeping`} replace />
   return <Portal slug={slug} token={session.access_token} email={session.email} signOut={signOut} />
 }
 
@@ -74,9 +76,9 @@ function Portal({ slug, token, email, signOut }: { slug: string; token: string; 
       if (e.type === 'booking' && e.booking.channel === 'chat' && e.booking.status === 'confirmed') {
         setToast(`New chat booking ${e.booking.reference}: room ${e.booking.room_number}`)
       }
-    })
+    }, signOut) // the server closes the feed when the login expires: sign in again
     return off
-  }, [slug, token])
+  }, [slug, token, signOut])
 
   useEffect(() => {
     if (!toast) return
@@ -165,7 +167,8 @@ function Portal({ slug, token, email, signOut }: { slug: string; token: string; 
   )
 }
 
-function Login({ slug }: { slug: string }) {
+/** Staff sign-in for the manager portal and the housekeeping page (same login, role from the JWT). */
+export function Login({ slug, title = 'Manager sign-in' }: { slug: string; title?: string }) {
   const { signIn } = useAuth()
   const demo = API_MODE === 'mock' && (slug === 'sunrise-inn' || slug === 'lakeview-retreat')
   const [email, setEmail] = useState(demo ? `manager@${slug}.demo` : '')
@@ -198,7 +201,7 @@ function Login({ slug }: { slug: string }) {
         <Card className="w-full max-w-sm">
           <CardHeader>
             <div className="flex items-center justify-between">
-              <CardTitle>Manager sign-in</CardTitle>
+              <CardTitle>{title}</CardTitle>
               <ThemeToggle />
             </div>
             <CardDescription>

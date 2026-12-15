@@ -1,6 +1,6 @@
 /**
- * `HotelFlowApi` over HTTP: the FastAPI routes of SPEC §8. Not used until the API exists
- * (Day 5/6); switch with `VITE_API_MODE=http` (see `index.ts`).
+ * `HotelFlowApi` over HTTP: the FastAPI routes of SPEC §8 (`hotelflow/api/`). Switch with
+ * `VITE_API_MODE=http` (see `index.ts`); the Vite dev server proxies `/api` and `/media` to :8000.
  */
 import { ApiError, type HotelFlowApi } from './client'
 import type { ApiErrorBody, BookingFilter, LiveEvent } from './types'
@@ -101,14 +101,22 @@ export const httpApi: HotelFlowApi = {
   listDocuments: (slug, token) => request(`${h(slug)}/documents`, { token }),
   uploadDocument: (slug, token, file) =>
     request(`${h(slug)}/documents`, { method: 'POST', token, body: upload(file) }),
+  archiveDocument: (slug, token, id) =>
+    request(`${h(slug)}/documents/${id}/archive`, { method: 'POST', token }),
   getCoverage: (slug, token) => request(`${h(slug)}/documents/coverage`, { token }),
   saveCoverageAnswers: (slug, token, answers) =>
     request(`${h(slug)}/documents/coverage`, { method: 'PUT', token, json: { answers } }),
 
-  managerChat: (slug, token, message) =>
-    request(`${h(slug)}/manager/chat`, { method: 'POST', token, json: { message } }),
+  managerChat: (slug, token, message, history = []) =>
+    request(`${h(slug)}/manager/chat`, {
+      method: 'POST',
+      token,
+      json: { message, history: history.slice(-20) },
+    }),
 
-  subscribeLive(slug, token, onEvent) {
+  getHousekeepingToday: (slug, token) => request(`${h(slug)}/housekeeping/today`, { token }),
+
+  subscribeLive(slug, token, onEvent, onExpired) {
     // Browsers can't set headers on a WebSocket, so the JWT goes as a subprotocol value.
     const origin = BASE || window.location.origin
     const url = `${origin.replace(/^http/, 'ws')}${h(slug)}/live`
@@ -118,7 +126,13 @@ export const httpApi: HotelFlowApi = {
     const connect = (delay: number) => {
       ws = new WebSocket(url, ['bearer', token])
       ws.onmessage = (m) => onEvent(JSON.parse(String(m.data)) as LiveEvent)
-      ws.onclose = () => {
+      ws.onclose = (e) => {
+        if (e.code === 1008) {
+          // login expired or refused: reconnecting with the same token can't work
+          closed = true
+          onExpired?.()
+          return
+        }
         if (!closed) retry = setTimeout(() => connect(Math.min(delay * 2, 30_000)), delay)
       }
     }

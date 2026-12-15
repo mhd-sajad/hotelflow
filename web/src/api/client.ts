@@ -24,10 +24,12 @@ import type {
   HotelListItem,
   HotelPublic,
   HotelSettings,
+  HousekeepingToday,
   IsoDate,
   LiveEvent,
   LoginRequest,
   ManagerChatResponse,
+  ManagerChatTurn,
   Room,
   RoomGrid,
   RoomInput,
@@ -96,12 +98,31 @@ export interface HotelFlowApi {
   updateAlert(slug: string, token: string, id: string, status: AlertStatus): Promise<Alert>
 
   listDocuments(slug: string, token: string): Promise<HotelDocument[]>
+  /** 202: the row is saved and processing runs in the background; poll `listDocuments`. */
   uploadDocument(slug: string, token: string, file: File): Promise<UploadResult>
+  /** A live document stops being used for answers (status becomes `superseded`). */
+  archiveDocument(slug: string, token: string, id: string): Promise<HotelDocument>
   getCoverage(slug: string, token: string): Promise<CoverageItem[]>
   saveCoverageAnswers(slug: string, token: string, answers: CoverageAnswer[]): Promise<CoverageItem[]>
 
-  managerChat(slug: string, token: string, message: string): Promise<ManagerChatResponse>
+  managerChat(
+    slug: string,
+    token: string,
+    message: string,
+    history?: ManagerChatTurn[],
+  ): Promise<ManagerChatResponse>
 
-  /** WS /api/{hotel}/live. Returns an unsubscribe function. */
-  subscribeLive(slug: string, token: string, onEvent: (e: LiveEvent) => void): () => void
+  // housekeeping or manager (JWT)
+  getHousekeepingToday(slug: string, token: string): Promise<HousekeepingToday>
+
+  /**
+   * WS /api/{hotel}/live. Returns an unsubscribe function. `onExpired` runs when the server
+   * closes the socket because the login expired or was refused (code 1008); no reconnect then.
+   */
+  subscribeLive(
+    slug: string,
+    token: string,
+    onEvent: (e: LiveEvent) => void,
+    onExpired?: () => void,
+  ): () => void
 }

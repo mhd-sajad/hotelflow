@@ -16,6 +16,11 @@ export const router = createBrowserRouter([
   { path: '/signup', hydrateFallbackElement: <Loading />, lazy: page(() => import('@/pages/signup/SignupWizard'), (m) => m.SignupWizard) },
   { path: '/:hotel', element: <GuestPage /> },
   {
+    path: '/:hotel/housekeeping',
+    hydrateFallbackElement: <Loading />,
+    lazy: page(() => import('@/pages/housekeeping/HousekeepingPage'), (m) => m.HousekeepingPage),
+  },
+  {
     path: '/:hotel/manager',
     hydrateFallbackElement: <Loading />,
     lazy: page(() => import('@/pages/manager/ManagerLayout'), (m) => m.ManagerLayout),

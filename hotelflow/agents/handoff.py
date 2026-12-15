@@ -121,7 +121,7 @@ def alert_summary(state: GuestState, reason: str) -> str:
 
 def tasks_not_run(state: GuestState) -> list[str]:
     """Goals of this turn's later plan tasks (and a waiting deferred booking request) that the
-    hand-off stops (SPEC v2.2 §5.3)."""
+    hand-off stops (SPEC v2.4 §5.3)."""
     plan = state.get("plan") or []
     i = int(state.get("current_task") or 0)
     results = state.get("task_results") or {}

@@ -156,3 +156,22 @@ describe('mock manager API', () => {
     await expect(mockApi.signup({ email: 'a@b.test', password: 'long-enough', hotel_name: 'X', slug: 'signup', timezone: 'UTC' })).rejects.toMatchObject({ status: 409 })
   })
 })
+
+describe('mock archive and housekeeping (same shapes as the API)', () => {
+  it('archives only a live document, which then stops being live', async () => {
+    const t = await token()
+    const live = (await mockApi.listDocuments(SLUG, t)).find((d) => d.status === 'ready')!
+    const archived = await mockApi.archiveDocument(SLUG, t, live.id)
+    expect(archived.status).toBe('superseded')
+    await expect(mockApi.archiveDocument(SLUG, t, live.id)).rejects.toMatchObject({ status: 409 })
+  })
+
+  it('shows rooms and moves by room number without guest names or phones (SEC-08)', async () => {
+    const t = await token()
+    const hk = await mockApi.getHousekeepingToday(SLUG, t)
+    expect(hk.rooms.length).toBeGreaterThan(0)
+    const text = JSON.stringify(hk)
+    expect(text).not.toMatch(/guest_name|phone/)
+    for (const m of [...hk.arrivals, ...hk.departures]) expect(m.room_number).toBeTruthy()
+  })
+})

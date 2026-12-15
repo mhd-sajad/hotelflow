@@ -27,6 +27,10 @@ dependencies = [
     # Day 3A: SPEC §7.1 stage 3 fallback extractor when pypdf fails (owner, 14 Dec)
     "pdfplumber==0.11.11",
     "langgraph-checkpoint-postgres==3.3.0",
+    "pyjwt==2.15.1",
+    "argon2-cffi==25.1.0",
+    "python-multipart==0.0.34",
+    "pillow==13.0.0",
 ]
 
 [dependency-groups]

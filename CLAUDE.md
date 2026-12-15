@@ -2,7 +2,7 @@
 
 Working rules for the coding agent. Read this first, every session.
 
-> v1.6, 15 Dec 2026. Matches SPEC.md v2.1.
+> v1.9, 15 Dec 2026. Matches SPEC.md v2.4.
 
 ## 1. Source of truth
 
@@ -33,7 +33,7 @@ Working rules for the coding agent. Read this first, every session.
 | Guardrails | Rule-based guards in `hotelflow/guards/` + Pydantic; local prompt-injection classifier via `transformers` (Day 5). Guardrails AI is not used (needs `openai<3`) |
 | Scheduler | APScheduler |
 | Frontend | React + Vite + TypeScript, Tailwind, shadcn/ui |
-| Infra | Docker Compose (api, web, db, langfuse, mlflow), GitHub Actions, Azure |
+| Infra | Docker Compose (api, web, db, langfuse, mlflow), GitHub Actions; Azure **after submission** (owner, 15 Dec) |
 
 Pin exact versions in `pyproject.toml` / `package.json`. Before adding a dependency, check its current docs (APIs for LangGraph, Langfuse, Guardrails AI and Ragas change often). Don't add libraries outside this table without a decision-log entry.
 
@@ -129,7 +129,7 @@ Each check is proved in one place. A check is green only when that proof passes 
 | AC-07 | Every finished conversation has a summary whose outcome matches the tool log | `tests/integration/` |
 | AC-08 | New hotel: signup → working chat in < 10 minutes | Demo checklist: timed manual run |
 | AC-09 | Every request traced in Langfuse with prompt version; ≥ 3 MLflow experiments with eval metrics | Demo checklist: Langfuse traces + MLflow experiments shown |
-| AC-10 | CI runs lint, unit, security, eval suites on every push; merge to `main` deploys to Azure; public URL serves both demo hotels | CI itself: `ci.yml` and `deploy.yml` runs, plus public-URL check on the demo checklist |
+| AC-10 | CI runs lint, unit, security, eval suites on every push. **After submission** (postponed, not dropped): merge to `main` deploys to Azure; public URL serves both demo hotels. For 17 Dec: one local command serves both demo hotels | CI itself: `ci.yml` runs; local run on the demo checklist. After submission: `deploy.yml` runs + public-URL check |
 | AC-11 | Every SPEC §9.4 target met: retrieval (hit@5, MRR, recall, no-answer), generation (faithfulness, relevancy, correctness, citations), application (task success, plan accuracy, tool-call correctness, hand-off, safety, idempotency) | `evals/` agent + Ragas suites with CI gates, logged to MLflow |
 | AC-12 | PDF with known gaps flags exactly those items missing; after manager answers, guest agent answers from the manager FAQ | `tests/integration/` (judge must be 100%) |
 | AC-13 | Room grid shows correct state of every room for any date; a chat booking turns its room red live | `tests/integration/` (incl. WebSocket update) |
@@ -151,8 +151,9 @@ Eval gates in CI: the targets in SPEC §9.4 (all three levels), plus coverage ju
 | 3 | Sun 13 Dec | RAG upgrade + extras + tool contracts: AC-11 (RAG part), AC-16 (engine), AC-17, AC-18 (contracts) |
 | 4 | Mon 14 Dec | Reservation workflow, state, sessions, idempotency: AC-01, AC-03, AC-05 (prompt part), AC-06 (backend), AC-15, AC-16 (agent part), AC-18 (workflow part) |
 | 5 | Tue 15 Dec | Coordinator, responder, summaries, manager agent, API: AC-05 (API part), AC-07, AC-14, AC-11 (agent part) |
-| 6 | Wed 16 Dec | Web, signup wizard, experiments, Docker, CI gates, Azure: AC-08, AC-09, AC-10, AC-12, AC-13 |
+| 6 | Wed 16 Dec | Web, signup wizard, experiments, CI gates, local demo (one command, seed, demo script, Groq switch); Docker images only if time is left: AC-08, AC-09, AC-10 (CI part), AC-12, AC-13 |
 | 7 | Thu 17 Dec (morning) | All P1 ACs green; test report, code map, demo backup; submission |
+| After | after 17 Dec | Hosting session: Docker images, Azure deployment, public URL: AC-10 (deploy part) |
 
 Day 3 and Day 4 also carry the schema migrations and the code-comment updates listed under SPEC §17.2.
 
@@ -182,7 +183,7 @@ Run the relevant tests after every change; run ruff + unit + security before eve
 
 ## 9. Git workflow
 
-- `main` deploys to Azure. Work on short branches (`feat/…`, `fix/…`) and open a PR into `main`. **The owner merges** when CI is green; the agent never merges.
+- After submission, `main` deploys to Azure (until then nothing deploys; the demo runs locally). Work on short branches (`feat/…`, `fix/…`) and open a PR into `main`. **The owner merges** when CI is green; the agent never merges.
 - Conventional commits referencing rule IDs: `feat(tools): propose_cancel with cutoff (BR-32)`.
 - Ask the owner before pushing, opening a PR, merging, or touching Azure resources.
 - Never commit secrets, `.env`, model weights, or uploaded guest PDFs beyond the two demo PDFs.

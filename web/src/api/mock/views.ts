@@ -1,6 +1,8 @@
 /** Turn mock rows into the API response shapes (what the FastAPI routes will return). */
 import { coversNight, hotelToday, overlaps } from '@/lib/dates'
 import type {
+  HousekeepingMove,
+  HousekeepingToday,
   Booking,
   BookingFilter,
   ConversationDetail,
@@ -115,5 +117,26 @@ export function dashboard(h: MockHotel, now: Date = new Date()): DashboardData {
       .slice(0, 6)
       .map(conversationSummary),
     missing_info_count: h.coverage.filter((c) => c.status === 'missing').length,
+  }
+}
+
+/** Housekeeping read-only view: rooms and today's moves by room number, no guest details. */
+export function housekeepingToday(h: MockHotel, now: Date = new Date()): HousekeepingToday {
+  const d = dashboard(h, now)
+  const grid = roomGrid(h, d.date)
+  const move = (b: Booking): HousekeepingMove => ({
+    room_number: b.room_number,
+    room_type: b.room_type,
+    status: b.status,
+    adults: b.adults,
+    children: b.children,
+  })
+  return {
+    date: d.date,
+    checkin_time: h.settings.checkin_time,
+    checkout_time: h.settings.checkout_time,
+    rooms: grid.rooms.map((r) => ({ room_id: r.room_id, number: r.number, floor: r.floor, room_type: r.room_type, state: r.state })),
+    departures: d.departures.map(move),
+    arrivals: d.arrivals.map(move),
   }
 }
