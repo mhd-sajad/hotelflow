@@ -63,6 +63,23 @@ DEFAULT_MODELS: dict[str, str] = {
 # Requests per minute per provider (``LLM_RPM_<PROVIDER>`` overrides; 0 = no throttle).
 # Groq: 10/min (owner, 15 Dec; free tier is 100 requests/day). NIM: "under 40".
 DEFAULT_RPM: dict[str, int] = {"groq": 10, "nim": 38}
+# Lower reasoning per provider, for short structured calls (owner, 15 Dec: cut Nemotron's
+# latency on classify/extract). NIM docs: enable_thinking=false answers directly;
+# reasoning_effort "low" is a shorter reasoning mode. Groq is left as it is (the demo model).
+REASONING_OPTIONS: dict[str, dict[str, dict[str, Any]]] = {
+    "nim": {
+        "off": {"chat_template_kwargs": {"enable_thinking": False}},
+        "low": {"reasoning_effort": "low"},
+    },
+}
+
+
+def fast_reasoning() -> str | None:
+    """``LLM_FAST_REASONING`` for classify/extract calls: off | low | full (= unchanged)."""
+    value = os.environ.get("LLM_FAST_REASONING", "off").strip().lower()
+    return None if value in ("", "full", "default") else value
+
+
 # Groq: wait for the token window to reset when fewer tokens than this are left this minute.
 MIN_TOKENS_LEFT = 1500
 # How long a provider rests after a 429 when the response gives no reset time.
@@ -570,6 +587,10 @@ class LLMGateway:
     def _send(route: Route, **kwargs: Any) -> tuple[Any, Any]:
         """One request. Real OpenAI clients go through ``with_raw_response`` for the headers."""
         client = route.get_client()
+        reasoning = kwargs.pop("_reasoning", None)
+        extra = REASONING_OPTIONS.get(route.provider, {}).get(reasoning or "")
+        if extra:
+            kwargs["extra_body"] = {**kwargs.get("extra_body", {}), **extra}
         if isinstance(client, openai.OpenAI):
             raw = client.chat.completions.with_raw_response.create(model=route.model, **kwargs)
             return raw.parse(), raw.headers
@@ -629,8 +650,13 @@ class LLMGateway:
         response_format: dict[str, Any] | None = None,
         temperature: float | None = None,
         name: str | None = None,
+        reasoning: str | None = None,
     ) -> ChatResult:
-        """One logical LLM call, traced as a Langfuse generation."""
+        """One logical LLM call, traced as a Langfuse generation.
+
+        ``reasoning`` ("off" | "low") lowers a reasoning model's thinking where the provider
+        supports it (NIM Nemotron; see :data:`REASONING_OPTIONS`); other providers ignore it.
+        """
         if budget is not None:
             budget.consume()
         kwargs: dict[str, Any] = {"messages": list(messages)}
@@ -651,6 +677,9 @@ class LLMGateway:
         }
         if budget is not None:
             meta["budget_used"] = str(budget.used)
+        if reasoning:
+            meta["reasoning"] = reasoning
+            kwargs["_reasoning"] = reasoning
         with tracing.observe(
             name or f"llm.{prompt.name}",
             "generation",
@@ -708,6 +737,7 @@ class LLMGateway:
         prompt: Prompt,
         budget: CallBudget | None = None,
         name: str | None = None,
+        reasoning: str | None = None,
     ) -> T:
         """Structured output: JSON-schema response, validated by Pydantic, one repair try."""
         response_format = {
@@ -718,7 +748,12 @@ class LLMGateway:
         for attempt in range(2):
             try:
                 result = self.chat(
-                    convo, prompt=prompt, budget=budget, response_format=response_format, name=name
+                    convo,
+                    prompt=prompt,
+                    budget=budget,
+                    response_format=response_format,
+                    name=name,
+                    reasoning=reasoning,
                 )
             except openai.BadRequestError as exc:
                 if not is_schema_rejection(exc):

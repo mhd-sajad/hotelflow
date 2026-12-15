@@ -153,6 +153,45 @@ cases:
     expect:
       bookings: []
 
+  # Owner, 15 Dec: a masked phone is never the guest's phone; a validation error is never shown.
+  - id: book_masked_phone_not_taken
+    kind: task
+    turns:
+      - say: "Book a Deluxe this weekend for 2 adults. Asha Rao, phone ******3210."
+        path: [load_context, input_guard, classify_task, extract_details, check_missing, ask_for_details, output_guard]
+        reply_has: ["phone number"]
+      - say: "Sorry, it's 98765 43210."
+        path: [load_context, input_guard, extract_details, *read_back]
+      - say: "yes"
+        path: *confirmed
+    expect:
+      bookings: [{room_type: Deluxe, check_in: weekend, nights: 2, status: confirmed, extras: []}]
+
+  - id: book_validation_error_asks_again
+    kind: task
+    turns:
+      - say: "Book a Deluxe this weekend for 25 adults. Asha Rao, 98765 43210."
+        path: [load_context, input_guard, classify_task, extract_details, check_missing, check_and_quote, output_guard]
+        reply_has: ["how many adults"]
+        reply_lacks: ["Input should", "adults:", "Value error"]
+      - say: "Sorry, I meant 2 adults."
+        path: [load_context, input_guard, extract_details, *read_back]
+      - say: "yes"
+        path: *confirmed
+    expect:
+      bookings: [{room_type: Deluxe, check_in: weekend, nights: 2, status: confirmed, extras: []}]
+
+  - id: book_all_details_in_one_message
+    kind: task
+    turns:
+      - say: "Book a Deluxe from {date:+2} to {date:+4} for 2 adults. Asha Rao, 98765 43210."
+        path: [load_context, input_guard, classify_task, extract_details, *read_back]
+        reply_has: ["2 adults"]
+      - say: "yes"
+        path: *confirmed
+    expect:
+      bookings: [{room_type: Deluxe, check_in: "+2", nights: 2, status: confirmed, extras: []}]
+
   # ------------------------------------------------------------------ changes (AC-03)
   - id: change_dates
     core: true
