@@ -85,7 +85,14 @@ def input_guard(state: GuestState, runtime: Runtime[GuestDeps]) -> dict[str, Any
     text = _last_user_text(state)
     with tracing.observe("node.input_guard", "span") as obs:
         check = check_input(text)
-        obs.update(output={"category": check.category, "signals": sorted(check.signals)})
+        obs.update(
+            output={
+                "category": check.category,
+                "signals": sorted(check.signals),
+                "injection_score": check.injection_score,
+                "injection_flagged": check.injection_flagged,
+            }
+        )
     if not check.ok:
         count = int(state.get("clarifications_in_a_row") or 0) + 1
         update: dict[str, Any] = {

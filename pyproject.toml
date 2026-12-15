@@ -33,6 +33,8 @@ dependencies = [
     "pillow==13.0.0",
     # Day 5: BR-42 job that ends idle conversations and writes summaries (CLAUDE.md §3 stack)
     "apscheduler==3.11.3",
+    # Day 5: local prompt-injection classifier (SPEC §9.5); already locked via sentence-transformers
+    "transformers==5.27.1",
 ]
 
 [dependency-groups]
