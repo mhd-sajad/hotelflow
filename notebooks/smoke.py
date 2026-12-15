@@ -34,6 +34,7 @@ NOTEBOOKS = [
     "06_api.ipynb",
     "07_manager_api.ipynb",
     "08_coordinator.ipynb",
+    "10_manager_agent.ipynb",
 ]
 
 SETUP = """\

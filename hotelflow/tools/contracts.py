@@ -257,6 +257,51 @@ class CreateAlertArgs(_Args):
     summary: str = Field(min_length=1, max_length=2000)
 
 
+# Manager agent (SPEC §5.10): read-only reports over a date range in hotel time, both ends
+# included. A range is at most MAX_REPORT_DAYS long.
+MAX_REPORT_DAYS = 62
+BookingStatus = Literal["confirmed", "checked_in", "completed", "cancelled", "no_show"]
+
+
+class DateRangeArgs(_Args):
+    start_date: date
+    end_date: date
+
+    @model_validator(mode="after")
+    def _range(self) -> DateRangeArgs:
+        if self.end_date < self.start_date:
+            raise ValueError("end_date must not be before start_date")
+        if (self.end_date - self.start_date).days >= MAX_REPORT_DAYS:
+            raise ValueError(f"a range covers at most {MAX_REPORT_DAYS} days")
+        return self
+
+
+class OccupancyArgs(_Args):
+    """Nights from start_date to end_date (one night if end_date is left out)."""
+
+    start_date: date
+    end_date: date | None = None
+
+    @model_validator(mode="after")
+    def _range(self) -> OccupancyArgs:
+        end = self.end_date or self.start_date
+        if end < self.start_date:
+            raise ValueError("end_date must not be before start_date")
+        if (end - self.start_date).days >= MAX_REPORT_DAYS:
+            raise ValueError(f"a range covers at most {MAX_REPORT_DAYS} days")
+        return self
+
+
+class BookingsArgs(_Args):
+    """Bookings by check-in date (hotel time), status and room type; all filters optional."""
+
+    status: BookingStatus | None = None
+    check_in_from: date | None = None
+    check_in_to: date | None = None
+    room_type: str | None = Field(default=None, max_length=80)
+    reference: str | None = Field(default=None, max_length=20)
+
+
 # --------------------------------------------------------------------------- outputs
 
 
@@ -430,6 +475,99 @@ class AlertCreated(BaseModel):
     already_open: bool = False
 
 
+class NightOccupancy(BaseModel):
+    night: date
+    rooms_booked: int
+    rooms_free: int
+    occupancy_pct: Decimal
+
+
+class OccupancyReport(BaseModel):
+    ok: Literal[True] = True
+    start_date: date
+    end_date: date
+    rooms_in_service: int
+    nights: list[NightOccupancy]
+    average_occupancy_pct: Decimal
+
+
+class BookingRow(BaseModel):
+    reference: str
+    status: str
+    guest_name: str
+    phone_masked: str  # SEC-08: last 4 digits only
+    room_type: str
+    room_number: str
+    check_in_date: date
+    check_out_date: date
+    nights: int
+    adults: int
+    children: int
+    extras: list[str] = Field(default_factory=list)
+    price_total: Decimal
+    channel: str
+
+
+class BookingList(BaseModel):
+    ok: Literal[True] = True
+    count: int
+    bookings: list[BookingRow]
+    truncated: bool = False  # more matched than were returned
+
+
+class RevenueReport(BaseModel):
+    """Stays checking in within the range, cancelled and no-show left out."""
+
+    ok: Literal[True] = True
+    start_date: date
+    end_date: date
+    bookings: int
+    room_revenue: Decimal
+    extras_revenue: Decimal
+    total_revenue: Decimal
+
+
+class AlertRow(BaseModel):
+    reason: str
+    status: str
+    summary: str
+    created_at: datetime
+
+
+class AlertList(BaseModel):
+    ok: Literal[True] = True
+    count: int
+    alerts: list[AlertRow]
+
+
+class OutcomeReport(BaseModel):
+    """Conversations that ended within the range (hotel time), by BR-42 outcome badge."""
+
+    ok: Literal[True] = True
+    start_date: date
+    end_date: date
+    ended: int
+    by_outcome: dict[str, int]
+    without_summary: int
+
+
+class ExtraSale(BaseModel):
+    extra: str
+    name: str
+    quantity: int
+    revenue: Decimal
+
+
+class ExtrasSalesReport(BaseModel):
+    """Extras on stays checking in within the range, cancelled and no-show left out."""
+
+    ok: Literal[True] = True
+    start_date: date
+    end_date: date
+    lines: list[ExtraSale]
+    total_revenue: Decimal
+
+
 # --------------------------------------------------------------------------- registry
 
 ToolName = Literal[
@@ -449,6 +587,12 @@ ToolName = Literal[
     "extend_booking",
     "cancel_booking",
     "create_alert",
+    "occupancy",
+    "bookings",
+    "revenue",
+    "open_alerts",
+    "conversation_outcomes",
+    "extras_sales",
 ]
 
 # SPEC §5.9 "as check + price" (propose_booking re-runs both checks).
@@ -503,6 +647,8 @@ _C = frozenset({"concierge"})
 _R = frozenset({"reservation"})
 _CR = frozenset({"concierge", "reservation"})
 _EXEC = frozenset({"execute"})
+_M = frozenset({"manager"})
+_AN = "hotelflow.tools.analytics"
 
 TOOL_CONTRACTS: dict[str, ToolContract] = {
     c.name: c
@@ -721,6 +867,79 @@ TOOL_CONTRACTS: dict[str, ToolContract] = {
             idempotent="yes (one open alert per conversation and reason)",
             rules=("BR-41",),
             impl="hotelflow.tools.alerts:create_alert",
+        ),
+        # Manager agent (SPEC §5.10): read-only, LLM-callable by the manager graph only (SEC-05).
+        ToolContract(
+            name="occupancy",
+            used_by=_M,
+            kind="read",
+            llm_callable=True,
+            input=OccupancyArgs,
+            output=OccupancyReport,
+            errors=frozenset(),
+            idempotent="yes",
+            rules=("SEC-05", "§5.10"),
+            impl=f"{_AN}:occupancy",
+        ),
+        ToolContract(
+            name="bookings",
+            used_by=_M,
+            kind="read",
+            llm_callable=True,
+            input=BookingsArgs,
+            output=BookingList,
+            errors=frozenset({"unknown_room_type"}),
+            idempotent="yes",
+            rules=("SEC-05", "SEC-08", "§5.10"),
+            impl=f"{_AN}:bookings",
+        ),
+        ToolContract(
+            name="revenue",
+            used_by=_M,
+            kind="read",
+            llm_callable=True,
+            input=DateRangeArgs,
+            output=RevenueReport,
+            errors=frozenset(),
+            idempotent="yes",
+            rules=("SEC-05", "§5.10"),
+            impl=f"{_AN}:revenue",
+        ),
+        ToolContract(
+            name="open_alerts",
+            used_by=_M,
+            kind="read",
+            llm_callable=True,
+            input=NoArgs,
+            output=AlertList,
+            errors=frozenset(),
+            idempotent="yes",
+            rules=("SEC-05", "BR-41", "§5.10"),
+            impl=f"{_AN}:open_alerts",
+        ),
+        ToolContract(
+            name="conversation_outcomes",
+            used_by=_M,
+            kind="read",
+            llm_callable=True,
+            input=DateRangeArgs,
+            output=OutcomeReport,
+            errors=frozenset(),
+            idempotent="yes",
+            rules=("SEC-05", "BR-42", "§5.10"),
+            impl=f"{_AN}:conversation_outcomes",
+        ),
+        ToolContract(
+            name="extras_sales",
+            used_by=_M,
+            kind="read",
+            llm_callable=True,
+            input=DateRangeArgs,
+            output=ExtrasSalesReport,
+            errors=frozenset(),
+            idempotent="yes",
+            rules=("SEC-05", "BR-70", "§5.10"),
+            impl=f"{_AN}:extras_sales",
         ),
     ]
 }

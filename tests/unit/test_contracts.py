@@ -295,6 +295,13 @@ VALID_ARGS: dict[str, dict[str, Any]] = {
         "adults": 2,
         "extras": [{"extra": "breakfast"}],
     },
+    # Manager reports (SPEC §5.10), called with a manager context.
+    "occupancy": {"start_date": d(3).isoformat(), "end_date": d(5).isoformat()},
+    "bookings": {"check_in_from": d(0).isoformat(), "status": "confirmed"},
+    "revenue": {"start_date": d(0).isoformat(), "end_date": d(30).isoformat()},
+    "open_alerts": {},
+    "conversation_outcomes": {"start_date": d(-7).isoformat(), "end_date": d(0).isoformat()},
+    "extras_sales": {"start_date": d(0).isoformat(), "end_date": d(30).isoformat()},
 }
 # Need an existing booking: covered by tests/unit/test_proposals.py.
 NEEDS_BOOKING = {"find_booking", "propose_change", "propose_extend", "propose_cancel"}
@@ -302,6 +309,8 @@ BAD_ARGS: dict[str, dict[str, Any]] = {
     "check_availability": {"check_in": "next Friday", "check_out": "x", "adults": "two"},
     "get_price_quote": {"room_type": "Deluxe", "check_in": d(3).isoformat()},
     "find_booking": {"reference": "HF-1"},
+    "revenue": {"start_date": d(5).isoformat(), "end_date": d(1).isoformat()},  # backwards
+    "occupancy": {"start_date": d(0).isoformat(), "end_date": d(90).isoformat()},  # too long
 }
 
 
@@ -316,7 +325,8 @@ def test_ac18_invoke_returns_declared_output(app_engine: Engine, make_hotel, nam
     deps: dict[str, Any] = {"engine": app_engine}
     if "now" in inspect.signature(c.TOOL_CONTRACTS[name].function()).parameters:
         deps["now"] = NOW
-    res = c.invoke(name, hotel.ctx(), VALID_ARGS[name], **deps)
+    role = "manager" if c.TOOL_CONTRACTS[name].used_by == {"manager"} else "guest"
+    res = c.invoke(name, hotel.ctx(role), VALID_ARGS[name], **deps)
     assert not isinstance(res, c.ToolError), res
     c.TOOL_CONTRACTS[name].output_adapter().validate_python(res)
 
