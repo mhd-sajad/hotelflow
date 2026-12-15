@@ -124,6 +124,24 @@ def cites_retrieved_section(answer: str, retrieved: Sequence[str]) -> bool:
     return any(f" {norm_section(t)} " in text for t in retrieved if norm_section(t))
 
 
+# Concierge tools whose contexts are database facts (BR-71), not document sections.
+DB_CONTEXTS = frozenset({"get_hotel_rules", "get_room_types", "get_extras"})
+
+
+def citation_score(answer: str, retrieved: Sequence[str]) -> float | None:
+    """Citation rule (owner, 15 Dec; SPEC v2.1 §9.4).
+
+    * Contexts only from DB tools: ``None``, left out of ``citation_rate`` (counted as
+      ``n_db_only``): there is no document section to name.
+    * Any document section used (alone or with DB tools): the answer must name one: 1.0 / 0.0.
+    * Nothing retrieved at all: not DB-only, so it must cite and fails (0.0).
+    """
+    if retrieved and all(s in DB_CONTEXTS for s in retrieved):
+        return None
+    sections = [s for s in retrieved if s not in DB_CONTEXTS]
+    return float(cites_retrieved_section(answer, sections))
+
+
 @dataclass
 class RetrievalRow:
     case: QACase

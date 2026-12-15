@@ -2,7 +2,7 @@
 
 Working rules for the coding agent. Read this first, every session.
 
-> v1.5, 15 Dec 2026. Matches SPEC.md v2.0.
+> v1.6, 15 Dec 2026. Matches SPEC.md v2.1.
 
 ## 1. Source of truth
 
@@ -25,7 +25,7 @@ Working rules for the coding agent. Read this first, every session.
 |---|---|
 | Backend | Python 3.11+, FastAPI, Uvicorn, Pydantic v2, SQLAlchemy 2, Alembic |
 | Agents | LangGraph + Postgres checkpointer (`thread_id` = conversation id) |
-| LLM | One OpenAI-compatible gateway `llm/gateway.py`; `LLM_PROVIDER` ∈ groq / ollama / azure; `LLM_MODEL` from env |
+| LLM | One OpenAI-compatible gateway `llm/gateway.py`; ordered `LLM_PROVIDERS` (Groq `gpt-oss-120b` → NIM Nemotron 3.5 Super on 429/quota only), throttled per provider; evals use one provider (`EVAL_*`, `JUDGE_*`), no fallback |
 | Embeddings | `intfloat/multilingual-e5-small` (384-d) via sentence-transformers; prefix `passage:` / `query:` |
 | DB | PostgreSQL 16 + pgvector + btree_gist, row-level security |
 | LLMOps | Langfuse (self-hosted; traces, prompt management, scores), MLflow (experiments) |
@@ -105,7 +105,8 @@ prompts/  evals/  tests/{unit,integration,security,concurrency}/  notebooks/  we
 - Every LLM call is traced in Langfuse with `hotel_id`, `conversation_id`, prompt name + version, model, tokens, latency.
 - Prompts live in Langfuse prompt management (labels `production`/`staging`), fetched by label and cached; `prompts/` holds the git fallback. When you change a prompt, update both and note it in the decision log.
 - Retries with backoff on rate limits; respect the per-conversation call budget.
-- Use Ollama for local dev and bulk eval runs to save Groq quota.
+- Use Ollama for local dev and bulk eval runs to save Groq quota (100 requests/day per model). Bulk eval runs on the cloud go to NIM (`EVAL_PROVIDER=nim`).
+- Never cache model answers (SPEC §9.1: tenant leak, stale documents, live data).
 
 ### 5.8 Secrets and data
 - Secrets only in env / Azure Key Vault. Never commit `.env`; keep `.env.example` in sync with SPEC §14.

@@ -1,7 +1,15 @@
 """The one LLM gateway (SPEC §9.1, CLAUDE.md §5.5). No other module calls a provider SDK.
 
-* One OpenAI-compatible client. ``LLM_PROVIDER`` ∈ {groq, ollama, azure} picks the base URL and
-  key; ``LLM_MODEL`` picks the model (or the Azure deployment).
+* OpenAI-compatible clients for an ordered provider list (``LLM_PROVIDERS``, e.g.
+  ``groq:openai/gpt-oss-120b,nim:<model>``; or one ``LLM_PROVIDER`` + ``LLM_MODEL``). Providers:
+  groq, nim (NVIDIA NIM), ollama, azure.
+* Provider fallback: a rate-limit or quota error (429 / :class:`QuotaExhausted`) on one provider
+  moves the call to the next one in the list, and that provider rests for a while. A wrong answer
+  never switches provider. ``LLM_FALLBACK=false`` (and :func:`eval_gateway`, used by every eval)
+  keeps exactly one provider + model.
+* A per-provider request throttle (``LLM_RPM_<PROVIDER>``: Groq 10/min, NIM 38/min). Groq's
+  ``x-ratelimit-*`` headers are read after every call: no requests left today rests Groq until
+  the reset, few tokens left this minute waits for the token reset.
 * Retries with exponential backoff + jitter on rate limits, timeouts, connection errors and 5xx,
   honouring ``Retry-After``. Other errors (bad request, auth) are raised at once.
 * A per-day limit (Groq TPD/RPD) is not retried: it raises :class:`QuotaExhausted` at once, since
@@ -12,7 +20,9 @@
   of the same call don't). Over budget raises :class:`BudgetExceededError`, which the graph turns
   into a hand-off instead of looping forever.
 * Every call is a Langfuse ``generation`` with model, provider, prompt name + version, token usage
-  and latency; ``hotel_id``/``conversation_id`` come from the current trace scope.
+  and latency; ``hotel_id``/``conversation_id`` come from the current trace scope. The provider
+  that answered is in the generation's metadata and a ``provider:<name>`` trace tag.
+* No answer caching (docs/decisions.md, 15 Dec): every call goes to a model.
 """
 
 from __future__ import annotations
@@ -22,6 +32,7 @@ import logging
 import os
 import random
 import re
+import threading
 import time
 from collections import deque
 from collections.abc import Callable, Sequence
@@ -36,11 +47,27 @@ from hotelflow.llm.prompts import Prompt
 
 log = logging.getLogger(__name__)
 
-Provider = Literal["groq", "ollama", "azure"]
+Provider = Literal["groq", "nim", "ollama", "azure"]
+PROVIDERS: tuple[str, ...] = ("groq", "nim", "ollama", "azure")
 T = TypeVar("T", bound=BaseModel)
 
 GROQ_BASE_URL = "https://api.groq.com/openai/v1"
-DEFAULT_MODELS: dict[str, str] = {"groq": "openai/gpt-oss-120b", "ollama": "llama3.1:8b"}
+NIM_BASE_URL = "https://integrate.api.nvidia.com/v1"
+DEFAULT_MODELS: dict[str, str] = {
+    "groq": "openai/gpt-oss-120b",
+    # NIM retired gpt-oss-120b on 3 Sep 2026 (410 Gone). Owner, 15 Dec: Nemotron 3.5 Super
+    # (Ultra 550B answers in up to 16 s; a guest turn is 3-5 calls).
+    "nim": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "ollama": "llama3.1:8b",
+}
+# Requests per minute per provider (``LLM_RPM_<PROVIDER>`` overrides; 0 = no throttle).
+# Groq: 10/min (owner, 15 Dec; free tier is 100 requests/day). NIM: "under 40".
+DEFAULT_RPM: dict[str, int] = {"groq": 10, "nim": 38}
+# Groq: wait for the token window to reset when fewer tokens than this are left this minute.
+MIN_TOKENS_LEFT = 1500
+# How long a provider rests after a 429 when the response gives no reset time.
+REST_AFTER_DAILY_LIMIT_S = 600.0
+REST_AFTER_RATE_LIMIT_S = 60.0
 RETRYABLE: tuple[type[Exception], ...] = (
     openai.RateLimitError,
     openai.APITimeoutError,
@@ -66,6 +93,15 @@ class ModelOutputRejected(LLMError):
 
 class QuotaExhausted(LLMError):  # noqa: N818 - name asked for by the owner
     """The provider's per-day limit is used up (Groq TPD/RPD). Retrying today will not help."""
+
+
+class _RateLimited(Exception):  # noqa: N818 - internal signal, never leaves the gateway
+    """A 429 on a provider that has a fallback after it: switch providers, don't wait."""
+
+    def __init__(self, cause: Exception, rest_s: float) -> None:
+        super().__init__(str(cause))
+        self.cause = cause
+        self.rest_s = rest_s
 
 
 # Exit code of eval scripts and `pytest -m llm` on QuotaExhausted (EX_TEMPFAIL): CI reads it as
@@ -132,6 +168,7 @@ class ChatResult:
     message: Any  # openai ChatCompletionMessage (content, tool_calls)
     model: str
     usage: dict[str, int]
+    provider: str = ""  # the provider that answered (after any fallback)
 
     @property
     def content(self) -> str:
@@ -142,14 +179,73 @@ class ChatResult:
         return list(self.message.tool_calls or [])
 
 
-def _settings() -> tuple[Provider, str]:
-    provider = os.environ.get("LLM_PROVIDER", "groq").lower()
-    if provider not in ("groq", "ollama", "azure"):
-        raise ValueError(f"LLM_PROVIDER must be groq, ollama or azure, not {provider!r}")
-    model = os.environ.get("LLM_MODEL") or DEFAULT_MODELS.get(provider, "")
+def _provider(name: str) -> Provider:
+    name = name.strip().lower()
+    if name not in PROVIDERS:
+        raise ValueError(f"provider must be one of {', '.join(PROVIDERS)}, not {name!r}")
+    return name  # type: ignore[return-value]
+
+
+def _model_for(provider: Provider, model: str | None) -> str:
+    model = (model or "").strip() or DEFAULT_MODELS.get(provider, "")
     if not model:
-        raise ValueError("LLM_MODEL must be set (for azure: the deployment name)")
-    return provider, model  # type: ignore[return-value]
+        raise ValueError(f"no model set for {provider} (for azure: the deployment name)")
+    return model
+
+
+def _settings() -> tuple[Provider, str]:
+    """The single provider + model of ``LLM_PROVIDER`` / ``LLM_MODEL``."""
+    provider = _provider(os.environ.get("LLM_PROVIDER", "groq"))
+    return provider, _model_for(provider, os.environ.get("LLM_MODEL"))
+
+
+def provider_list() -> list[tuple[Provider, str]]:
+    """Ordered ``(provider, model)`` pairs: ``LLM_PROVIDERS`` or the single ``LLM_PROVIDER``.
+
+    ``LLM_PROVIDERS="groq:openai/gpt-oss-120b,nim:nvidia/nemotron-3.5-super-vl-120b-a12b"``;
+    a missing model takes the provider's default.
+    """
+    raw = os.environ.get("LLM_PROVIDERS", "").strip()
+    if not raw:
+        return [_settings()]
+    out: list[tuple[Provider, str]] = []
+    for item in raw.split(","):
+        if not item.strip():
+            continue
+        name, _, model = item.strip().partition(":")
+        provider = _provider(name)
+        out.append((provider, _model_for(provider, model)))
+    if not out:
+        raise ValueError("LLM_PROVIDERS is empty")
+    return out
+
+
+def fallback_enabled() -> bool:
+    return os.environ.get("LLM_FALLBACK", "true").strip().lower() not in {"0", "false", "no", "off"}
+
+
+def eval_provider() -> tuple[Provider, str]:
+    """The one provider + model eval runs use: ``EVAL_PROVIDER``/``EVAL_MODEL``, else the first
+    entry of the app's provider list. Evals never fall back (owner, 15 Dec)."""
+    if name := os.environ.get("EVAL_PROVIDER", "").strip():
+        provider = _provider(name)
+        return provider, _model_for(provider, os.environ.get("EVAL_MODEL"))
+    provider, model = provider_list()[0]
+    return provider, os.environ.get("EVAL_MODEL", "").strip() or model
+
+
+def judge_provider() -> tuple[Provider, str]:
+    """The Ragas judge: ``JUDGE_PROVIDER``/``JUDGE_MODEL``, else the eval provider + model."""
+    if name := os.environ.get("JUDGE_PROVIDER", "").strip():
+        provider = _provider(name)
+        return provider, _model_for(provider, os.environ.get("JUDGE_MODEL"))
+    provider, model = eval_provider()
+    return provider, os.environ.get("JUDGE_MODEL", "").strip() or model
+
+
+def requests_per_minute(provider: str) -> int:
+    value = os.environ.get(f"LLM_RPM_{provider.upper()}", "").strip()
+    return int(value) if value else DEFAULT_RPM.get(provider, 0)
 
 
 def make_client(provider: Provider, timeout: float = 60.0) -> openai.OpenAI:
@@ -159,6 +255,11 @@ def make_client(provider: Provider, timeout: float = 60.0) -> openai.OpenAI:
         if not key:
             raise ValueError("GROQ_API_KEY is not set")
         return openai.OpenAI(api_key=key, base_url=GROQ_BASE_URL, max_retries=0, timeout=timeout)
+    if provider == "nim":
+        key = os.environ.get("NVIDIA_API_KEY")
+        if not key:
+            raise ValueError("NVIDIA_API_KEY is not set")
+        return openai.OpenAI(api_key=key, base_url=NIM_BASE_URL, max_retries=0, timeout=timeout)
     if provider == "ollama":
         base = os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434/v1")
         return openai.OpenAI(api_key="ollama", base_url=base, max_retries=0, timeout=timeout)
@@ -172,16 +273,32 @@ def make_client(provider: Provider, timeout: float = 60.0) -> openai.OpenAI:
     )
 
 
-def make_async_client(provider: Provider | None = None, max_retries: int = 6) -> openai.AsyncOpenAI:
-    """Async client for eval libraries that call the model themselves (Ragas, DeepEval).
+def make_async_client(
+    provider: Provider | None = None, max_retries: int = 6, *, throttle: bool = False
+) -> openai.AsyncOpenAI:
+    """Async client for eval libraries that call the model themselves (the Ragas judge).
 
-    Same provider settings as the gateway; the SDK's own backoff handles rate limits here.
-    Their calls are not Langfuse-traced: they score the agent, they are not the agent.
+    Defaults to the judge provider (``JUDGE_PROVIDER``); the SDK's own backoff handles rate
+    limits here. ``throttle=True`` sends every HTTP request through the provider's
+    :class:`Throttle`, the same one the gateway uses, so agent + judge together stay under the
+    limit. Their calls are not Langfuse-traced: they score the agent, they are not the agent.
     """
-    provider = provider or _settings()[0]
+    provider = provider or judge_provider()[0]
     sync = make_client(provider)
+    http_client = None
+    if throttle:
+        gate = throttle_for(provider)
+
+        async def _wait(_request: Any) -> None:
+            await gate.acquire_async()
+
+        http_client = openai.DefaultAsyncHttpxClient(event_hooks={"request": [_wait]})
     return openai.AsyncOpenAI(
-        api_key=sync.api_key, base_url=sync.base_url, max_retries=max_retries, timeout=120.0
+        api_key=sync.api_key,
+        base_url=sync.base_url,
+        max_retries=max_retries,
+        timeout=120.0,
+        http_client=http_client,
     )
 
 
@@ -191,6 +308,133 @@ def _retry_after(exc: Exception) -> float | None:
         return float(value) if value is not None else None
     except ValueError:
         return None
+
+
+_DURATION = re.compile(r"(?:(\d+(?:\.\d+)?)h)?(?:(\d+(?:\.\d+)?)m(?!s))?(?:(\d+(?:\.\d+)?)s)?$")
+
+
+def parse_reset(value: Any) -> float | None:
+    """Groq's reset times ("2m59.56s", "7.66s", "1h2m", "250ms") in seconds."""
+    text = str(value or "").strip()
+    if not text:
+        return None
+    if text.endswith("ms"):
+        try:
+            return float(text[:-2]) / 1000
+        except ValueError:
+            return None
+    try:
+        return float(text)
+    except ValueError:
+        pass
+    m = _DURATION.match(text)
+    if not m or not any(m.groups()):
+        return None
+    h, mins, secs = (float(g) if g else 0.0 for g in m.groups())
+    return h * 3600 + mins * 60 + secs
+
+
+def _int_header(headers: Any, name: str) -> int | None:
+    try:
+        return int(float(headers.get(name)))
+    except (TypeError, ValueError):
+        return None
+
+
+class Throttle:
+    """At most ``rpm`` requests per rolling minute, plus an optional "not before" time.
+
+    One per provider per process (:func:`throttle_for`), shared by every gateway and the Ragas
+    judge, so the whole eval run stays under the provider's limit.
+    """
+
+    def __init__(self, rpm: int) -> None:
+        self.rpm = rpm
+        self.not_before = 0.0
+        self._sent: deque[float] = deque()
+        self._lock = threading.Lock()
+
+    def wait_time(self, now: float) -> float:
+        """Seconds to wait before the next request may go (0 = now). Doesn't reserve a slot."""
+        while self._sent and now - self._sent[0] >= 60.0:
+            self._sent.popleft()
+        wait = max(self.not_before - now, 0.0)
+        if self.rpm > 0 and len(self._sent) >= self.rpm:
+            wait = max(wait, self._sent[0] + 60.0 - now)
+        return wait
+
+    def acquire(
+        self,
+        clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> float:
+        """Wait for a slot, take it, and return how long we waited."""
+        waited = 0.0
+        while True:
+            with self._lock:
+                wait = self.wait_time(clock())
+                if wait <= 0:
+                    self._sent.append(clock())
+                    return waited
+            sleep(wait)
+            waited += wait
+
+    async def acquire_async(self) -> float:
+        import asyncio
+
+        waited = 0.0
+        while True:
+            with self._lock:
+                wait = self.wait_time(time.monotonic())
+                if wait <= 0:
+                    self._sent.append(time.monotonic())
+                    return waited
+            await asyncio.sleep(wait)
+            waited += wait
+
+
+_throttles: dict[str, Throttle] = {}
+_throttles_lock = threading.Lock()
+
+
+def throttle_for(provider: str) -> Throttle:
+    with _throttles_lock:
+        if provider not in _throttles:
+            _throttles[provider] = Throttle(requests_per_minute(provider))
+        return _throttles[provider]
+
+
+# Providers resting after a 429: (provider, model) -> monotonic time until which to skip them.
+_resting: dict[tuple[str, str], float] = {}
+
+
+def _rest(provider: str, model: str, seconds: float, clock: Callable[[], float]) -> None:
+    _resting[(provider, model)] = max(_resting.get((provider, model), 0.0), clock() + seconds)
+
+
+def _is_resting(provider: str, model: str, clock: Callable[[], float]) -> bool:
+    return _resting.get((provider, model), 0.0) > clock()
+
+
+def reset_provider_state() -> None:
+    """Forget throttles and resting providers (tests, or after settings change)."""
+    with _throttles_lock:
+        _throttles.clear()
+    _resting.clear()
+
+
+@dataclass
+class Route:
+    """One provider + model the gateway may call, with its client (built on first use)."""
+
+    provider: Provider
+    model: str
+    client: Any | None = None
+
+    def get_client(self) -> Any:
+        if self.client is None:
+            self.client = make_client(self.provider)
+        return self.client
 
 
 def strict_schema(model: type[BaseModel]) -> dict[str, Any]:
@@ -213,47 +457,107 @@ def strict_schema(model: type[BaseModel]) -> dict[str, Any]:
 
 
 class LLMGateway:
+    """Calls the model. Built from settings (``LLMGateway()``: the provider list, with fallback)
+    or for one provider (``provider=``/``model=``/``client=``: no fallback, no throttle when a
+    test client is passed)."""
+
     def __init__(
         self,
         *,
         provider: Provider | None = None,
         model: str | None = None,
         client: Any | None = None,
+        routes: Sequence[Route] | None = None,
+        fallback: bool | None = None,
+        throttle: bool | None = None,
         max_retries: int | None = None,
         backoff_base: float = 1.0,
         backoff_cap: float = 30.0,
         sleep: Callable[[float], None] = time.sleep,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
-        env_provider, env_model = _settings() if provider is None or model is None else ("", "")
-        self.provider: Provider = provider or env_provider  # type: ignore[assignment]
-        self.model = model or env_model
-        self._client = client
+        if routes is not None:
+            self.routes = list(routes)
+            default_fallback = len(self.routes) > 1
+        elif provider is not None or model is not None:
+            env_provider, env_model = _settings() if provider is None or model is None else ("", "")
+            self.routes = [Route(provider or env_provider, model or env_model, client)]  # type: ignore[arg-type]
+            default_fallback = False
+        else:
+            self.routes = [Route(p, m) for p, m in provider_list()]
+            self.routes[0].client = client
+            default_fallback = fallback_enabled()
+        if not self.routes:
+            raise ValueError("the gateway needs at least one provider")
+        self.fallback = default_fallback if fallback is None else fallback
+        self.throttle = (client is None and routes is None) if throttle is None else throttle
         self.max_retries = (
             int(os.environ.get("LLM_MAX_RETRIES", "5")) if max_retries is None else max_retries
         )
         self.backoff_base = backoff_base
         self.backoff_cap = backoff_cap
         self._sleep = sleep
+        self._clock = clock
+        self.last_route: Route | None = None
+        self.requests_left_today: int | None = None  # Groq x-ratelimit-remaining-requests
+
+    @property
+    def provider(self) -> Provider:
+        """The primary provider (the only one when fallback is off)."""
+        return self.routes[0].provider
+
+    @property
+    def model(self) -> str:
+        return self.routes[0].model
 
     @property
     def client(self) -> Any:
-        if self._client is None:
-            self._client = make_client(self.provider)
-        return self._client
+        return self.routes[0].get_client()
 
     # ------------------------------------------------------------------ core call
-    def _create(self, **kwargs: Any) -> Any:
+    def _ordered_routes(self) -> list[Route]:
+        if not self.fallback:
+            return self.routes[:1]
+        ready = [r for r in self.routes if not _is_resting(r.provider, r.model, self._clock)]
+        return ready + [r for r in self.routes if all(r is not x for x in ready)]
+
+    def _create(self, **kwargs: Any) -> tuple[Any, Route]:
+        """Send the request to the first provider that answers; returns (response, route)."""
+        routes = self._ordered_routes()
+        for i, route in enumerate(routes):
+            try:
+                response = self._create_on(route, can_switch=i < len(routes) - 1, **kwargs)
+                self.last_route = route
+                return response, route
+            except _RateLimited as signal:
+                _rest(route.provider, route.model, signal.rest_s, self._clock)
+                nxt = routes[i + 1]
+                log.warning(
+                    "%s/%s rate-limited (%s); trying %s/%s",
+                    route.provider, route.model, type(signal.cause).__name__,
+                    nxt.provider, nxt.model,
+                )  # fmt: skip
+        raise AssertionError("unreachable")
+
+    def _create_on(self, route: Route, *, can_switch: bool, **kwargs: Any) -> Any:
         attempt = 0
         while True:
+            if self.throttle:
+                throttle_for(route.provider).acquire(self._clock, self._sleep)
             try:
-                return self.client.chat.completions.create(model=self.model, **kwargs)
+                response, headers = self._send(route, **kwargs)
+                self._read_rate_headers(route, headers)
+                return response
             except RETRYABLE as exc:
-                if is_daily_limit(exc):
+                daily = is_daily_limit(exc)
+                if can_switch and isinstance(exc, openai.RateLimitError):
+                    raise _RateLimited(exc, self._rest_time(exc, daily)) from exc
+                if daily:
                     raise QuotaExhausted(
-                        f"{self.provider} daily quota exhausted for {self.model}: {exc}"
+                        f"{route.provider} daily quota exhausted for {route.model}: {exc}"
                     ) from exc
                 if attempt >= self.max_retries:
-                    raise LLMError(f"{self.provider} failed after {attempt + 1} tries") from exc
+                    raise LLMError(f"{route.provider} failed after {attempt + 1} tries") from exc
                 delay = _retry_after(exc)
                 if delay is None:
                     delay = min(self.backoff_cap, self.backoff_base * 2**attempt)
@@ -262,13 +566,47 @@ class LLMGateway:
                 self._sleep(min(delay, self.backoff_cap))
                 attempt += 1
 
-    def _create_checked(self, **kwargs: Any) -> Any:
+    @staticmethod
+    def _send(route: Route, **kwargs: Any) -> tuple[Any, Any]:
+        """One request. Real OpenAI clients go through ``with_raw_response`` for the headers."""
+        client = route.get_client()
+        if isinstance(client, openai.OpenAI):
+            raw = client.chat.completions.with_raw_response.create(model=route.model, **kwargs)
+            return raw.parse(), raw.headers
+        return client.chat.completions.create(model=route.model, **kwargs), {}
+
+    def _read_rate_headers(self, route: Route, headers: Any) -> None:
+        """Groq's ``x-ratelimit-*``: requests left today and tokens left this minute."""
+        left = _int_header(headers, "x-ratelimit-remaining-requests")
+        if left is not None:
+            self.requests_left_today = left
+            if left <= 0:
+                reset = parse_reset(headers.get("x-ratelimit-reset-requests"))
+                _rest(route.provider, route.model, reset or REST_AFTER_DAILY_LIMIT_S, self._clock)
+        tokens = _int_header(headers, "x-ratelimit-remaining-tokens")
+        if self.throttle and tokens is not None and tokens < MIN_TOKENS_LEFT:
+            reset = parse_reset(headers.get("x-ratelimit-reset-tokens"))
+            if reset:
+                gate = throttle_for(route.provider)
+                gate.not_before = max(gate.not_before, self._clock() + reset)
+
+    @staticmethod
+    def _rest_time(exc: Exception, daily: bool) -> float:
+        wait = _retry_after(exc)
+        if wait is None:
+            wait = parse_reset(_headers(exc).get("x-ratelimit-reset-requests" if daily else ""))
+        if wait is None:
+            wait = REST_AFTER_DAILY_LIMIT_S if daily else REST_AFTER_RATE_LIMIT_S
+        return wait
+
+    def _create_checked(self, **kwargs: Any) -> tuple[Any, Route]:
         """``_create``, plus one retry when the provider rejects the model's own tool call.
 
         Groq answers 400 ``tool_use_failed`` when the model calls a tool with arguments that
         don't fit its schema (e.g. a ``topic`` outside the enum). That is the model's mistake,
         not a failed call: try once more, then raise :class:`ModelOutputRejected` (an
         ``LLMError``) so the agent falls back politely and an eval scores it as a wrong answer.
+        A rejected tool call never switches provider (only rate limits do).
         """
         for attempt in range(2):
             try:
@@ -323,7 +661,7 @@ class LLMGateway:
             prompt=prompt.langfuse_prompt,
         ) as gen:
             try:
-                response = self._create_checked(**kwargs)
+                response, route = self._create_checked(**kwargs)
             except Exception as exc:
                 gen.update(level="ERROR", status_message=str(exc))
                 if not isinstance(exc, ModelOutputRejected):
@@ -344,11 +682,22 @@ class LLMGateway:
                         for tc in choice.message.tool_calls
                     ],
                 }
-            gen.update(output=out, usage_details=usage_details)
+            gen.update(
+                output=out,
+                usage_details=usage_details,
+                model=route.model,
+                metadata={
+                    **meta,
+                    "provider": route.provider,
+                    "fallback": route is not self.routes[0],
+                },
+            )
+            tracing.tag_trace(gen, [f"provider:{route.provider}"])
         return ChatResult(
             message=choice.message,
-            model=getattr(response, "model", self.model),
+            model=getattr(response, "model", route.model),
             usage=usage_details,
+            provider=route.provider,
         )
 
     def structured(
@@ -439,6 +788,13 @@ def _strip_fences(text: str) -> str:
 
 
 _default: LLMGateway | None = None
+
+
+def eval_gateway(**kwargs: Any) -> LLMGateway:
+    """The gateway every eval uses: exactly one provider + model (:func:`eval_provider`), no
+    fallback, throttled. A missing key fails here; an unavailable provider fails the run."""
+    provider, model = eval_provider()
+    return LLMGateway(provider=provider, model=model, fallback=False, throttle=True, **kwargs)
 
 
 def default_gateway() -> LLMGateway:

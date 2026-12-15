@@ -22,7 +22,13 @@ from collections.abc import Callable
 
 import openai
 
-from hotelflow.llm.gateway import QUOTA_EXIT_CODE, QuotaExhausted, is_daily_limit, take_failures
+from hotelflow.llm.gateway import (
+    QUOTA_EXIT_CODE,
+    QuotaExhausted,
+    eval_provider,
+    is_daily_limit,
+    take_failures,
+)
 
 QUOTA_MESSAGE = "Groq daily quota exhausted, evals not run"
 SKIPPED_QUOTA = "skipped_quota"
@@ -95,7 +101,10 @@ def log_skipped_quota(stopped_at: str) -> str:
     """
     import mlflow
 
-    model = os.environ.get("LLM_MODEL", "unknown")
+    try:
+        provider, model = eval_provider()
+    except ValueError:
+        provider, model = "unknown", "unknown"
     mlflow.set_tracking_uri(os.environ.get("MLFLOW_TRACKING_URI", "sqlite:///mlflow.db"))
     mlflow.set_experiment(os.environ.get("MLFLOW_EXPERIMENT", "hotelflow-rag"))
     with mlflow.start_run(run_name=f"{SKIPPED_QUOTA}-{model.split('/')[-1]}") as run:
@@ -105,6 +114,7 @@ def log_skipped_quota(stopped_at: str) -> str:
                 "stopped_at": stopped_at,
                 "git_sha": os.environ.get("GITHUB_SHA", "local"),
                 "model": model,
+                "provider": provider,
                 "trigger": os.environ.get("GITHUB_EVENT_NAME", "local"),
                 "counts_for_ac11": os.environ.get("EVAL_COUNTS_FOR_AC11", "false"),
                 "mlflow.note.content": f"{QUOTA_MESSAGE} (stopped at: {stopped_at}).",

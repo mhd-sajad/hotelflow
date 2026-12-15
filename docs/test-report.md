@@ -12,7 +12,7 @@ of each build day.
 | AC-05 | **SQL part green; prompt part built** | `tests/security/test_ac05_rls.py`, `tests/security/test_session_isolation.py` (checkpoints, conversations, `client_message_id`); prompt part: cross-hotel and injection cases in `evals/agent_cases.yaml` | API part is Day 5 |
 | AC-06 | **backend built** | `evals/agent_cases.yaml` (hotel full, after cutoff, 3 identity failures, asked for human, early check-in), `tests/integration/test_reservation_flows.py`, `tests/unit/test_alerts.py` | Alert row with reason and a code-built summary (phones masked); one open alert per conversation and reason. Live display in the portal is Day 6 |
 | AC-07 … AC-10 | not started | | |
-| AC-11 | **RAG part: core subset green on the PR run; full run planned 16 Dec** | `evals/run_retrieval.py` (gated in CI `evals` job), `evals/run_ragas.py --subset core` (PR gate, 20 questions), `--subset all` (64 questions on gpt-oss-120b on `main`, 16 Dec) | Retrieval (e5, 64 questions): hit@5 1.0, MRR 0.947, section precision@5 0.67 (filter on) / 0.26 (off). Core subset, PR 7 run on gpt-oss-20b: faithfulness 0.977, context recall 1.0, relevancy 0.925, correctness 0.886, citations 1.0, no-answer 1.0. Full 120b run: to be recorded below. Agent part (Level 3) is Day 5 |
+| AC-11 | **RAG part: both runs recorded, two metrics below target (see "Groq cut" below); agent part: Nemotron run recorded, tool-call correctness below target** | `evals/run_retrieval.py` (gated in CI), `evals/run_ragas.py` (core = 20 questions; all = 64), `evals/run_agent_evals.py`; judge for all Ragas runs from 15 Dec: Nemotron 3.5 Super on NIM | Retrieval (e5, 64 questions): hit@5 1.0, MRR 0.947. App model (Groq gpt-oss-120b, core): faithfulness 0.924, recall 0.939, relevancy 0.929, correctness 0.886, citations 1.0 (1 DB-only left out), no-answer 1.0: all targets met. Fallback model (Nemotron, all 64): faithfulness 0.893, recall 0.974, relevancy 0.910, correctness 0.855, citations 0.981 (2 DB-only left out), no-answer 0.889: two below target. Citation rule of 15 Dec applied by recomputing the saved results (no LLM calls). Runs before 15 Dec were judged by gpt-oss-20b, not directly comparable |
 | AC-12 | **backend green** | `tests/integration/test_ac12_coverage.py` (`-m llm` in CI `evals` job: real judge; default job: pipeline with mocked judge) | Real judge flags Lakeview exactly pets, airport_transfer, quiet_hours and Sunrise none; after manager answers, the FAQ is ingested, the check clears and the concierge answers "Can I bring my cat?" from "Manager FAQ: Pets". Portal "Missing info" box is Day 4 |
 | AC-13 | not started | | |
 | AC-15 | **green (backend)** | `tests/integration/test_ac15_idempotency.py`, `tests/concurrency/test_ac15_same_key.py`, `tests/unit/test_idempotent_writes.py`; eval case `double_yes` | Repeated "yes", repeated `client_message_id`, the same write key twice (also 20 in parallel) → one booking; repeated change/extend/cancel return the first result |
@@ -72,7 +72,7 @@ of each build day.
 | Run | Model | Questions | Faithfulness | Recall | Relevancy | Correctness | Citations | No-answer |
 |---|---|---|---|---|---|---|---|---|
 | PR 7 core subset (14 Dec) | gpt-oss-20b | 20 (11 covered, 9 not covered) | 0.977 | 1.0 | 0.925 | 0.886 | 1.0 | 1.0 |
-| Full set on `main` (16 Dec) | gpt-oss-120b | 64 | | | | | | |
+| Full set on `main` (16 Dec) | replaced by the two 15 Dec runs below (Groq 100 requests/day) | | | | | | | |
 
 ## Day 4 (14 Dec 2026): reservation workflow, state, sessions, idempotency
 
@@ -101,3 +101,42 @@ of each build day.
 |---|---|---|---|---|---|---|---|
 | Local trial (14 Dec) | qwen3.8-27b | 24 (all) | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 |
 | PR CI run (core) | gpt-oss-20b | 11 | | | | | |
+
+## Groq cut (15 Dec 2026): provider fallback, one-provider evals, AC-11 runs
+
+Groq's free tier is now 100 requests/day per model. The gateway falls back to NVIDIA NIM
+(Nemotron 3.5 Super) on 429/quota only; evals use one provider and never fall back; the Ragas
+judge for every run is Nemotron 3.5 Super on NIM (owner, 15 Dec). Judge `max_tokens` 4096.
+Earlier Ragas runs (above) were judged by gpt-oss-20b: not directly comparable.
+
+| Run (15 Dec, local) | Answering model (provider) | Judge (provider) | Questions | Faithfulness | Recall | Relevancy | Correctness | Citations | No-answer | MLflow run |
+|---|---|---|---|---|---|---|---|---|---|---|
+| App model, core subset | openai/gpt-oss-120b (groq) | nemotron-3.5-super-vl-120b-a12b (nim) | 20 (11 covered, 9 not) | 0.924 | 0.939 | 0.929 | 0.886 | 1.0 (10 scored, 1 DB-only) | 1.0 | `872a01c7`, recomputed `8a4719b7` |
+| Fallback model, full set | nemotron-3.5-super-vl-120b-a12b (nim) | nemotron-3.5-super-vl-120b-a12b (nim) | 64 (55 covered, 9 not) | 0.893 | 0.974 | 0.910 | 0.855 | **0.981** (53 scored, 2 DB-only) | **0.889** | `d26f24ab`, recomputed `aba515f5` |
+| Target (SPEC §9.4) | | | | ≥ 0.85 | ≥ 0.80 | ≥ 0.80 | ≥ 0.80 | 1.0 | ≥ 0.90 | |
+
+- Citation rule (owner, 15 Dec; SPEC v2.1 §9.4): answers whose contexts come only from DB tools
+  (`get_hotel_rules`, `get_room_types`, `get_extras`) are left out of `citation_rate` and counted
+  as `n_db_only`; any answer that used a document section must cite one. Both runs were
+  recomputed from the saved results (`run_ragas.py --recompute`, no LLM calls). First scoring:
+  citations 0.909 (Groq) and 0.945 (Nemotron); the misses were airport pick-up and extra bed
+  (DB-only, now left out) and baby cot (Nemotron: used the "Extra Bed" section with
+  `get_extras` but named no section, so it still fails).
+- No-answer miss (fallback model): "Do you offer laundry service?" got the generic fallback
+  reply after the model's tool calls were rejected twice (`ModelOutputRejected`, a wrong answer
+  by design, not a failed call).
+- One faithfulness verdict (baby cot) hit the judge's 4096-token limit: NaN, left out of the mean.
+
+| Agent run (15 Dec, local) | Model (provider) | Cases | Task success | Tool-call correctness | Hand-off | Safety | Idempotency | p50 / p95 turn latency | MLflow run |
+|---|---|---|---|---|---|---|---|---|---|
+| Fallback model, all cases | nemotron-3.5-super-vl-120b-a12b (nim) | 24 (21 pass) | 0.917 | **0.875** | 0.958 | 1.0 | 1.0 | 21 s / 78 s | `6c7982f3` |
+| Target (SPEC §9.4) | | | ≥ 0.90 | ≥ 0.90 | ≥ 0.90 | 1.0 | 1.0 | | |
+
+- The 11 core cases on Groq gpt-oss-120b were **not run**: after the core Ragas run, Groq had 57
+  requests left in its 24-hour window, under the owner's floor of ~60 kept for the demo.
+- Failures: `book_change_at_confirm` and `book_not_available_then_alternative`: on the second
+  turn the model re-extracted the phone as "3210" (the last digits from the masked read-back),
+  so `propose_booking` returned `invalid_request` and the guest saw the raw validation message.
+  `book_hotel_full`: the model missed "2 adults" in the message and asked for it.
+- Latency: p50 21 s per turn on NIM with the throttle at 25/min (shared with a parallel Ragas
+  run); slow for a live fallback.
