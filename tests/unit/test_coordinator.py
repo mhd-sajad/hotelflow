@@ -110,6 +110,14 @@ def test_open_question_tells_the_coordinator_what_we_wait_for() -> None:
     assert "waiting for yes or no" in c._open_question(waiting)
 
 
+def test_open_question_says_a_finished_request_is_not_redone() -> None:
+    """AC-15 double_yes (NIM run 15 Dec): a third "yes" after the booking was planned as the
+    same booking again. A finished request tells the coordinator a bare yes is smalltalk."""
+    done: Any = {"draft": {"task": "book", "status": "done"}}
+    text = c._open_question(done)
+    assert "finished" in text and "smalltalk" in text
+
+
 # --------------------------------------------------------------------------- responder
 
 

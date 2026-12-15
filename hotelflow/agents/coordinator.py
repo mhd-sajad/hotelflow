@@ -120,6 +120,13 @@ def _open_question(state: GuestState) -> str:
             f"({draft['task']}); details such as dates, room type, guests, name, phone or a "
             "booking reference answer it (agent: reservation)."
         )
+    if draft.get("status") == "done":
+        # The last reservation request is finished (booked, changed, cancelled or looked up).
+        # A bare "yes" / "ok" now only acknowledges it; it must not restart that request.
+        return (
+            "Nothing. The last reservation request is finished; a bare yes, ok or thanks only "
+            "acknowledges it (smalltalk), never a request to do it again."
+        )
     return "(none)"
 
 
