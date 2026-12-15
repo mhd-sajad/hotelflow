@@ -31,6 +31,7 @@ NOTEBOOKS = [
     "03_rag_upgrade.ipynb",
     "04_extras_contracts.ipynb",
     "05_reservation.ipynb",
+    "06_api.ipynb",
 ]
 
 SETUP = """\
@@ -54,6 +55,7 @@ print("smoke run: OfflineLLM + HashEmbedder (no real model calls)")
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--force", action="store_true", help="run outside CI (see docstring)")
+    parser.add_argument("notebooks", nargs="*", help="only these (default: all)")
     args = parser.parse_args()
     if not os.environ.get("CI") and not args.force:
         print("Refusing outside CI: notebook 01 re-ingests Lakeview with hash vectors (--force).")
@@ -71,7 +73,7 @@ def main() -> int:
         LANGFUSE_TRACING_ENABLED="false",
         PYTHONPATH=os.pathsep.join(filter(None, [str(ROOT), os.environ.get("PYTHONPATH")])),
     )
-    for name in NOTEBOOKS:
+    for name in args.notebooks or NOTEBOOKS:
         nb = nbformat.read(ROOT / "notebooks" / name, as_version=4)
         nb.cells.insert(0, nbformat.v4.new_code_cell(SETUP))
         NotebookClient(
