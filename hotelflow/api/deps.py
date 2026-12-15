@@ -70,9 +70,11 @@ GuestHotel = Annotated[HotelRef, Depends(guest_hotel)]
 
 def client_ip(request: Request, settings: ApiSettings) -> str:
     if settings.trusted_proxy:
+        # The rightmost entry is the one our own proxy appended; the ones left of it are
+        # whatever the client sent and could be rotated to dodge the limits.
         forwarded = request.headers.get("x-forwarded-for", "")
-        if forwarded:
-            return forwarded.split(",")[0].strip()
+        if forwarded.strip():
+            return forwarded.split(",")[-1].strip()
     return request.client.host if request.client else "unknown"
 
 
