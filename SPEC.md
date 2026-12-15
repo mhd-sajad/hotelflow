@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Final for build (v2.1, 15 Dec: Groq free tier is now 100 requests/day per model, so the gateway takes an ordered provider list and falls back from Groq `openai/gpt-oss-120b` to NVIDIA NIM Nemotron 3.5 Super only on rate-limit/quota errors, throttled per provider; evals use exactly one provider and model, never a fallback; Ragas judge is Nemotron 3.5 Super on NIM; AC-11 split into an app-model core run and a full fallback-model run; real-LLM CI evals only on manual dispatch until the 17 Dec demo; no answer caching; v2.0, 15 Dec: guards are rule-based in `hotelflow/guards/` (Guardrails AI dropped: it needs `openai<3`), a local prompt-injection classifier joins them on Day 5; agent evals are code checks of workflow path + final DB state (DeepEval dropped from the project; optional scoring of saved transcripts in an isolated env on Day 6); LangGraph checkpoint tables are a named exception to the `hotel_id` rule (§6); Day 5 adds the idle-conversation scheduler job with summaries (BR-42); v1.9: CI eval split: PRs run the real-LLM evals on a smaller model, the app model runs on `main` and by hand and only those runs count for AC-11, notebooks run in CI on a mocked LLM, real-LLM evals only when agent/RAG/LLM/prompt/eval files change; v1.8: 3–6 tool limit only for LLM-callable tools of ReAct agents, smalltalk branch, missing AC parts scheduled, expected Day 3–4 migrations noted; v1.7: coordinator agent for multi-intent messages, reservation as a fixed workflow, concierge stays ReAct, LangGraph state, session management, idempotency, full tool contracts, ingestion pipeline stages, chunk metadata and topic filtering, three-level evaluation with ground truth, bookable extras, component-by-component build with notebooks and code review, revised build plan; v1.6: date/room-type changes follow the cancel cutoff, manager email unique across hotels, SECURITY DEFINER lookups for slug and login, `MIGRATION_DATABASE_URL`; v1.5: voice moved to first P2 item, P3 is Razorpay demo only; v1.4: backend in one `hotelflow/` package with `guards/`; v1.3: nightly only, Razorpay demo in P3, PDF coverage check, room grid, room-type photos, guest page layout) |
+| **Status** | Final for build (v2.2, 15 Dec: **scope change (owner): the 17 Dec submission demo runs locally on the developer's laptop; Azure deployment, deploy-on-merge and the public URL move to a separate hosting session after submission (postponed, not dropped)**, marked "after submission" in §1.2, §12, §16 (AC-10), §17.2, §18, §19; Day 5 API: a third `SECURITY DEFINER` lookup for the homepage's listed hotels (SEC-04), the chat reply carries structured UI fields (§8.1), staff JWTs last 60 minutes, rate limits per IP and per conversation; v2.1, 15 Dec: Groq free tier is now 100 requests/day per model, so the gateway takes an ordered provider list and falls back from Groq `openai/gpt-oss-120b` to NVIDIA NIM Nemotron 3.5 Super only on rate-limit/quota errors, throttled per provider; evals use exactly one provider and model, never a fallback; Ragas judge is Nemotron 3.5 Super on NIM; AC-11 split into an app-model core run and a full fallback-model run; real-LLM CI evals only on manual dispatch until the 17 Dec demo; no answer caching; v2.0, 15 Dec: guards are rule-based in `hotelflow/guards/` (Guardrails AI dropped: it needs `openai<3`), a local prompt-injection classifier joins them on Day 5; agent evals are code checks of workflow path + final DB state (DeepEval dropped from the project; optional scoring of saved transcripts in an isolated env on Day 6); LangGraph checkpoint tables are a named exception to the `hotel_id` rule (§6); Day 5 adds the idle-conversation scheduler job with summaries (BR-42); v1.9: CI eval split: PRs run the real-LLM evals on a smaller model, the app model runs on `main` and by hand and only those runs count for AC-11, notebooks run in CI on a mocked LLM, real-LLM evals only when agent/RAG/LLM/prompt/eval files change; v1.8: 3–6 tool limit only for LLM-callable tools of ReAct agents, smalltalk branch, missing AC parts scheduled, expected Day 3–4 migrations noted; v1.7: coordinator agent for multi-intent messages, reservation as a fixed workflow, concierge stays ReAct, LangGraph state, session management, idempotency, full tool contracts, ingestion pipeline stages, chunk metadata and topic filtering, three-level evaluation with ground truth, bookable extras, component-by-component build with notebooks and code review, revised build plan; v1.6: date/room-type changes follow the cancel cutoff, manager email unique across hotels, SECURITY DEFINER lookups for slug and login, `MIGRATION_DATABASE_URL`; v1.5: voice moved to first P2 item, P3 is Razorpay demo only; v1.4: backend in one `hotelflow/` package with `guards/`; v1.3: nightly only, Razorpay demo in P3, PDF coverage check, room grid, room-type photos, guest page layout) |
 | **Planning review** | Thu 10 Dec 2026 |
 | **Build window** | Fri 11 Dec – Thu 17 Dec 2026 (revised in v1.7, see §17) |
 | **Submission** | Thu 17 Dec 2026 |
@@ -30,7 +30,7 @@ The project's focus (per mentor guidance) is the **LLM / agent / RAG core built 
 
 | Priority | Scope | Commitment |
 |---|---|---|
-| **P1 — Core** | Multi-tenancy, signup + setup wizard, booking engine with bookable extras, RAG (ingestion pipeline, metadata filtering, document coverage check), multi-agent system (coordinator, reservation workflow, concierge), idempotent writes, tool contracts, guardrails, manager portal (dashboard, room grid, summaries, alerts, read-only manager agent), full LLMOps, FastAPI, Docker, CI/CD, Azure deployment | Must ship by 17 Dec (submission) |
+| **P1 — Core** | Multi-tenancy, signup + setup wizard, booking engine with bookable extras, RAG (ingestion pipeline, metadata filtering, document coverage check), multi-agent system (coordinator, reservation workflow, concierge), idempotent writes, tool contracts, guardrails, manager portal (dashboard, room grid, summaries, alerts, read-only manager agent), full LLMOps, FastAPI, Docker, CI/CD, local demo on the developer's laptop. Azure deployment: **after submission** (postponed, not dropped; owner, 15 Dec) | Must ship by 17 Dec (submission) |
 | **P2 — After core** | 1. Voice (push-to-talk, faster-whisper + Piper), built first, right after every P1 check passes. Then: in-house service requests (towels, water…), housekeeping board + cleaning tasks, waitlist, no-show handling, cancellation-risk ML model with MLflow/DVC/Evidently | Only after every P1 acceptance check passes; voice before any other P2 item |
 | **P3 — If time and free tiers allow** | Online payment demo with Razorpay in test mode | Optional |
 
@@ -381,11 +381,11 @@ After ingestion, run the fixed checklist (`hotelflow/rag/coverage_questions.yaml
 
 | Method + path | Who | Purpose |
 |---|---|---|
-| `POST /api/signup` | public | Create hotel + manager account |
-| `POST /api/login` | public | JWT for manager/housekeeping |
+| `POST /api/signup` | public, rate-limited | Create hotel (unlisted) + manager account; body `email, password, hotel_name, slug, timezone`; returns the same session as login |
+| `POST /api/login` | public, rate-limited | JWT for manager/housekeeping: `access_token, token_type, hotel_slug, role, email`; one message for every failure |
 | `GET /api/hotels` | public | Listed hotels for the homepage |
 | `GET /api/{hotel}/public` | public | Name, room types with photo, price, capacity and features (for the guest page room cards) |
-| `POST /api/{hotel}/chat` | public, rate-limited | Send a guest message with `conversation_id?` and `client_message_id`; returns reply + conversation id. The same `client_message_id` twice returns the same reply (§5.8) |
+| `POST /api/{hotel}/chat` | public, rate-limited | Send a guest message with `conversation_id?` and `client_message_id`; returns reply + conversation id + the UI fields of §8.1. The same `client_message_id` twice returns the same reply (§5.8) |
 | `POST /api/{hotel}/chat/{conversation_id}/end` | public | Close the chat, trigger summary |
 | `GET/PUT /api/{hotel}/settings` | manager | Check-in/checkout times, cancellation cutoff, max advance days |
 | `GET/POST/PUT /api/{hotel}/room-types`, `/rooms` | manager | Manage inventory and prices |
@@ -404,6 +404,15 @@ After ingestion, run the fixed checklist (`hotelflow/rag/coverage_questions.yaml
 | `GET /health`, `GET /ready` | infra | Liveness and readiness |
 
 OpenAPI docs at `/docs`.
+
+### 8.1 Chat reply (v2.2)
+`POST /api/{hotel}/chat` returns `conversation_id`, `message_id` (the stored reply), `reply`, and fields the guest page draws without parsing text (§11), all built by code from the graph state of that turn, never by the model:
+- `pending_action`: the read-back waiting for "yes" (type, reference, guest, room type, dates, party, the quote with each extra, `expires_at`); `quick_replies` is then `["Yes", "No"]`.
+- `booking`: the confirmation after a write ran this turn (reference, status, dates, check-in/out times, nights, room total, each extra, total = stored `price_total`, payment status), read from the database.
+- `handoff`: true when the turn handed off (BR-41).
+- `suggested_room_type_ids`: room types the reply names (their cards are shown in the chat).
+
+A repeated `client_message_id` returns the stored reply with empty UI fields. Errors are JSON `{code, message}`; a staff token for another hotel's URL is 404, as is an unknown slug.
 
 ---
 
@@ -501,10 +510,10 @@ Level 3 cases (`evals/agent_cases.yaml`) are checked by code: each turn's workfl
 - **SEC-01** `hotel_id` comes only from the URL slug (guest) or the JWT (staff), resolved by the tenant resolver.
 - **SEC-02** `hotel_id` and role are never in any LLM-visible tool schema or prompt variable that the model can change.
 - **SEC-03** Every tool query filters by `hotel_id`; vector search filters before ranking.
-- **SEC-04** PostgreSQL row-level security on every tenant table: `USING (hotel_id = current_setting('app.hotel_id')::uuid)`. The app connects as a role without `BYPASSRLS` (`hotelflow_app`, `DATABASE_URL`); migrations run as a separate owner role (`MIGRATION_DATABASE_URL`); each transaction sets `app.hotel_id`. The LangGraph checkpoint tables are the one named exception to the `hotel_id` column rule (§6). The only cross-hotel reads are two `SECURITY DEFINER` functions (hotel by slug for the tenant resolver, user by email for staff login) with a fixed `search_path`, returning only the columns login needs, executable only by `hotelflow_app`.
+- **SEC-04** PostgreSQL row-level security on every tenant table: `USING (hotel_id = current_setting('app.hotel_id')::uuid)`. The app connects as a role without `BYPASSRLS` (`hotelflow_app`, `DATABASE_URL`); migrations run as a separate owner role (`MIGRATION_DATABASE_URL`); each transaction sets `app.hotel_id`. The LangGraph checkpoint tables are the one named exception to the `hotel_id` column rule (§6). The only cross-hotel reads are three `SECURITY DEFINER` functions (hotel by slug for the tenant resolver, user by email for staff login, listed hotels' slug and name for the homepage) with a fixed `search_path`, returning only the columns their caller needs, owned by a `NOLOGIN` lookup role that has nothing but those columns, executable only by `hotelflow_app`.
 - **SEC-05** Guest graph has no access to manager tools; manager graph tools are read-only.
-- **SEC-06** Passwords hashed with bcrypt/argon2; JWT short-lived; secrets only in environment variables / Azure Key Vault, never in git.
-- **SEC-07** Rate limits on public chat endpoints (per IP and per conversation).
+- **SEC-06** Passwords hashed with bcrypt/argon2 (argon2id); JWT short-lived (60 minutes, `JWT_TTL_MINUTES`); secrets only in environment variables / Azure Key Vault, never in git.
+- **SEC-07** Rate limits on public chat endpoints (per IP and per conversation; `RATE_LIMIT_PER_MIN` each), and on login and signup (per IP); over the limit → HTTP 429.
 - **SEC-08** Phone numbers partly masked in the manager UI lists; transcripts retained 90 days.
 - **SEC-09** All agent write actions recorded in `audit_log`.
 
@@ -555,7 +564,7 @@ Live updates via WebSocket. Styling with a component library (e.g. shadcn/ui + T
 | Frontend | React, Vite, TypeScript, Tailwind, shadcn/ui |
 | Containers | Docker, Docker Compose |
 | CI/CD | GitHub Actions |
-| Cloud | Azure (Azure for Students): VM or Container Apps + Azure Database for PostgreSQL or Postgres container |
+| Cloud | **After submission** (owner, 15 Dec): Azure (Azure for Students): VM or Container Apps + Azure Database for PostgreSQL or Postgres container. The 17 Dec demo runs locally (Docker Compose for infra) |
 
 Exact versions are pinned in `pyproject.toml` / `package.json`.
 
@@ -592,7 +601,7 @@ hotelflow/                  repo root
 
 ## 14. Configuration (environment variables)
 
-`DATABASE_URL` (app role), `MIGRATION_DATABASE_URL` (owner role, migrations and seed only), `LLM_PROVIDERS`, `LLM_FALLBACK`, `LLM_PROVIDER`, `LLM_MODEL`, `GROQ_API_KEY`, `NVIDIA_API_KEY`, `LLM_RPM_GROQ`, `LLM_RPM_NIM`, `EVAL_PROVIDER`, `EVAL_MODEL`, `JUDGE_PROVIDER`, `JUDGE_MODEL`, `OLLAMA_BASE_URL`, `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_API_KEY`, `EMBEDDING_MODEL`, `LANGFUSE_HOST`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `MLFLOW_TRACKING_URI`, `JWT_SECRET`, `CORS_ORIGINS`, `RATE_LIMIT_PER_MIN`, `PUBLIC_BASE_URL` (for hotel links and QR codes), `MEDIA_STORAGE` (`local` | `azure_blob`), `AZURE_STORAGE_CONNECTION_STRING`. A `.env.example` lists them; `.env` is never committed.
+`DATABASE_URL` (app role), `MIGRATION_DATABASE_URL` (owner role, migrations and seed only), `LLM_PROVIDERS`, `LLM_FALLBACK`, `LLM_PROVIDER`, `LLM_MODEL`, `GROQ_API_KEY`, `NVIDIA_API_KEY`, `LLM_RPM_GROQ`, `LLM_RPM_NIM`, `EVAL_PROVIDER`, `EVAL_MODEL`, `JUDGE_PROVIDER`, `JUDGE_MODEL`, `OLLAMA_BASE_URL`, `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_API_KEY`, `EMBEDDING_MODEL`, `LANGFUSE_HOST`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `MLFLOW_TRACKING_URI`, `JWT_SECRET`, `JWT_TTL_MINUTES`, `CORS_ORIGINS`, `RATE_LIMIT_PER_MIN`, `AUTH_RATE_LIMIT_PER_MIN`, `TRUSTED_PROXY`, `PUBLIC_BASE_URL` (for hotel links and QR codes), `MEDIA_STORAGE` (`local` | `azure_blob`), `AZURE_STORAGE_CONNECTION_STRING`. A `.env.example` lists them; `.env` is never committed.
 
 ---
 
@@ -620,7 +629,7 @@ Each demo room type has a photo (free stock or generated). Seed also includes ex
 - **AC-07** Every finished conversation has a summary whose outcome matches the tool log.
 - **AC-08** A new hotel goes from signup to a working chat in under 10 minutes.
 - **AC-09** Every request is traced in Langfuse with prompt version; at least 3 MLflow experiments logged with eval metrics.
-- **AC-10** CI runs lint, unit, security and eval suites on every push; merging to `main` deploys to Azure; the public URL serves both demo hotels.
+- **AC-10** CI runs lint, unit, security and eval suites on every push. **After submission** (postponed, not dropped; owner, 15 Dec): merging to `main` deploys to Azure and the public URL serves both demo hotels. For the 17 Dec submission, one local command serves both demo hotels on the developer's laptop.
 - **AC-11** Every target in §9.4 is met (Levels 1–3).
 - **AC-12** Uploading a PDF with known gaps flags exactly those checklist items as missing; after the manager answers them, the guest agent answers those questions from the manager FAQ.
 - **AC-13** The room grid shows the correct state of every room for any chosen date, and a booking made by chat turns its room red live.
@@ -656,8 +665,9 @@ Components in order: RAG (ingestion, metadata, retrieval) → concierge → book
 | 3 | Sun 13 Dec | RAG upgrade (§7.1 ingestion stages, §7.2 metadata + topic filter + FAQ precedence), retrieval ground truth and Level 1–2 metrics; extras (tables, pricing, `get_extras`); tool contracts module + contract tests | AC-11 (RAG part: Levels 1–2), AC-16 (engine), AC-17, AC-18 (contracts); notebooks reviewed |
 | 4 | Mon 14 Dec | Reservation workflow (§5.4), LangGraph state (§5.6), sessions + checkpointer (§5.7), idempotency (§5.8), hand-off, guardrails; reservation agent cases | AC-01, AC-03, AC-05 (prompt part), AC-06 (backend), AC-15, AC-16 (agent part), AC-18 (workflow part); notebook reviewed |
 | 5 | Tue 15 Dec | Coordinator + execute_plan + responder (§5.2–5.3), multi-intent cases, summaries, manager agent; scheduler job (APScheduler) that ends idle conversations and writes their summary (BR-42); local prompt-injection classifier in `input_guard` (§9.5); Level 3 evals; FastAPI endpoints | AC-05 (API part), AC-07, AC-14, AC-11 (agent part); notebook reviewed |
-| 6 | Wed 16 Dec | React guest chat, manager portal (dashboard, room grid, extras, missing info, alerts, conversations), signup wizard; MLflow experiments; Docker images; eval gates in CI; Azure deployment; if time: DeepEval scores of the saved agent-case transcripts in an isolated env (no lockfile change) | AC-08, AC-09, AC-10, AC-12, AC-13 |
-| 7 | Thu 17 Dec (morning) | Final fixes, test report, code map, demo rehearsal, recorded demo backup → **submission** | All P1 ACs green |
+| 6 | Wed 16 Dec | React guest chat, manager portal (dashboard, room grid, extras, missing info, alerts, conversations), signup wizard; MLflow experiments; eval gates in CI; **local demo**: one command starts database, migrations, API, web and scheduler, a seed command for the 2 demo hotels (PDFs, rooms, extras, one manager login each), `docs/demo-script.md`, a switch that puts the app on Groq with NIM as fallback; Docker images for API and web only if time is left; Azure deployment moved **after submission**; if time: DeepEval scores of the saved agent-case transcripts in an isolated env (no lockfile change) | AC-08, AC-09, AC-10 (CI part; deploy part after submission), AC-12, AC-13 |
+| 7 | Thu 17 Dec (morning) | Final fixes, test report, code map, demo rehearsal, recorded demo backup → **submission** (local demo) | All P1 ACs green (AC-10 deploy part after submission) |
+| After | after 17 Dec | **Hosting session** (postponed from Day 6, owner 15 Dec): Docker images, `deploy.yml`, Azure deployment, public URL, Azure Blob for photos, Key Vault | AC-10 (deploy part) |
 
 Rule: if a day's exit check fails, the next day starts by fixing it. P2 (voice first) starts only after every P1 check passes; with this schedule it is expected after submission unless P1 finishes early.
 
@@ -674,12 +684,12 @@ Rule: if a day's exit check fails, the next day starts by fixing it. P2 (voice f
 - **Service requests + housekeeping:** verified in-house guest (room + name + phone, active booking) asks for items on the hotel's allowed list → delivery task on `/{hotel}/housekeeping` (WebSocket). Checkout → cleaning task; room `needs_cleaning → cleaning → ready` (shown yellow on the room grid); only `ready` rooms are offered for same-day check-in.
 - **Waitlist + no-shows:** waitlist entries matched on cancellation → manager alert; no-show marked 3 h after check-in time; phone flagged after 2 no-shows.
 - **Cancellation-risk model:** XGBoost on the public Hotel Booking Demand dataset, nightly bookings only, relative price instead of absolute ADR, 16 app-collectable features; baseline ROC-AUC 0.764 (time split); MLflow registry, DVC data versions, Evidently weekly drift, retraining job, booking simulator for the demo. Score shown as Low/Medium/High to the manager only.
-- **Razorpay payment demo (P3):** Razorpay **test mode** only. After a confirmed booking the guest gets an optional "Pay now" link (Razorpay payment link or checkout); the agent never sees or handles card details. A webhook (signature verified) sets `payment_status = paid_online` and notifies the manager portal. Needs a public HTTPS URL, so it runs on the Azure deployment.
+- **Razorpay payment demo (P3):** Razorpay **test mode** only. After a confirmed booking the guest gets an optional "Pay now" link (Razorpay payment link or checkout); the agent never sees or handles card details. A webhook (signature verified) sets `payment_status = paid_online` and notifies the manager portal. Needs a public HTTPS URL, so it runs on the Azure deployment (after submission).
 
 ---
 
 ## 19. Open questions
 
 1. Final LLM model per role (coordinator vs agents) — decided by the §9.3 experiment on Day 5; Groq + Ollama for now.
-2. Azure hosting shape (single VM with Docker Compose vs Container Apps) — decide on Day 5 based on student-subscription limits.
-3. Self-hosted Langfuse resource use on the Azure VM — fall back to Langfuse Cloud free tier if the VM is too small.
+2. Azure hosting shape (single VM with Docker Compose vs Container Apps) — decided in the hosting session after submission, based on student-subscription limits.
+3. Self-hosted Langfuse resource use on the Azure VM (after submission) — fall back to Langfuse Cloud free tier if the VM is too small.

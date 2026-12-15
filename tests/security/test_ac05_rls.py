@@ -148,7 +148,8 @@ def test_sec04_every_table_is_a_tenant_table_with_forced_rls(owner_engine: Engin
             row = c.execute(
                 text(
                     "SELECT c.relrowsecurity, c.relforcerowsecurity,"
-                    " (SELECT count(*) FROM pg_policies p WHERE p.tablename = c.relname),"
+                    " (SELECT count(*) FROM pg_policies p WHERE p.tablename = c.relname"
+                    "   AND p.policyname <> 'lookup_read'),"
                     " (SELECT count(*) FROM information_schema.columns i"
                     "   WHERE i.table_name = c.relname AND i.column_name = :col"
                     "     AND i.is_nullable = 'NO')"
@@ -159,9 +160,25 @@ def test_sec04_every_table_is_a_tenant_table_with_forced_rls(owner_engine: Engin
             ).one()
             assert tuple(row) == (True, True, 1, 1), table
             policy = c.execute(
-                text("SELECT qual, with_check FROM pg_policies WHERE tablename = :t"), {"t": table}
+                text(
+                    "SELECT qual, with_check FROM pg_policies"
+                    " WHERE tablename = :t AND policyname <> 'lookup_read'"
+                ),
+                {"t": table},
             ).one()
             assert "app.hotel_id" in policy.qual and "app.hotel_id" in policy.with_check
+        # Migration 0005: the only extra policies are the lookup role's read-only ones, used by
+        # the SECURITY DEFINER lookups (SEC-04; tests/security/test_api_isolation.py).
+        extra = c.execute(
+            text(
+                "SELECT tablename, roles::text[], cmd FROM pg_policies"
+                " WHERE policyname = 'lookup_read' ORDER BY tablename"
+            )
+        ).all()
+        assert [tuple(r) for r in extra] == [
+            ("hotels", ["hotelflow_lookup"], "SELECT"),
+            ("users", ["hotelflow_lookup"], "SELECT"),
+        ]
 
 
 def test_sec04_app_role_has_no_bypass_and_owns_nothing(owner_engine: Engine) -> None:

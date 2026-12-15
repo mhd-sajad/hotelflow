@@ -90,7 +90,10 @@ Each component has a walkthrough notebook that imports the real package code (SP
 `notebooks/02_concierge.ipynb` (tools, prompt, graph, full turns, call budget, traces) and
 `notebooks/03_rag_upgrade.ipynb` (ingestion stages, statuses, dedupe, version switch, failed upload,
 topic filter, manager-FAQ precedence, Level 1 metrics; writes only to a scratch hotel) and
-`notebooks/04_extras_contracts.ipynb` (extras tables, pricing, quotes, tool contracts; no LLM). After
+`notebooks/04_extras_contracts.ipynb` (extras tables, pricing, quotes, tool contracts; no LLM),
+`notebooks/05_reservation.ipynb` (reservation workflow, confirm gate, sessions) and
+`notebooks/06_api.ipynb` (tenant resolver lookups, sign-up, login, JWT, guest chat cards, rate limits;
+scratch hotels; section 5 calls the model, use NIM in `.env`). After
 the setup above and `python -m hotelflow.rag.ingest --demo`:
 
 ```bash

@@ -833,6 +833,29 @@ def find_booking(
     return _run(ctx, fn, engine)
 
 
+def summary_by_reference(
+    ctx: ToolContext, reference: str, *, engine: Engine | None = None
+) -> BookingSummary | BookingError:
+    """The stored booking behind a reference, **for code only** (not an LLM tool, not in
+    ``TOOL_CONTRACTS``). The chat API calls it with a reference taken from this turn's tool log
+    (a write that just succeeded), never from guest text, to draw the confirmation card (§8.1,
+    AC-16): the total shown is the stored ``price_total``.
+    """
+
+    def fn(s: Session) -> BookingSummary:
+        b = s.scalars(
+            select(Booking).where(
+                Booking.hotel_id == ctx.hotel_id,
+                Booking.reference == rules.normalize_reference(reference),
+            )
+        ).one_or_none()
+        if b is None:
+            raise _fail("invalid_request", "No booking with that reference.")
+        return _summary(s, ctx, _hotel_rules(s, ctx), b)
+
+    return _run(ctx, fn, engine)
+
+
 # --------------------------------------------------------------------------- create (BR-10..19)
 
 
