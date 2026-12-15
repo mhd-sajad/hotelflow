@@ -12,8 +12,12 @@
 * Extras (BR-70, Day 3): each hotel gets its bookable extras; a demo hotel that already exists
   gets any missing extras added, so an existing dev database needs no ``--reset``. About a third
   of the generated bookings carry breakfast, priced like the engine does (BR-73).
-* Idempotent: a hotel that already exists is left alone (apart from missing extras) unless
-  ``--reset`` is given.
+* Staff logins (Day 6, owner 15 Dec): each hotel gets ``manager@<slug>.demo`` and
+  ``housekeeping@<slug>.demo`` with the password ``demo-password`` (``STAFF_PASSWORD``), so the
+  manager portal and the housekeeping page open in the local demo. Local demo only: these
+  are public credentials, so a hosted copy must not run this seed as is.
+* Idempotent: a hotel that already exists is left alone (apart from missing extras and staff
+  logins) unless ``--reset`` is given.
 
 The policy PDFs in this folder are ingested by the RAG pipeline (Day 2), not here.
 """
@@ -30,7 +34,7 @@ from sqlalchemy import Engine, create_engine, delete, select
 from sqlalchemy.orm import Session
 
 from hotelflow.db.config import owner_database_url
-from hotelflow.db.models import Booking, BookingExtra, Extra, Hotel, Room, RoomType
+from hotelflow.db.models import Booking, BookingExtra, Extra, Hotel, Room, RoomType, User
 from hotelflow.db.session import tenant_session
 from hotelflow.tools import booking_rules as rules
 
@@ -297,6 +301,36 @@ def seed_extras(engine: Engine, spec: HotelSeed) -> dict[str, Extra]:
         return _add_missing_extras(s, demo_hotel_id(spec.slug), spec)
 
 
+STAFF_PASSWORD = "demo-password"  # noqa: S105 - public demo login, local demo only
+STAFF_ROLES = ("manager", "housekeeping")
+
+
+def staff_email(slug: str, role: str) -> str:
+    return f"{role}@{slug}.demo"
+
+
+def seed_staff(engine: Engine, spec: HotelSeed) -> list[str]:
+    """Add the demo manager and housekeeping logins that are missing; returns their emails."""
+    from hotelflow.api.security import hash_password  # same argon2id settings as sign-up
+
+    hotel_id = demo_hotel_id(spec.slug)
+    added: list[str] = []
+    with tenant_session(hotel_id, engine, allow_owner=True) as s:
+        for role in STAFF_ROLES:
+            email = staff_email(spec.slug, role)
+            if s.scalar(select(User.id).where(User.email == email)) is None:
+                s.add(
+                    User(
+                        hotel_id=hotel_id,
+                        email=email,
+                        password_hash=hash_password(STAFF_PASSWORD),
+                        role=role,
+                    )
+                )
+                added.append(email)
+    return added
+
+
 def seed_hotel(engine: Engine, spec: HotelSeed, *, today_utc: datetime, reset: bool) -> bool:
     """Create one demo hotel. Returns False if it already existed and ``reset`` is off."""
     hotel_id = demo_hotel_id(spec.slug)
@@ -308,6 +342,7 @@ def seed_hotel(engine: Engine, spec: HotelSeed, *, today_utc: datetime, reset: b
             s.flush()
     if existing is not None and not reset:
         seed_extras(engine, spec)  # Day 3: an existing dev database gets the new extras
+        seed_staff(engine, spec)  # Day 6: ... and the demo staff logins
         return False
 
     hotel_rules = rules.HotelRules(
@@ -424,3 +459,7 @@ def seed(*, reset: bool = False, engine: Engine | None = None, now: datetime | N
     for spec in HOTELS:
         if not seed_hotel(engine, spec, today_utc=now, reset=reset):
             print(f"{spec.slug} already exists; use --reset to recreate it")
+        else:
+            seed_staff(engine, spec)
+        logins = ", ".join(staff_email(spec.slug, r) for r in STAFF_ROLES)
+        print(f"{spec.slug} staff logins: {logins} (password {STAFF_PASSWORD})")
