@@ -121,7 +121,7 @@ function Portal({ slug, token, email, signOut }: { slug: string; token: string; 
                 </Button>
               </div>
             </div>
-            <ul className="flex gap-1 overflow-x-auto px-2 pb-2 md:flex-col md:overflow-visible">
+            <ul className="relative flex gap-1 overflow-x-auto px-2 pb-2 md:flex-col md:overflow-visible">
               {TABS.map((t) => (
                 <li key={t.label}>
                   <NavLink

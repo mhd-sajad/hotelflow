@@ -220,7 +220,7 @@ def conversation_summary(c: Conversation) -> ConversationSummary:
     )
 
 
-def alert_out(a: Alert) -> AlertOut:
+def alert_out(a: Alert, callback_phone: str | None = None) -> AlertOut:
     return AlertOut(
         id=a.id,
         conversation_id=a.conversation_id,
@@ -228,7 +228,24 @@ def alert_out(a: Alert) -> AlertOut:
         summary=a.summary,
         status=a.status,
         created_at=a.created_at,
+        callback_phone=callback_phone,
     )
+
+
+def alerts_out(session: Session, hotel_id: uuid.UUID, alerts: Sequence[Alert]) -> list[AlertOut]:
+    """Alerts with the guest's call-back number from their conversation (BR-41)."""
+    conv_ids = {a.conversation_id for a in alerts if a.conversation_id}
+    phones: dict[uuid.UUID, str | None] = {}
+    if conv_ids:
+        rows = session.execute(
+            select(Conversation.id, Conversation.guest_phone).where(
+                Conversation.hotel_id == hotel_id, Conversation.id.in_(conv_ids)
+            )
+        ).all()
+        phones = {conv_id: phone for conv_id, phone in rows}
+    return [
+        alert_out(a, phones.get(a.conversation_id) if a.conversation_id else None) for a in alerts
+    ]
 
 
 TOOL_LABELS = {

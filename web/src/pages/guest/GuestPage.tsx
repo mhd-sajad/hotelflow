@@ -31,7 +31,7 @@ export function GuestPage() {
   if (error || !hotel) return <ErrorBox error={error} className="m-6" />
 
   return (
-    <div className="flex h-dvh flex-col bg-bg">
+    <div className="fixed inset-0 flex flex-col overflow-hidden bg-bg">
       <MockBanner />
       <div className="flex min-h-0 flex-1 lg:grid lg:grid-cols-[minmax(360px,440px)_1fr]">
         {/* Desktop: the front desk column */}

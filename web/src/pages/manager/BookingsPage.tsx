@@ -11,6 +11,7 @@ import { Empty, ErrorBox, Loading } from '@/components/ui/feedback'
 import { Input, Select } from '@/components/ui/form'
 import { Table, Td, Th } from '@/components/ui/table'
 import { formatDate } from '@/lib/dates'
+import { partyText } from '@/lib/labels'
 import { formatInr } from '@/lib/money'
 import { cn } from '@/lib/utils'
 import { useLive, useManager, useManagerData } from './context'
@@ -79,7 +80,38 @@ export function BookingsPage() {
       {loading && !data && <Loading />}
       {data && data.length === 0 && <Empty>No bookings match.</Empty>}
       {data && data.length > 0 && (
-        <Table>
+        // Phones and small tablets: one bordered list, no sideways scrolling (Day 6 QA).
+        <ul className="divide-y divide-line rounded-lg border border-line bg-surface lg:hidden">
+          {data.map((b) => (
+            <li key={b.id} className={cn('flex flex-col gap-1 p-3 text-sm', highlight === b.id && 'bg-primary-soft')}>
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="font-medium">{b.guest_name}</p>
+                  <p className="num text-xs text-muted">
+                    {b.reference}, {b.channel}, {b.phone_masked}
+                  </p>
+                </div>
+                <BookingStatusBadge status={b.status} />
+              </div>
+              <p>
+                {b.room_type} {b.room_number}, {formatDate(b.check_in)} to {formatDate(b.check_out)}
+              </p>
+              <p className="text-xs text-muted">
+                {partyText(b.adults, b.children)}
+                {b.extras.length > 0 && `; ${b.extras.map((e) => `${e.name} × ${e.quantity}`).join(', ')}`}
+              </p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="num font-medium">{formatInr(b.price_total)}</span>
+                <span className="flex flex-wrap gap-1">
+                  <Actions booking={b} onAction={(action) => setConfirm({ booking: b, action })} />
+                </span>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      {data && data.length > 0 && (
+        <Table className="max-lg:hidden">
           <thead>
             <tr>
               <Th>Reference</Th>
@@ -108,34 +140,20 @@ export function BookingsPage() {
                 <Td>
                   {b.room_type} {b.room_number}
                 </Td>
-                <Td className="whitespace-nowrap">
-                  {formatDate(b.check_in)} → {formatDate(b.check_out)}
-                  <div className="text-xs text-muted">
-                    {b.adults} adult{b.adults > 1 ? 's' : ''}
-                    {b.children ? `, ${b.children} children` : ''}
-                  </div>
+                <Td>
+                  <span className="whitespace-nowrap">{formatDate(b.check_in)} →</span>{' '}
+                  <span className="whitespace-nowrap">{formatDate(b.check_out)}</span>
+                  <div className="text-xs text-muted">{partyText(b.adults, b.children)}</div>
                 </Td>
                 <Td className="text-xs">{b.extras.length ? b.extras.map((e) => `${e.name} × ${e.quantity}`).join(', ') : '—'}</Td>
                 <Td className="num text-right">{formatInr(b.price_total)}</Td>
                 <Td>
                   <BookingStatusBadge status={b.status} />
                 </Td>
-                <Td className="whitespace-nowrap">
-                  {b.status === 'confirmed' && (
-                    <>
-                      <Button size="sm" variant="outline" onClick={() => setConfirm({ booking: b, action: 'check-in' })}>
-                        Check in
-                      </Button>{' '}
-                      <Button size="sm" variant="ghost" className="text-error-ink" onClick={() => setConfirm({ booking: b, action: 'cancel' })}>
-                        Cancel
-                      </Button>
-                    </>
-                  )}
-                  {b.status === 'checked_in' && (
-                    <Button size="sm" variant="outline" onClick={() => setConfirm({ booking: b, action: 'check-out' })}>
-                      Check out
-                    </Button>
-                  )}
+                <Td>
+                  <div className="flex flex-col items-end gap-1">
+                    <Actions booking={b} onAction={(action) => setConfirm({ booking: b, action })} />
+                  </div>
                 </Td>
               </tr>
             ))}
@@ -166,3 +184,25 @@ export function BookingsPage() {
 }
 
 const ACTION_LABEL: Record<Action, string> = { 'check-in': 'Check in', 'check-out': 'Check out', cancel: 'Cancel booking' }
+
+/** Front-desk actions for one booking: check in or cancel a confirmed stay, check out a guest. */
+function Actions({ booking: b, onAction }: { booking: Booking; onAction: (a: Action) => void }) {
+  if (b.status === 'confirmed')
+    return (
+      <>
+        <Button size="sm" variant="outline" className="whitespace-nowrap" onClick={() => onAction('check-in')}>
+          Check in
+        </Button>
+        <Button size="sm" variant="ghost" className="text-error-ink" onClick={() => onAction('cancel')}>
+          Cancel
+        </Button>
+      </>
+    )
+  if (b.status === 'checked_in')
+    return (
+      <Button size="sm" variant="outline" className="whitespace-nowrap" onClick={() => onAction('check-out')}>
+        Check out
+      </Button>
+    )
+  return null
+}

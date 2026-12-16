@@ -2,6 +2,7 @@
 import { Send } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { api } from '@/api'
+import { Markdown } from '@/components/Markdown'
 import { Monogram } from '@/components/Monogram'
 import { PageHeader } from '@/components/PageHeader'
 import { Button } from '@/components/ui/button'
@@ -56,7 +57,9 @@ export function AgentPage() {
           {messages.map((m, i) => (
             <div key={i} className={cn('flex gap-2', m.role === 'me' && 'justify-end')}>
               {m.role === 'agent' && <Monogram name={hotelName} size="sm" />}
-              <p className={cn('max-w-[85%] rounded-lg px-3 py-2 text-sm', m.role === 'me' ? 'bg-primary text-on-primary' : 'bg-surface-2')}>{m.text}</p>
+              <div className={cn('min-w-0 max-w-[85%] rounded-lg px-3 py-2 text-sm', m.role === 'me' ? 'whitespace-pre-wrap bg-primary text-on-primary' : 'bg-surface-2')}>
+                {m.role === 'agent' ? <Markdown text={m.text} /> : m.text}
+              </div>
             </div>
           ))}
           {busy && <Spinner />}

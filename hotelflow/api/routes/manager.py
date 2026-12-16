@@ -418,7 +418,7 @@ def list_alerts(staff: ManagerDep, engine: EngineDep) -> list[AlertOut]:
             .order_by(Alert.created_at.desc())
             .limit(200)
         ).all()
-        return [views.alert_out(a) for a in rows]
+        return views.alerts_out(s, staff.hotel_id, rows)
 
 
 @router.patch("/alerts/{alert_id}", response_model=AlertOut)
@@ -433,7 +433,7 @@ def update_alert(
             audit(s, staff, "update_alert", "alert", a.id, {"from": a.status, "to": body.status})
             a.status = body.status
             s.flush()
-        return views.alert_out(a)
+        return views.alerts_out(s, staff.hotel_id, [a])[0]
 
 
 # ---------------------------------------------------------------- dashboard (§11.1)
@@ -502,7 +502,7 @@ def dashboard(staff: ManagerDep, engine: EngineDep) -> DashboardData:
                 available=sum(t.state == "free" for t in grid),
                 out_of_service=sum(t.state == "out_of_service" for t in grid),
             ),
-            open_alerts=[views.alert_out(a) for a in open_alerts],
+            open_alerts=views.alerts_out(s, hid, open_alerts),
             today=today_numbers,
             recent_conversations=[views.conversation_summary(c) for c in recent],
             missing_info_count=missing,

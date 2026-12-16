@@ -257,7 +257,7 @@ def test_ac16_read_back_card_and_yes_no_chips(api, make_hotel, conversation, fak
     )
     body = _send(api, h.slug).json()
     p = body["pending_action"]
-    assert body["quick_replies"] == ["Yes", "No"]
+    assert body["quick_replies"] == ["Yes", "No", "Change something"]
     assert p["type"] == "create" and p["guest_name"] == "Asha Rao" and p["adults"] == 2
     assert (p["check_in"], p["check_out"]) == (str(d(4)), str(d(6)))
     q = p["quote"]

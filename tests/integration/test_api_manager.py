@@ -279,6 +279,26 @@ def test_alert_status_moves(api, make_hotel, staff_headers, conversation, app_en
     assert patch("bogus").status_code == 422
 
 
+def test_alert_shows_the_guests_call_back_number(
+    api, make_hotel, staff_headers, conversation, app_engine
+) -> None:  # type: ignore[no-untyped-def]
+    # BR-41: the manager calls the guest back, so the alert carries the number they left
+    # (owner, 16 Dec QA). An alert without a conversation or number has none.
+    h = make_hotel()
+    hdr = staff_headers(h)
+    conv = conversation(h)
+    with tenant_session(h.id, app_engine) as s:
+        c = s.get(Conversation, conv)
+        c.guest_phone = "+919876543210"  # type: ignore[union-attr]
+        s.add(Alert(hotel_id=h.id, conversation_id=conv, reason="asked_for_human", summary="x"))
+        s.add(Alert(hotel_id=h.id, conversation_id=None, reason="unsupported_request", summary="y"))
+    alerts = api.get(f"/api/{h.slug}/alerts", headers=hdr).json()
+    by_reason = {a["reason"]: a["callback_phone"] for a in alerts}
+    assert by_reason == {"asked_for_human": "+919876543210", "unsupported_request": None}
+    dash = api.get(f"/api/{h.slug}/dashboard", headers=hdr).json()["open_alerts"]
+    assert {a["callback_phone"] for a in dash} == {"+919876543210", None}
+
+
 def test_dashboard_counts(api, make_hotel, staff_headers, app_engine) -> None:  # type: ignore[no-untyped-def]
     h = make_hotel(out_of_service=("301",))
     hdr = staff_headers(h)

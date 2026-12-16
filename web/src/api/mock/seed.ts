@@ -318,7 +318,7 @@ export function buildHotel(s: HotelSeed, seedNo: number, now: Date): MockHotel {
 
   const handoffConv = convs.find((c) => c.outcome === 'handed_off')!
   hotel.alerts = [
-    { id: `${s.slug}-a-1`, conversation_id: handoffConv.id, reason: 'unsupported_request', summary: 'Guest asked for a refund for a past stay.', status: 'open', created_at: handoffConv.last_message_at },
+    { id: `${s.slug}-a-1`, conversation_id: handoffConv.id, reason: 'unsupported_request', summary: 'Guest asked for a refund for a past stay.', status: 'open', created_at: handoffConv.last_message_at, callback_phone: '+919845012345' },
     { id: `${s.slug}-a-2`, conversation_id: convs[1].id, reason: 'special_request', summary: 'Guest asked for early check-in at 8:00 am (BR-52).', status: 'open', created_at: new Date(nowMs - 2 * 3_600_000).toISOString() },
     { id: `${s.slug}-a-3`, conversation_id: convs[4].id, reason: 'guest_asked_for_human', summary: 'Guest wanted to speak to someone about a group booking.', status: 'taken', created_at: new Date(nowMs - 26 * 3_600_000).toISOString() },
     { id: `${s.slug}-a-4`, conversation_id: null, reason: 'hotel_full', summary: 'No Villa free for 2 nights; guest asked to be contacted if one frees up (BR-33).', status: 'resolved', created_at: new Date(nowMs - 50 * 3_600_000).toISOString() },

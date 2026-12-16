@@ -12,10 +12,11 @@ import { api, type CoverageItem, type HotelDocument, type LiveEvent } from '@/ap
 import { DocStatusBadge } from '@/components/badges'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Empty, ErrorBox, Loading } from '@/components/ui/feedback'
+import { Empty, ErrorBox, Loading, Spinner } from '@/components/ui/feedback'
 import { Textarea } from '@/components/ui/form'
 import { Table, Td, Th } from '@/components/ui/table'
 import { formatDateTime } from '@/lib/dates'
+import { plural } from '@/lib/labels'
 
 export function DocumentsPanel({
   slug,
@@ -123,6 +124,21 @@ export function DocumentsPanel({
   }
 
   const missing = coverage?.filter((c) => c.status === 'missing') ?? []
+  const archiveControl = (d: HotelDocument) =>
+    confirmArchive === d.id ? (
+      <span className="flex items-center justify-end gap-1">
+        <Button size="sm" variant="outline" disabled={archiving} onClick={() => void archive(d)}>
+          {archiving ? 'Archiving…' : 'Yes, archive'}
+        </Button>
+        <Button size="sm" variant="ghost" onClick={() => setConfirmArchive(null)}>
+          Keep
+        </Button>
+      </span>
+    ) : (
+      <Button size="sm" variant="ghost" onClick={() => setConfirmArchive(d.id)} aria-label={`Archive ${d.filename} version ${d.version}`}>
+        Archive
+      </Button>
+    )
   return (
     <div className="flex flex-col gap-4">
       <Card>
@@ -144,7 +160,25 @@ export function DocumentsPanel({
           {!docs && <Loading />}
           {docs?.length === 0 && <Empty>No documents yet.</Empty>}
           {docs && docs.length > 0 && (
-            <Table>
+            <ul className="divide-y divide-line rounded-lg border border-line sm:hidden">
+              {docs.map((d) => (
+                <li key={d.id} className="flex flex-col gap-1 p-3 text-sm">
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="min-w-0 break-words font-medium">{d.filename}</span>
+                    <DocStatusBadge status={d.status} />
+                  </div>
+                  <span className="text-xs text-muted">
+                    {d.kind === 'manager_faq' ? 'Manager FAQ' : 'Policy PDF'}, v{d.version}
+                    {d.page_count != null && `, ${plural(d.page_count, 'page')}`}, {formatDateTime(d.uploaded_at, timezone)}
+                  </span>
+                  {d.error && <p className="text-xs text-error-ink">{d.error}</p>}
+                  {d.status === 'ready' && <div className="flex justify-end">{archiveControl(d)}</div>}
+                </li>
+              ))}
+            </ul>
+          )}
+          {docs && docs.length > 0 && (
+            <Table className="max-sm:hidden">
               <thead>
                 <tr>
                   <Th>File</Th>
@@ -162,7 +196,7 @@ export function DocumentsPanel({
                   <tr key={d.id}>
                     <Td>
                       {d.filename}
-                      {d.page_count != null && <span className="num block text-xs text-muted">{d.page_count} pages</span>}
+                      {d.page_count != null && <span className="num block text-xs text-muted">{plural(d.page_count, 'page')}</span>}
                       {d.error && <p className="text-xs text-error-ink">{d.error}</p>}
                     </Td>
                     <Td>{d.kind === 'manager_faq' ? 'Manager FAQ' : 'Policy PDF'}</Td>
@@ -172,21 +206,7 @@ export function DocumentsPanel({
                     </Td>
                     <Td className="whitespace-nowrap">{formatDateTime(d.uploaded_at, timezone)}</Td>
                     <Td className="whitespace-nowrap text-right">
-                      {d.status === 'ready' &&
-                        (confirmArchive === d.id ? (
-                          <span className="flex items-center justify-end gap-1">
-                            <Button size="sm" variant="outline" disabled={archiving} onClick={() => void archive(d)}>
-                              {archiving ? 'Archiving…' : 'Yes, archive'}
-                            </Button>
-                            <Button size="sm" variant="ghost" onClick={() => setConfirmArchive(null)}>
-                              Keep
-                            </Button>
-                          </span>
-                        ) : (
-                          <Button size="sm" variant="ghost" onClick={() => setConfirmArchive(d.id)} aria-label={`Archive ${d.filename} version ${d.version}`}>
-                            Archive
-                          </Button>
-                        ))}
+                      {d.status === 'ready' && archiveControl(d)}
                     </Td>
                   </tr>
                 ))}
@@ -204,7 +224,14 @@ export function DocumentsPanel({
         <CardContent className="flex flex-col gap-3">
           {processing && <p className="text-sm text-ink">A document is processing; results update when it's ready.</p>}
           {!coverage && <Loading />}
-          {coverage?.length === 0 && <Empty>Upload a policy PDF to run the coverage check.</Empty>}
+          {coverage?.length === 0 &&
+            (processing ? (
+              <p className="flex items-center gap-2 text-sm text-muted">
+                <Spinner className="size-4" /> Checking…
+              </p>
+            ) : (
+              <Empty>Upload a policy PDF to run the coverage check.</Empty>
+            ))}
           {missing.length > 0 && (
             <div className="rounded-lg border border-primary bg-primary-soft p-3">
               <p className="mb-2 flex items-center gap-2 font-medium text-accent-ink">

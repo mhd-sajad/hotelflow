@@ -6,7 +6,7 @@ import { AlertTriangle, ArrowDownToLine, ArrowUpFromLine, Bell, Copy } from 'luc
 import { Link } from 'react-router'
 import { api, type Booking } from '@/api'
 import { OutcomeBadge } from '@/components/badges'
-import { reasonText } from '@/lib/labels'
+import { phoneText, reasonText } from '@/lib/labels'
 import { PageHeader } from '@/components/PageHeader'
 import { QrCode } from '@/components/QrCode'
 import { guestUrl } from '@/lib/links'
@@ -91,6 +91,14 @@ export function Dashboard() {
                   <li key={a.id} className="rounded-md border border-error/40 bg-error-soft p-2 text-sm">
                     <p className="font-medium capitalize text-error-ink">{reasonText(a.reason)}</p>
                     <p className="text-ink">{a.summary}</p>
+                    {a.callback_phone && (
+                      <p>
+                        Call back:{' '}
+                        <a href={`tel:${a.callback_phone}`} className="num font-medium text-accent-ink hover:underline">
+                          {phoneText(a.callback_phone)}
+                        </a>
+                      </p>
+                    )}
                     <p className="text-xs text-muted">{formatDateTime(a.created_at, tz)}</p>
                   </li>
                 ))}

@@ -85,7 +85,7 @@ export function ConversationsPage() {
                       {detail.data.actions.map((a, i) => (
                         <li key={i} className="flex items-center gap-2">
                           {a.ok ? <CheckCircle2 className="size-4 text-success-ink" /> : <XCircle className="size-4 text-error-ink" />}
-                          <code className="text-xs text-muted">{a.tool}</code> {a.summary}
+                          <span className="min-w-0">{a.summary}</span>
                           <span className="ml-auto text-xs text-muted">{formatDateTime(a.created_at, timezone)}</span>
                         </li>
                       ))}

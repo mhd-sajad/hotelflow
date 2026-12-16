@@ -304,6 +304,8 @@ export interface Alert {
   summary: string
   status: AlertStatus
   created_at: IsoDateTime
+  /** The number the guest left for the call back (BR-41); full number, manager only. */
+  callback_phone?: string | null
 }
 
 export interface DashboardData {
