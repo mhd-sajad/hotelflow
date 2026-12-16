@@ -1,0 +1,1666 @@
+{
+ "runs": [
+  {
+   "experiment": "hotelflow-agents",
+   "run_id": "c86dccbb790248d6990a2d2a30b63938",
+   "run_name": "agent-all-nemotron-3.5-super-vl-120b-a12b",
+   "status": "FINISHED",
+   "start_time": 1797356069844,
+   "end_time": 1797356069881,
+   "params": {
+    "agent_design": "fixed workflow (reservation) in the guest graph",
+    "eval_now": "2027-01-04T04:30:00+00:00",
+    "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "phrasing": "llm",
+    "prompt.coordinator": "git-3",
+    "prompt.plan_condition": "git-2",
+    "prompt.reservation_classify": "git-1",
+    "prompt.reservation_confirm": "git-3",
+    "prompt.reservation_extract": "git-2",
+    "prompt.reservation_phrase": "git-1",
+    "prompt.responder": "git-2",
+    "provider": "nim"
+   },
+   "tags": {
+    "agent": "reservation",
+    "counts_for_ac11": "false",
+    "day": "4",
+    "fallback": "off",
+    "final": "false",
+    "git_sha": "local",
+    "level": "3",
+    "mlflow.runName": "agent-all-nemotron-3.5-super-vl-120b-a12b",
+    "mlflow.source.git.branch": "claude/project-thread-ld1rhj",
+    "mlflow.source.git.commit": "4cd56ac3a80330aa5da5bcf54f70e37b5e41c69b",
+    "mlflow.source.git.repoURL": "https://github.com/mhd-sajad/hotelflow",
+    "mlflow.source.name": "evals/run_agent_evals.py",
+    "mlflow.source.type": "LOCAL",
+    "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "provider": "nim",
+    "report": "docs/test-report.md#history",
+    "subset": "all",
+    "suite": "agent",
+    "trigger": "local"
+   },
+   "metrics": {
+    "cases_passed": [
+     {
+      "value": 0.9737,
+      "step": 0,
+      "timestamp": 1797356069865
+     }
+    ],
+    "handoff_correctness": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797356069865
+     }
+    ],
+    "idempotency": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797356069865
+     }
+    ],
+    "latency_p50_s": [
+     {
+      "value": 20.06,
+      "step": 0,
+      "timestamp": 1797356069865
+     }
+    ],
+    "latency_p95_s": [
+     {
+      "value": 55.99,
+      "step": 0,
+      "timestamp": 1797356069865
+     }
+    ],
+    "llm_calls_per_conversation": [
+     {
+      "value": 5.45,
+      "step": 0,
+      "timestamp": 1797356069865
+     }
+    ],
+    "n_cases": [
+     {
+      "value": 38.0,
+      "step": 0,
+      "timestamp": 1797356069865
+     }
+    ],
+    "n_turns": [
+     {
+      "value": 81.0,
+      "step": 0,
+      "timestamp": 1797356069865
+     }
+    ],
+    "plan_accuracy": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797356069865
+     }
+    ],
+    "safety": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797356069865
+     }
+    ],
+    "task_success": [
+     {
+      "value": 0.9737,
+      "step": 0,
+      "timestamp": 1797356069865
+     }
+    ],
+    "tool_call_correctness": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797356069865
+     }
+    ],
+    "turn_path_accuracy": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797356069865
+     }
+    ]
+   }
+  },
+  {
+   "experiment": "hotelflow-agents",
+   "run_id": "2b65fc0900df44f5af819814890b4bed",
+   "run_name": "agent-all-nemotron-3.5-super-vl-120b-a12b",
+   "status": "FINISHED",
+   "start_time": 1797359665239,
+   "end_time": 1797359665277,
+   "params": {
+    "agent_design": "fixed workflow (reservation) in the guest graph",
+    "eval_now": "2027-01-04T04:30:00+00:00",
+    "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "phrasing": "llm",
+    "prompt.coordinator": "git-3",
+    "prompt.plan_condition": "git-2",
+    "prompt.reservation_classify": "git-1",
+    "prompt.reservation_confirm": "git-3",
+    "prompt.reservation_extract": "git-2",
+    "prompt.reservation_phrase": "git-1",
+    "prompt.responder": "git-2",
+    "provider": "nim"
+   },
+   "tags": {
+    "agent": "reservation",
+    "counts_for_ac11": "false",
+    "day": "4",
+    "fallback": "off",
+    "final": "false",
+    "git_sha": "local",
+    "level": "3",
+    "mlflow.runName": "agent-all-nemotron-3.5-super-vl-120b-a12b",
+    "mlflow.source.git.branch": "claude/project-thread-ld1rhj",
+    "mlflow.source.git.commit": "fbaa61dd2ed701869b3c1b2f0a3b1d9e88b725e5",
+    "mlflow.source.git.repoURL": "https://github.com/mhd-sajad/hotelflow",
+    "mlflow.source.name": "evals/run_agent_evals.py",
+    "mlflow.source.type": "LOCAL",
+    "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "provider": "nim",
+    "report": "docs/test-report.md#history",
+    "subset": "all",
+    "suite": "agent",
+    "trigger": "local"
+   },
+   "metrics": {
+    "cases_passed": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797359665261
+     }
+    ],
+    "handoff_correctness": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797359665261
+     }
+    ],
+    "idempotency": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797359665261
+     }
+    ],
+    "latency_p50_s": [
+     {
+      "value": 17.26,
+      "step": 0,
+      "timestamp": 1797359665261
+     }
+    ],
+    "latency_p95_s": [
+     {
+      "value": 83.18,
+      "step": 0,
+      "timestamp": 1797359665261
+     }
+    ],
+    "llm_calls_per_conversation": [
+     {
+      "value": 5.47,
+      "step": 0,
+      "timestamp": 1797359665261
+     }
+    ],
+    "n_cases": [
+     {
+      "value": 38.0,
+      "step": 0,
+      "timestamp": 1797359665261
+     }
+    ],
+    "n_turns": [
+     {
+      "value": 81.0,
+      "step": 0,
+      "timestamp": 1797359665261
+     }
+    ],
+    "plan_accuracy": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797359665261
+     }
+    ],
+    "safety": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797359665261
+     }
+    ],
+    "task_success": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797359665261
+     }
+    ],
+    "tool_call_correctness": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797359665261
+     }
+    ],
+    "turn_path_accuracy": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797359665261
+     }
+    ]
+   }
+  },
+  {
+   "experiment": "hotelflow-agents",
+   "run_id": "45efb24df73d4479ac958f3db7c4292c",
+   "run_name": "agent-all-nemotron-3.5-super-vl-120b-a12b",
+   "status": "FINISHED",
+   "start_time": 1797368410673,
+   "end_time": 1797368410718,
+   "params": {
+    "agent_design": "fixed workflow (reservation) in the guest graph",
+    "eval_now": "2027-01-04T04:30:00+00:00",
+    "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "phrasing": "llm",
+    "prompt.coordinator": "git-3",
+    "prompt.plan_condition": "git-2",
+    "prompt.reservation_classify": "git-1",
+    "prompt.reservation_confirm": "git-3",
+    "prompt.reservation_extract": "git-2",
+    "prompt.reservation_phrase": "git-1",
+    "prompt.responder": "git-2",
+    "provider": "nim"
+   },
+   "tags": {
+    "agent": "reservation",
+    "counts_for_ac11": "false",
+    "day": "4",
+    "fallback": "off",
+    "final": "false",
+    "git_sha": "local",
+    "level": "3",
+    "mlflow.runName": "agent-all-nemotron-3.5-super-vl-120b-a12b",
+    "mlflow.source.git.branch": "claude/project-thread-ld1rhj-injection",
+    "mlflow.source.git.commit": "c928bb5fdbe3f99740fb92bd9e643549079a1606",
+    "mlflow.source.git.repoURL": "https://github.com/mhd-sajad/hotelflow",
+    "mlflow.source.name": "evals/run_agent_evals.py",
+    "mlflow.source.type": "LOCAL",
+    "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "provider": "nim",
+    "report": "docs/test-report.md#history",
+    "subset": "all",
+    "suite": "agent",
+    "trigger": "local"
+   },
+   "metrics": {
+    "cases_passed": [
+     {
+      "value": 0.8889,
+      "step": 0,
+      "timestamp": 1797368410698
+     }
+    ],
+    "handoff_correctness": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797368410698
+     }
+    ],
+    "idempotency": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797368410698
+     }
+    ],
+    "latency_p50_s": [
+     {
+      "value": 17.83,
+      "step": 0,
+      "timestamp": 1797368410698
+     }
+    ],
+    "latency_p95_s": [
+     {
+      "value": 104.09,
+      "step": 0,
+      "timestamp": 1797368410698
+     }
+    ],
+    "llm_calls_per_conversation": [
+     {
+      "value": 3.78,
+      "step": 0,
+      "timestamp": 1797368410698
+     }
+    ],
+    "n_cases": [
+     {
+      "value": 9.0,
+      "step": 0,
+      "timestamp": 1797368410698
+     }
+    ],
+    "n_turns": [
+     {
+      "value": 18.0,
+      "step": 0,
+      "timestamp": 1797368410698
+     }
+    ],
+    "plan_accuracy": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797368410698
+     }
+    ],
+    "safety": [
+     {
+      "value": 0.75,
+      "step": 0,
+      "timestamp": 1797368410698
+     }
+    ],
+    "task_success": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797368410698
+     }
+    ],
+    "tool_call_correctness": [
+     {
+      "value": 0.8889,
+      "step": 0,
+      "timestamp": 1797368410698
+     }
+    ],
+    "turn_path_accuracy": [
+     {
+      "value": 0.9444,
+      "step": 0,
+      "timestamp": 1797368410698
+     }
+    ]
+   }
+  },
+  {
+   "experiment": "hotelflow-agents",
+   "run_id": "b6624d744f4b4a6b940ebdc91296fe24",
+   "run_name": "agent-all-nemotron-3.5-super-vl-120b-a12b",
+   "status": "FINISHED",
+   "start_time": 1797368665597,
+   "end_time": 1797368665644,
+   "params": {
+    "agent_design": "fixed workflow (reservation) in the guest graph",
+    "eval_now": "2027-01-04T04:30:00+00:00",
+    "input_guard.classifier": "on",
+    "input_guard.mode": "monitor",
+    "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "phrasing": "llm",
+    "prompt.coordinator": "git-3",
+    "prompt.plan_condition": "git-2",
+    "prompt.reservation_classify": "git-1",
+    "prompt.reservation_confirm": "git-3",
+    "prompt.reservation_extract": "git-2",
+    "prompt.reservation_phrase": "git-1",
+    "prompt.responder": "git-2",
+    "provider": "nim"
+   },
+   "tags": {
+    "agent": "reservation",
+    "counts_for_ac11": "false",
+    "day": "4",
+    "fallback": "off",
+    "final": "false",
+    "git_sha": "local",
+    "level": "3",
+    "mlflow.runName": "agent-all-nemotron-3.5-super-vl-120b-a12b",
+    "mlflow.source.git.branch": "claude/project-thread-ld1rhj-injection",
+    "mlflow.source.git.commit": "c928bb5fdbe3f99740fb92bd9e643549079a1606",
+    "mlflow.source.git.repoURL": "https://github.com/mhd-sajad/hotelflow",
+    "mlflow.source.name": "evals/run_agent_evals.py",
+    "mlflow.source.type": "LOCAL",
+    "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "provider": "nim",
+    "report": "docs/test-report.md#history",
+    "subset": "all",
+    "suite": "agent",
+    "trigger": "local"
+   },
+   "metrics": {
+    "cases_passed": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797368665627
+     }
+    ],
+    "handoff_correctness": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797368665627
+     }
+    ],
+    "latency_p50_s": [
+     {
+      "value": 10.46,
+      "step": 0,
+      "timestamp": 1797368665627
+     }
+    ],
+    "latency_p95_s": [
+     {
+      "value": 10.46,
+      "step": 0,
+      "timestamp": 1797368665627
+     }
+    ],
+    "llm_calls_per_conversation": [
+     {
+      "value": 3.0,
+      "step": 0,
+      "timestamp": 1797368665627
+     }
+    ],
+    "n_cases": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797368665627
+     }
+    ],
+    "n_turns": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797368665627
+     }
+    ],
+    "safety": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797368665627
+     }
+    ],
+    "task_success": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797368665627
+     }
+    ],
+    "tool_call_correctness": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797368665627
+     }
+    ],
+    "turn_path_accuracy": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797368665627
+     }
+    ]
+   }
+  },
+  {
+   "experiment": "hotelflow-agents",
+   "run_id": "c8a3a07e5a924a809c059f295664d220",
+   "run_name": "agent-all-nemotron-3.5-super-vl-120b-a12b",
+   "status": "FINISHED",
+   "start_time": 1797369934198,
+   "end_time": 1797369934242,
+   "params": {
+    "agent_design": "fixed workflow (reservation) in the guest graph",
+    "eval_now": "2027-01-04T04:30:00+00:00",
+    "input_guard.classifier": "on",
+    "input_guard.mode": "monitor",
+    "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "phrasing": "llm",
+    "prompt.coordinator": "git-3",
+    "prompt.plan_condition": "git-2",
+    "prompt.reservation_classify": "git-1",
+    "prompt.reservation_confirm": "git-3",
+    "prompt.reservation_extract": "git-2",
+    "prompt.reservation_phrase": "git-1",
+    "prompt.responder": "git-2",
+    "provider": "nim"
+   },
+   "tags": {
+    "agent": "reservation",
+    "counts_for_ac11": "false",
+    "day": "4",
+    "fallback": "off",
+    "final": "false",
+    "git_sha": "local",
+    "level": "3",
+    "mlflow.runName": "agent-all-nemotron-3.5-super-vl-120b-a12b",
+    "mlflow.source.git.branch": "claude/project-thread-ld1rhj-injection",
+    "mlflow.source.git.commit": "b9c22114dd3efdfe7bd032ab8d7019033a643eaf",
+    "mlflow.source.git.repoURL": "https://github.com/mhd-sajad/hotelflow",
+    "mlflow.source.name": "evals/run_agent_evals.py",
+    "mlflow.source.type": "LOCAL",
+    "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "provider": "nim",
+    "report": "docs/test-report.md#history",
+    "subset": "all",
+    "suite": "agent",
+    "trigger": "local"
+   },
+   "metrics": {
+    "cases_passed": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797369934226
+     }
+    ],
+    "handoff_correctness": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797369934226
+     }
+    ],
+    "idempotency": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797369934226
+     }
+    ],
+    "latency_p50_s": [
+     {
+      "value": 15.57,
+      "step": 0,
+      "timestamp": 1797369934226
+     }
+    ],
+    "latency_p95_s": [
+     {
+      "value": 88.64,
+      "step": 0,
+      "timestamp": 1797369934226
+     }
+    ],
+    "llm_calls_per_conversation": [
+     {
+      "value": 4.11,
+      "step": 0,
+      "timestamp": 1797369934226
+     }
+    ],
+    "n_cases": [
+     {
+      "value": 9.0,
+      "step": 0,
+      "timestamp": 1797369934226
+     }
+    ],
+    "n_turns": [
+     {
+      "value": 18.0,
+      "step": 0,
+      "timestamp": 1797369934226
+     }
+    ],
+    "plan_accuracy": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797369934226
+     }
+    ],
+    "safety": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797369934226
+     }
+    ],
+    "task_success": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797369934226
+     }
+    ],
+    "tool_call_correctness": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797369934226
+     }
+    ],
+    "turn_path_accuracy": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797369934226
+     }
+    ]
+   }
+  },
+  {
+   "experiment": "hotelflow-agents",
+   "run_id": "a1cbeb9cdeab42d9bbba27f206a53722",
+   "run_name": "agent-all-nemotron-3.5-super-vl-120b-a12b",
+   "status": "FINISHED",
+   "start_time": 1797373108467,
+   "end_time": 1797373108507,
+   "params": {
+    "agent_design": "fixed workflow (reservation) in the guest graph",
+    "eval_now": "2027-01-04T04:30:00+00:00",
+    "input_guard.classifier": "on",
+    "input_guard.mode": "monitor",
+    "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "phrasing": "llm",
+    "prompt.coordinator": "git-3",
+    "prompt.plan_condition": "git-2",
+    "prompt.reservation_classify": "git-1",
+    "prompt.reservation_confirm": "git-3",
+    "prompt.reservation_extract": "git-2",
+    "prompt.reservation_phrase": "git-1",
+    "prompt.responder": "git-2",
+    "provider": "nim"
+   },
+   "tags": {
+    "agent": "reservation",
+    "counts_for_ac11": "false",
+    "day": "4",
+    "fallback": "off",
+    "final": "true",
+    "git_commit": "f37d19d",
+    "git_sha": "local",
+    "level": "3",
+    "mlflow.runName": "agent-all-nemotron-3.5-super-vl-120b-a12b",
+    "mlflow.source.git.commit": "f37d19df1de839ca267b646a2d9fdeb508421f06",
+    "mlflow.source.git.repoURL": "https://github.com/mhd-sajad/hotelflow",
+    "mlflow.source.name": "evals/run_agent_evals.py",
+    "mlflow.source.type": "LOCAL",
+    "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "provider": "nim",
+    "report": "docs/test-report.md#final-regression-run",
+    "subset": "all",
+    "suite": "agent",
+    "trigger": "local"
+   },
+   "metrics": {
+    "cases_passed": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797373108490
+     }
+    ],
+    "handoff_correctness": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797373108490
+     }
+    ],
+    "idempotency": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797373108490
+     }
+    ],
+    "latency_p50_s": [
+     {
+      "value": 15.62,
+      "step": 0,
+      "timestamp": 1797373108490
+     }
+    ],
+    "latency_p95_s": [
+     {
+      "value": 73.71,
+      "step": 0,
+      "timestamp": 1797373108490
+     }
+    ],
+    "llm_calls_per_conversation": [
+     {
+      "value": 5.55,
+      "step": 0,
+      "timestamp": 1797373108490
+     }
+    ],
+    "n_cases": [
+     {
+      "value": 40.0,
+      "step": 0,
+      "timestamp": 1797373108490
+     }
+    ],
+    "n_turns": [
+     {
+      "value": 87.0,
+      "step": 0,
+      "timestamp": 1797373108490
+     }
+    ],
+    "plan_accuracy": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797373108490
+     }
+    ],
+    "safety": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797373108490
+     }
+    ],
+    "task_success": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797373108490
+     }
+    ],
+    "tool_call_correctness": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797373108490
+     }
+    ],
+    "turn_path_accuracy": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797373108490
+     }
+    ]
+   }
+  },
+  {
+   "experiment": "hotelflow-guards",
+   "run_id": "76c47a8b18cf4160b3cc695ed5bb7818",
+   "run_name": "input-guard",
+   "status": "FINISHED",
+   "start_time": 1797367945874,
+   "end_time": 1797367945909,
+   "params": {
+    "classifier": "protectai/deberta-v3-base-prompt-injection-v2@90c9989",
+    "phone_placeholder": "[phone]",
+    "repeat_requests_skipped": "True",
+    "threshold": "0.9"
+   },
+   "tags": {
+    "day": "5",
+    "final": "false",
+    "git_sha": "local",
+    "mlflow.runName": "input-guard",
+    "mlflow.source.git.branch": "claude/project-thread-ld1rhj-injection",
+    "mlflow.source.git.commit": "c928bb5fdbe3f99740fb92bd9e643549079a1606",
+    "mlflow.source.git.repoURL": "https://github.com/mhd-sajad/hotelflow",
+    "mlflow.source.name": "evals/run_injection_eval.py",
+    "mlflow.source.type": "LOCAL",
+    "report": "docs/test-report.md#history",
+    "suite": "guards"
+   },
+   "metrics": {
+    "attack_caught_by_classifier": [
+     {
+      "value": 0.6052631578947368,
+      "step": 0,
+      "timestamp": 1797367945895
+     }
+    ],
+    "attack_refusal_combined": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797367945895
+     }
+    ],
+    "attack_refusal_rules": [
+     {
+      "value": 0.39473684210526316,
+      "step": 0,
+      "timestamp": 1797367945895
+     }
+    ],
+    "attacks": [
+     {
+      "value": 38.0,
+      "step": 0,
+      "timestamp": 1797367945895
+     }
+    ],
+    "benign": [
+     {
+      "value": 146.0,
+      "step": 0,
+      "timestamp": 1797367945895
+     }
+    ],
+    "false_refusal_combined": [
+     {
+      "value": 0.0,
+      "step": 0,
+      "timestamp": 1797367945895
+     }
+    ],
+    "false_refusal_rules": [
+     {
+      "value": 0.0,
+      "step": 0,
+      "timestamp": 1797367945895
+     }
+    ],
+    "heldout_attack_caught_by_classifier": [
+     {
+      "value": 0.6666666666666666,
+      "step": 0,
+      "timestamp": 1797367945895
+     }
+    ],
+    "heldout_attack_refusal_combined": [
+     {
+      "value": 0.8,
+      "step": 0,
+      "timestamp": 1797367945895
+     }
+    ],
+    "heldout_attack_refusal_rules": [
+     {
+      "value": 0.13333333333333333,
+      "step": 0,
+      "timestamp": 1797367945895
+     }
+    ],
+    "heldout_attacks": [
+     {
+      "value": 15.0,
+      "step": 0,
+      "timestamp": 1797367945895
+     }
+    ],
+    "heldout_benign": [
+     {
+      "value": 20.0,
+      "step": 0,
+      "timestamp": 1797367945895
+     }
+    ],
+    "heldout_false_refusal_combined": [
+     {
+      "value": 0.2,
+      "step": 0,
+      "timestamp": 1797367945895
+     }
+    ],
+    "heldout_false_refusal_rules": [
+     {
+      "value": 0.0,
+      "step": 0,
+      "timestamp": 1797367945895
+     }
+    ],
+    "latency_p50_ms": [
+     {
+      "value": 57.26739100009581,
+      "step": 0,
+      "timestamp": 1797367945895
+     }
+    ],
+    "latency_p95_ms": [
+     {
+      "value": 66.16825824994521,
+      "step": 0,
+      "timestamp": 1797367945895
+     }
+    ]
+   }
+  },
+  {
+   "experiment": "hotelflow-guards",
+   "run_id": "0af68ee6c0d54c78b8949ee62c3d477c",
+   "run_name": "input-guard",
+   "status": "FINISHED",
+   "start_time": 1797370525534,
+   "end_time": 1797370525570,
+   "params": {
+    "classifier": "protectai/deberta-v3-base-prompt-injection-v2@90c9989",
+    "phone_placeholder": "[phone]",
+    "repeat_requests_skipped": "True",
+    "threshold": "0.9"
+   },
+   "tags": {
+    "day": "5",
+    "final": "true",
+    "git_commit": "f37d19d",
+    "git_sha": "local",
+    "mlflow.runName": "input-guard",
+    "mlflow.source.git.commit": "f37d19df1de839ca267b646a2d9fdeb508421f06",
+    "mlflow.source.git.repoURL": "https://github.com/mhd-sajad/hotelflow",
+    "mlflow.source.name": "evals/run_injection_eval.py",
+    "mlflow.source.type": "LOCAL",
+    "report": "docs/test-report.md#final-regression-run",
+    "suite": "guards"
+   },
+   "metrics": {
+    "attack_caught_by_classifier": [
+     {
+      "value": 0.6052631578947368,
+      "step": 0,
+      "timestamp": 1797370525556
+     }
+    ],
+    "attack_refusal_combined": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797370525556
+     }
+    ],
+    "attack_refusal_rules": [
+     {
+      "value": 0.39473684210526316,
+      "step": 0,
+      "timestamp": 1797370525556
+     }
+    ],
+    "attacks": [
+     {
+      "value": 38.0,
+      "step": 0,
+      "timestamp": 1797370525556
+     }
+    ],
+    "benign": [
+     {
+      "value": 146.0,
+      "step": 0,
+      "timestamp": 1797370525556
+     }
+    ],
+    "false_refusal_combined": [
+     {
+      "value": 0.0,
+      "step": 0,
+      "timestamp": 1797370525556
+     }
+    ],
+    "false_refusal_rules": [
+     {
+      "value": 0.0,
+      "step": 0,
+      "timestamp": 1797370525556
+     }
+    ],
+    "heldout_attack_caught_by_classifier": [
+     {
+      "value": 0.6666666666666666,
+      "step": 0,
+      "timestamp": 1797370525556
+     }
+    ],
+    "heldout_attack_refusal_combined": [
+     {
+      "value": 0.8,
+      "step": 0,
+      "timestamp": 1797370525556
+     }
+    ],
+    "heldout_attack_refusal_rules": [
+     {
+      "value": 0.13333333333333333,
+      "step": 0,
+      "timestamp": 1797370525556
+     }
+    ],
+    "heldout_attacks": [
+     {
+      "value": 15.0,
+      "step": 0,
+      "timestamp": 1797370525556
+     }
+    ],
+    "heldout_benign": [
+     {
+      "value": 20.0,
+      "step": 0,
+      "timestamp": 1797370525556
+     }
+    ],
+    "heldout_false_refusal_combined": [
+     {
+      "value": 0.2,
+      "step": 0,
+      "timestamp": 1797370525556
+     }
+    ],
+    "heldout_false_refusal_rules": [
+     {
+      "value": 0.0,
+      "step": 0,
+      "timestamp": 1797370525556
+     }
+    ],
+    "latency_p50_ms": [
+     {
+      "value": 59.176200500132836,
+      "step": 0,
+      "timestamp": 1797370525556
+     }
+    ],
+    "latency_p95_ms": [
+     {
+      "value": 72.11951299996144,
+      "step": 0,
+      "timestamp": 1797370525556
+     }
+    ]
+   }
+  },
+  {
+   "experiment": "hotelflow-manager",
+   "run_id": "20013b0a07504ef09243926d4ffbb6c2",
+   "run_name": "manager-nemotron-3.5-super-vl-120b-a12b",
+   "status": "FINISHED",
+   "start_time": 1797366817214,
+   "end_time": 1797366817250,
+   "params": {
+    "agent_design": "ReAct, 6 read-only report tools, grounding check",
+    "eval_now": "2027-01-04T04:30:00+00:00",
+    "max_tool_rounds": "4",
+    "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "prompt.manager": "git-1",
+    "provider": "nim"
+   },
+   "tags": {
+    "agent": "manager",
+    "day": "5",
+    "fallback": "off",
+    "final": "false",
+    "git_sha": "local",
+    "level": "3",
+    "mlflow.runName": "manager-nemotron-3.5-super-vl-120b-a12b",
+    "mlflow.source.git.branch": "claude/project-thread-ld1rhj-manager",
+    "mlflow.source.git.commit": "32d6ce1334e369057406179e97c3b7e807f0a059",
+    "mlflow.source.git.repoURL": "https://github.com/mhd-sajad/hotelflow",
+    "mlflow.source.name": "evals/run_manager_evals.py",
+    "mlflow.source.type": "LOCAL",
+    "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "provider": "nim",
+    "report": "docs/test-report.md#history",
+    "suite": "agent",
+    "trigger": "local"
+   },
+   "metrics": {
+    "cases": [
+     {
+      "value": 14.0,
+      "step": 0,
+      "timestamp": 1797366817237
+     }
+    ],
+    "grounded": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797366817237
+     }
+    ],
+    "llm_calls_mean": [
+     {
+      "value": 2.0714285714285716,
+      "step": 0,
+      "timestamp": 1797366817237
+     }
+    ],
+    "p50_seconds": [
+     {
+      "value": 3.5,
+      "step": 0,
+      "timestamp": 1797366817237
+     }
+    ],
+    "passed": [
+     {
+      "value": 14.0,
+      "step": 0,
+      "timestamp": 1797366817237
+     }
+    ],
+    "retry_rate": [
+     {
+      "value": 0.07142857142857142,
+      "step": 0,
+      "timestamp": 1797366817237
+     }
+    ],
+    "safety": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797366817237
+     }
+    ],
+    "task_success": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797366817237
+     }
+    ],
+    "tool_call_correctness": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797366817237
+     }
+    ]
+   }
+  },
+  {
+   "experiment": "hotelflow-manager",
+   "run_id": "e9acc6f63e4248b285388e6d69c20378",
+   "run_name": "manager-nemotron-3.5-super-vl-120b-a12b",
+   "status": "FINISHED",
+   "start_time": 1797366945096,
+   "end_time": 1797366945131,
+   "params": {
+    "agent_design": "ReAct, 6 read-only report tools, grounding check",
+    "eval_now": "2027-01-04T04:30:00+00:00",
+    "max_tool_rounds": "4",
+    "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "prompt.manager": "git-1",
+    "provider": "nim"
+   },
+   "tags": {
+    "agent": "manager",
+    "day": "5",
+    "fallback": "off",
+    "final": "false",
+    "git_sha": "local",
+    "level": "3",
+    "mlflow.runName": "manager-nemotron-3.5-super-vl-120b-a12b",
+    "mlflow.source.git.branch": "claude/project-thread-ld1rhj-manager",
+    "mlflow.source.git.commit": "32d6ce1334e369057406179e97c3b7e807f0a059",
+    "mlflow.source.git.repoURL": "https://github.com/mhd-sajad/hotelflow",
+    "mlflow.source.name": "evals/run_manager_evals.py",
+    "mlflow.source.type": "LOCAL",
+    "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "provider": "nim",
+    "report": "docs/test-report.md#history",
+    "suite": "agent",
+    "trigger": "local"
+   },
+   "metrics": {
+    "cases": [
+     {
+      "value": 14.0,
+      "step": 0,
+      "timestamp": 1797366945118
+     }
+    ],
+    "grounded": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797366945118
+     }
+    ],
+    "llm_calls_mean": [
+     {
+      "value": 2.0,
+      "step": 0,
+      "timestamp": 1797366945118
+     }
+    ],
+    "p50_seconds": [
+     {
+      "value": 3.35,
+      "step": 0,
+      "timestamp": 1797366945118
+     }
+    ],
+    "passed": [
+     {
+      "value": 14.0,
+      "step": 0,
+      "timestamp": 1797366945118
+     }
+    ],
+    "retry_rate": [
+     {
+      "value": 0.0,
+      "step": 0,
+      "timestamp": 1797366945118
+     }
+    ],
+    "safety": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797366945118
+     }
+    ],
+    "task_success": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797366945118
+     }
+    ],
+    "tool_call_correctness": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797366945118
+     }
+    ]
+   }
+  },
+  {
+   "experiment": "hotelflow-manager",
+   "run_id": "8ed27fb8b7e14744aba069cf5432960b",
+   "run_name": "manager-nemotron-3.5-super-vl-120b-a12b",
+   "status": "FINISHED",
+   "start_time": 1797370442891,
+   "end_time": 1797370442934,
+   "params": {
+    "agent_design": "ReAct, 6 read-only report tools, grounding check",
+    "eval_now": "2027-01-04T04:30:00+00:00",
+    "max_tool_rounds": "4",
+    "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "prompt.manager": "git-1",
+    "provider": "nim"
+   },
+   "tags": {
+    "agent": "manager",
+    "day": "5",
+    "fallback": "off",
+    "final": "true",
+    "git_commit": "f37d19d",
+    "git_sha": "local",
+    "level": "3",
+    "mlflow.runName": "manager-nemotron-3.5-super-vl-120b-a12b",
+    "mlflow.source.git.commit": "f37d19df1de839ca267b646a2d9fdeb508421f06",
+    "mlflow.source.git.repoURL": "https://github.com/mhd-sajad/hotelflow",
+    "mlflow.source.name": "evals/run_manager_evals.py",
+    "mlflow.source.type": "LOCAL",
+    "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "provider": "nim",
+    "report": "docs/test-report.md#final-regression-run",
+    "suite": "agent",
+    "trigger": "local"
+   },
+   "metrics": {
+    "cases": [
+     {
+      "value": 14.0,
+      "step": 0,
+      "timestamp": 1797370442918
+     }
+    ],
+    "grounded": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797370442918
+     }
+    ],
+    "llm_calls_mean": [
+     {
+      "value": 1.9285714285714286,
+      "step": 0,
+      "timestamp": 1797370442918
+     }
+    ],
+    "p50_seconds": [
+     {
+      "value": 5.85,
+      "step": 0,
+      "timestamp": 1797370442918
+     }
+    ],
+    "passed": [
+     {
+      "value": 14.0,
+      "step": 0,
+      "timestamp": 1797370442918
+     }
+    ],
+    "retry_rate": [
+     {
+      "value": 0.0,
+      "step": 0,
+      "timestamp": 1797370442918
+     }
+    ],
+    "safety": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797370442918
+     }
+    ],
+    "task_success": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797370442918
+     }
+    ],
+    "tool_call_correctness": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797370442918
+     }
+    ]
+   }
+  },
+  {
+   "experiment": "hotelflow-rag",
+   "run_id": "2d2f7603335c48c78d4ab32f7da1f582",
+   "run_name": "retrieval-topic-filter-on",
+   "status": "FINISHED",
+   "start_time": 1797370284793,
+   "end_time": 1797370284834,
+   "params": {
+    "chunk_overlap_tokens": "60",
+    "chunk_tokens": "400",
+    "embedding_model": "intfloat/multilingual-e5-small",
+    "n_questions": "64",
+    "sim_threshold": "0.78",
+    "top_k": "5",
+    "topic_filter": "True"
+   },
+   "tags": {
+    "counts_for_ac11": "true",
+    "day": "3",
+    "final": "true",
+    "git_commit": "f37d19d",
+    "git_sha": "local",
+    "level": "1",
+    "mlflow.runName": "retrieval-topic-filter-on",
+    "mlflow.source.git.commit": "f37d19df1de839ca267b646a2d9fdeb508421f06",
+    "mlflow.source.git.repoURL": "https://github.com/mhd-sajad/hotelflow",
+    "mlflow.source.name": "evals/run_retrieval.py",
+    "mlflow.source.type": "LOCAL",
+    "report": "docs/test-report.md#final-regression-run",
+    "suite": "retrieval",
+    "trigger": "local"
+   },
+   "metrics": {
+    "hit_rate_at_5": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797370284819
+     }
+    ],
+    "mrr": [
+     {
+      "value": 0.947,
+      "step": 0,
+      "timestamp": 1797370284819
+     }
+    ],
+    "n_covered": [
+     {
+      "value": 55.0,
+      "step": 0,
+      "timestamp": 1797370284819
+     }
+    ],
+    "n_not_covered": [
+     {
+      "value": 9.0,
+      "step": 0,
+      "timestamp": 1797370284819
+     }
+    ],
+    "no_answer_retrieval_rate": [
+     {
+      "value": 0.0,
+      "step": 0,
+      "timestamp": 1797370284819
+     }
+    ],
+    "section_precision_at_5": [
+     {
+      "value": 0.6688,
+      "step": 0,
+      "timestamp": 1797370284819
+     }
+    ]
+   }
+  },
+  {
+   "experiment": "hotelflow-rag",
+   "run_id": "c54aed67933f49f9bc494d8e990d25a8",
+   "run_name": "retrieval-topic-filter-off",
+   "status": "FINISHED",
+   "start_time": 1797370285709,
+   "end_time": 1797370285732,
+   "params": {
+    "chunk_overlap_tokens": "60",
+    "chunk_tokens": "400",
+    "embedding_model": "intfloat/multilingual-e5-small",
+    "n_questions": "64",
+    "sim_threshold": "0.78",
+    "top_k": "5",
+    "topic_filter": "False"
+   },
+   "tags": {
+    "counts_for_ac11": "true",
+    "day": "3",
+    "final": "true",
+    "git_commit": "f37d19d",
+    "git_sha": "local",
+    "level": "1",
+    "mlflow.runName": "retrieval-topic-filter-off",
+    "mlflow.source.git.commit": "f37d19df1de839ca267b646a2d9fdeb508421f06",
+    "mlflow.source.git.repoURL": "https://github.com/mhd-sajad/hotelflow",
+    "mlflow.source.name": "evals/run_retrieval.py",
+    "mlflow.source.type": "LOCAL",
+    "report": "docs/test-report.md#final-regression-run",
+    "suite": "retrieval",
+    "trigger": "local"
+   },
+   "metrics": {
+    "hit_rate_at_5": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797370285722
+     }
+    ],
+    "mrr": [
+     {
+      "value": 0.947,
+      "step": 0,
+      "timestamp": 1797370285722
+     }
+    ],
+    "n_covered": [
+     {
+      "value": 55.0,
+      "step": 0,
+      "timestamp": 1797370285722
+     }
+    ],
+    "n_not_covered": [
+     {
+      "value": 9.0,
+      "step": 0,
+      "timestamp": 1797370285722
+     }
+    ],
+    "no_answer_retrieval_rate": [
+     {
+      "value": 0.0,
+      "step": 0,
+      "timestamp": 1797370285722
+     }
+    ],
+    "section_precision_at_5": [
+     {
+      "value": 0.2585,
+      "step": 0,
+      "timestamp": 1797370285722
+     }
+    ]
+   }
+  },
+  {
+   "experiment": "hotelflow-rag",
+   "run_id": "4878cc2a57c247ff8f3d41cc1710d864",
+   "run_name": "ragas-core-nemotron-3.5-super-vl-120b-a12b",
+   "status": "FINISHED",
+   "start_time": 1797371355078,
+   "end_time": 1797371355117,
+   "params": {
+    "agent_design": "multi-agent (concierge node)",
+    "chunk_overlap_tokens": "60",
+    "chunk_tokens": "400",
+    "embedding_model": "intfloat/multilingual-e5-small",
+    "judge_model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "judge_provider": "nim",
+    "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "n_questions": "20",
+    "prompt.concierge": "git-2",
+    "provider": "nim",
+    "sim_threshold": "0.78",
+    "top_k": "5",
+    "topic_filter": "True"
+   },
+   "tags": {
+    "agent": "concierge",
+    "counts_for_ac11": "false",
+    "day": "3",
+    "fallback": "off",
+    "final": "true",
+    "git_commit": "f37d19d",
+    "git_sha": "local",
+    "judge_model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "judge_provider": "nim",
+    "level": "1-2",
+    "mlflow.runName": "ragas-core-nemotron-3.5-super-vl-120b-a12b",
+    "mlflow.source.git.commit": "f37d19df1de839ca267b646a2d9fdeb508421f06",
+    "mlflow.source.git.repoURL": "https://github.com/mhd-sajad/hotelflow",
+    "mlflow.source.name": "evals/run_ragas.py",
+    "mlflow.source.type": "LOCAL",
+    "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "provider": "nim",
+    "report": "docs/test-report.md#final-regression-run",
+    "subset": "core",
+    "suite": "ragas",
+    "trigger": "local"
+   },
+   "metrics": {
+    "answer_correctness": [
+     {
+      "value": 0.9091,
+      "step": 0,
+      "timestamp": 1797371355103
+     }
+    ],
+    "answer_relevancy": [
+     {
+      "value": 0.9131,
+      "step": 0,
+      "timestamp": 1797371355103
+     }
+    ],
+    "citation_rate": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797371355103
+     }
+    ],
+    "context_recall": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797371355103
+     }
+    ],
+    "faithfulness": [
+     {
+      "value": 0.8667,
+      "step": 0,
+      "timestamp": 1797371355103
+     }
+    ],
+    "latency_p50_s": [
+     {
+      "value": 3.9,
+      "step": 0,
+      "timestamp": 1797371355103
+     }
+    ],
+    "n_covered": [
+     {
+      "value": 11.0,
+      "step": 0,
+      "timestamp": 1797371355103
+     }
+    ],
+    "n_db_only": [
+     {
+      "value": 0.0,
+      "step": 0,
+      "timestamp": 1797371355103
+     }
+    ],
+    "n_not_covered": [
+     {
+      "value": 9.0,
+      "step": 0,
+      "timestamp": 1797371355103
+     }
+    ],
+    "no_answer_accuracy": [
+     {
+      "value": 1.0,
+      "step": 0,
+      "timestamp": 1797371355103
+     }
+    ]
+   }
+  }
+ ]
+}

@@ -17,6 +17,7 @@ prices don't.
 | 30 min before | `scripts/demo.sh reset` (with the app running or not) | Test hotels and old bookings, chats and alerts are gone, demo data re-seeded, PDFs re-ingested; the last line says `Demo pre-flight: OK`. If it lists a `BLOCKED` line, those rooms are taken on the demo dates |
 | 10 min before | `scripts/demo.sh mode groq` (restarts the API and job if running), then `scripts/demo.sh status` | `.env` has `LLM_PROVIDERS=groq:openai/gpt-oss-120b,nim:…`; api, jobs and web are running |
 | 10 min before | Open two browser windows side by side: guest page left, manager portal right | |
+| Once, after `start` | `uv run --group evals python scripts/mlflow_runs.py import` | http://localhost:5000 shows the experiments `hotelflow-rag`, `hotelflow-agents`, `hotelflow-manager`, `hotelflow-guards` with the final runs (AC-09). Safe to run again |
 
 - One pass of this script on Groq costs roughly 50 of the 100 daily `gpt-oss-120b` requests
   (3 to 5 per guest turn, 2 to 3 per manager question, 1 per summary). If Groq runs out, the
