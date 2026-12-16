@@ -167,7 +167,7 @@ services:
     command: ["sh", "-c", "alembic upgrade head && python -m hotelflow.db.seed && python -m hotelflow.rag.ingest --demo"]
     volumes:
       - hf_models:/models
-    env_file: { path: .env, required: false }
+    env_file: [{ path: .env, required: false }]
     environment: &app-env
       DATABASE_URL: postgresql+psycopg://hotelflow_app:hotelflow_app@db:5432/${POSTGRES_DB:-hotelflow}
       MIGRATION_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-hotelflow}:${POSTGRES_PASSWORD:-hotelflow}@db:5432/${POSTGRES_DB:-hotelflow}
@@ -184,7 +184,7 @@ services:
     profiles: ["app"]
     image: hotelflow-api:local
     environment: *app-env
-    env_file: { path: .env, required: false }
+    env_file: [{ path: .env, required: false }]
     volumes:
       - hf_models:/models
       - app_media:/data/media
@@ -197,7 +197,7 @@ services:
     image: hotelflow-api:local
     command: ["python", "-m", "hotelflow.jobs"]
     environment: *app-env
-    env_file: { path: .env, required: false }
+    env_file: [{ path: .env, required: false }]
     volumes:
       - hf_models:/models
     healthcheck: { disable: true }
