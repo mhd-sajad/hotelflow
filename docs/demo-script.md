@@ -13,7 +13,8 @@ prices don't.
 
 | When | Do | Expect |
 |---|---|---|
-| Day before | `scripts/demo.sh mode nim && scripts/demo.sh start`, run this whole script once | Every step below behaves as written. Practice on NIM, it doesn't touch the Groq quota |
+| Day before | `scripts/demo.sh mode nim && scripts/demo.sh start`, run this whole script once (`start` prints the pre-flight result) | Every step below behaves as written. Practice on NIM, it doesn't touch the Groq quota |
+| 30 min before | `scripts/demo.sh reset` (with the app running or not) | Test hotels and old bookings, chats and alerts are gone, demo data re-seeded, PDFs re-ingested; the last line says `Demo pre-flight: OK`. If it lists a `BLOCKED` line, those rooms are taken on the demo dates |
 | 10 min before | `scripts/demo.sh mode groq` (restarts the API and job if running), then `scripts/demo.sh status` | `.env` has `LLM_PROVIDERS=groq:openai/gpt-oss-120b,nim:…`; api, jobs and web are running |
 | 10 min before | Open two browser windows side by side: guest page left, manager portal right | |
 
