@@ -97,7 +97,7 @@ reply). Those stay on the laptop rehearsal (AC-09).
 | Documents | every size and theme | **Pass.** Sunrise documents page loads; the new hotel shows its PDF v1 live after upload |
 | Manager agent | 1280 light | **Pass.** Friday: "7 of 14 rooms booked, 50%"; open alerts: none (correct for Sunrise); price change refused, points to Rooms & prices |
 | Conversation summary (BR-42) | 1280 light | **Pass.** After New chat, within a minute: badge Info, "Asked about parking availability", actions from the tool log |
-| Manager pages (dashboard, rooms, bookings, conversations, alerts, rooms & prices, documents, settings, agent) | 1280, 768, 375 × light, dark | **Pass.** No sideways scroll on any page (36 page views), no console errors |
+| Manager pages (dashboard, rooms, bookings, conversations, alerts, rooms & prices, documents, settings, agent) | 1280, 768, 375 × light, dark | **Pass.** No sideways scroll on any page (54 page views), no console errors |
 | Room side panel | 1280, 768, 375 × light, dark | **Pass.** Booked tag opens the panel (448 px; full width at 375) with reference, masked phone, stay, total, "Open in bookings"; Esc closes it and focus returns to "Room 101: Booked, Asha Rao" |
 | Phone/tablet menu | 768, 375 × light, dark | **Pass.** Menu opens in the side panel; picking Alerts navigates and closes it. Sidebar at 1280 |
 | "Checked out" label | bookings 1280 light | **Pass.** Status filter offers "Checked out"; it lists 79 finished stays, each with the badge "Checked out" (stored value `completed`) |
