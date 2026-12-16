@@ -46,7 +46,9 @@ runs the migrations, seeds both demo hotels with their staff logins, ingests the
 Langfuse, and starts the API (`uv run --env-file .env uvicorn …`), the BR-42 conversation job
 (`python -m hotelflow.jobs`) and the web app. The first run downloads the e5 embedding model and
 the classifier (about 1 GB in all); later starts take under a minute. Running `start` again
-skips whatever is already up.
+skips whatever is already up. Before starting the apps it runs the demo pre-flight check
+(`python -m hotelflow.db.seed.demo check`): it prints `OK`, or which rooms the demo script needs
+are taken; `scripts/demo.sh reset` fixes that.
 
 | Command | What it does |
 |---|---|
@@ -54,6 +56,7 @@ skips whatever is already up.
 | `scripts/demo.sh mode groq` | Demo day: Groq `openai/gpt-oss-120b` first, NIM only when Groq answers 429/quota. |
 | `scripts/demo.sh mode` | Shows the current mode. |
 | `scripts/demo.sh status` | What is running, and the mode. |
+| `scripts/demo.sh reset` | Fresh demo data (**deletes data**): removes sign-up test hotels and every booking, chat and alert of the two demo hotels, re-seeds them, re-ingests the PDFs, frees the rooms `docs/demo-script.md` books and runs the pre-flight check. |
 | `scripts/demo.sh logs api` | Follows a log (`api`, `jobs` or `web`; files in `.run/`). |
 
 `mode` rewrites `LLM_PROVIDERS` in `.env` (the old file is kept as `.env.bak`) and restarts the
