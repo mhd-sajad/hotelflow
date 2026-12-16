@@ -36,7 +36,8 @@ from hotelflow.tools import booking
 from hotelflow.tools.context import ToolContext
 from hotelflow.tools.contracts import BookingSummary, ToolError
 
-YES_NO = ["Yes", "No"]
+# "Change something" reaches the confirm gate like typed words: decision "change" (16 Dec QA).
+YES_NO = ["Yes", "No", "Change something"]
 WRITE_TYPES: dict[str, PendingType] = {
     "create_booking": "create",
     "change_booking": "change",

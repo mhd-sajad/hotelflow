@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { Link } from 'react-router'
 import { api, type Alert, type AlertStatus } from '@/api'
 import { AlertStatusBadge } from '@/components/badges'
-import { reasonText } from '@/lib/labels'
+import { phoneText, reasonText } from '@/lib/labels'
 import { PageHeader } from '@/components/PageHeader'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -63,6 +63,14 @@ export function AlertsPage() {
                   {reasonText(a.reason)} <AlertStatusBadge status={a.status} />
                 </p>
                 <p className="text-sm text-ink">{a.summary}</p>
+                {a.callback_phone && (
+                  <p className="text-sm">
+                    Call back:{' '}
+                    <a href={`tel:${a.callback_phone}`} className="num font-medium text-accent-ink hover:underline">
+                      {phoneText(a.callback_phone)}
+                    </a>
+                  </p>
+                )}
                 <p className="text-xs text-muted">
                   {formatDateTime(a.created_at, timezone)}
                   {a.conversation_id && (

@@ -17,6 +17,7 @@ import { ErrorBox, Loading } from '@/components/ui/feedback'
 import { Input } from '@/components/ui/form'
 import { addDays, formatDate, hotelToday } from '@/lib/dates'
 import { formatInr } from '@/lib/money'
+import { partyText } from '@/lib/labels'
 import { cn } from '@/lib/utils'
 import { useLive, useManager, useManagerData } from './context'
 
@@ -184,8 +185,7 @@ function TileDetail({ tile, date, onStatus }: { tile: RoomGridTile; date: string
         </dd>
         <dt className="text-muted">Guests</dt>
         <dd>
-          {b.adults} adult{b.adults > 1 ? 's' : ''}
-          {b.children ? `, ${b.children} children` : ''}
+          {partyText(b.adults, b.children)}
         </dd>
         <dt className="text-muted">Booked via</dt>
         <dd>{b.channel}</dd>

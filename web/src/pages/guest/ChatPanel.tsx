@@ -9,6 +9,7 @@
 import { RotateCcw, Send } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { api, ApiError, type HotelPublic } from '@/api'
+import { Markdown } from '@/components/Markdown'
 import { Monogram } from '@/components/Monogram'
 import { RoomCard } from '@/components/RoomCard'
 import { Button } from '@/components/ui/button'
@@ -39,7 +40,8 @@ export function ChatPanel({
   const [chat, setChat] = useState<StoredChat>(() => (persist ? loadChat(hotel.slug) : { conversation_id: null, items: [] }))
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
-  const bottom = useRef<HTMLDivElement>(null)
+  const scroller = useRef<HTMLDivElement>(null)
+  const content = useRef<HTMLDivElement>(null)
   const chatRef = useRef(chat)
   useEffect(() => {
     chatRef.current = chat
@@ -49,9 +51,29 @@ export function ChatPanel({
     if (persist) saveChat(hotel.slug, chat)
   }, [chat, hotel.slug, persist])
 
+  // Keep the newest message in view by scrolling only the chat's own scroller. scrollIntoView()
+  // also scrolled every ancestor (the window, overflow-hidden boxes), which showed a blank
+  // area under the page on long chats (Day 6 QA). Cards and photos that finish loading later
+  // change the height, so follow size changes too while the reader is near the bottom.
   useEffect(() => {
-    bottom.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
+    const el = scroller.current
+    if (!el) return
+    el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
   }, [chat.items.length, busy])
+  useEffect(() => {
+    const el = scroller.current
+    const inner = content.current
+    if (!el || !inner || typeof ResizeObserver === 'undefined') return
+    let lastHeight = inner.offsetHeight
+    const ro = new ResizeObserver(() => {
+      const grew = inner.offsetHeight - lastHeight
+      lastHeight = inner.offsetHeight
+      const nearBottom = el.scrollHeight - grew - el.scrollTop - el.clientHeight < 120
+      if (grew > 0 && nearBottom) el.scrollTo({ top: el.scrollHeight })
+    })
+    ro.observe(inner)
+    return () => ro.disconnect()
+  }, [])
 
   const update = (f: (c: StoredChat) => StoredChat) => setChat((c) => f(c))
 
@@ -121,8 +143,8 @@ export function ChatPanel({
         </div>
       )}
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-3 py-4" aria-live="polite">
-        <div className="mx-auto flex max-w-2xl flex-col gap-3">
+      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-4" aria-live="polite">
+        <div ref={content} className="mx-auto flex max-w-2xl flex-col gap-3">
           <AgentBubble name={hotel.name}>
             Hello! Welcome to {hotel.name}. I can book a room, help with an existing booking, or answer questions about the hotel. How can I help?
           </AgentBubble>
@@ -141,7 +163,9 @@ export function ChatPanel({
               <GuestBubble key={item.id} item={item} onRetry={() => void deliver(item)} disabled={busy} />
             ) : (
               <div key={item.id} className="flex flex-col gap-2">
-                <AgentBubble name={hotel.name}>{item.text}</AgentBubble>
+                <AgentBubble name={hotel.name}>
+                  <Markdown text={item.text} />
+                </AgentBubble>
                 {item.response && item.response.suggested_room_type_ids.length > 0 && (
                   <div className="-mx-3 flex gap-2 overflow-x-auto px-3 pb-1 pl-10">
                     {item.response.suggested_room_type_ids.map((id) => {
@@ -185,7 +209,6 @@ export function ChatPanel({
               <Spinner className="size-4" /> Typing…
             </div>
           )}
-          <div ref={bottom} />
         </div>
       </div>
 
@@ -214,7 +237,7 @@ function AgentBubble({ name, children }: { name: string; children: React.ReactNo
   return (
     <div className="flex items-end gap-2">
       <Monogram name={name} size="sm" />
-      <p className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-bl-sm bg-surface-2 px-3 py-2 text-sm">{children}</p>
+      <div className="min-w-0 max-w-[85%] rounded-2xl rounded-bl-sm bg-surface-2 px-3 py-2 text-sm">{children}</div>
     </div>
   )
 }

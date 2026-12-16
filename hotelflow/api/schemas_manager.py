@@ -199,6 +199,9 @@ class AlertOut(BaseModel):
     summary: str
     status: str
     created_at: datetime
+    # The number the guest left for the call back (BR-41). Shown in full: the manager has to call
+    # it, and only the signed-in manager of this hotel gets alerts (owner, 16 Dec QA).
+    callback_phone: str | None = None
 
 
 class AlertUpdate(_In):

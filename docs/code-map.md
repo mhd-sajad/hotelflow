@@ -339,6 +339,7 @@ flowchart LR
 | `http.ts` | Real implementation: `fetch` to `/api/...` with `Authorization: Bearer`, JSON errors → `ApiError`, WebSocket `/live` with reconnect. | `client.ts` | `index.ts` |
 | `index.ts` | The switch (`API_MODE`, `api`), re-exports types; `resetMockData`. | `http.ts`, `mock/` | all pages and components |
 | `mock/index.ts` | Mock implementation: same signatures, same failures (401/403/404/409/422), 250 ms latency, chat dedupe by `client_message_id`, document processing after 2.5 s. | `mock/*`, `lib/*` | `index.ts`, tests |
+| `lib/markdown.ts`, `components/Markdown.tsx` | Day 6 QA: safe Markdown subset for agent replies (parsed to data, rendered as React elements; no HTML). | — | `pages/guest/ChatPanel.tsx`, `pages/manager/AgentPage.tsx` |
 | `mock/db.ts` | Mock DB in localStorage (reseeded daily), live events over BroadcastChannel so the guest tab updates the manager tab. | — | `mock/*`, `MockBanner` |
 | `mock/seed.ts` | Demo data shaped like `hotelflow/db/seed` (same hotels, rooms, prices, times, cutoffs, Sunrise 205 out of service), plus invented extras, conversations, alerts, coverage (Lakeview missing pets, airport transfer, quiet hours). | `mock/pricing.ts`, `lib/*`; room photos in `web/public/rooms/` | `mock/index.ts` |
 | `mock/guestAgent.ts` | Keyword-based stand-in for the guest graph: booking steps, read-back + yes/no, idempotent execute, identity check with the BR-22 wording, cutoff, hand-off, policy answers with section. | `mock/pricing.ts`, `mock/policies.ts`, `mock/views.ts`, `mock/phone.ts` | `mock/index.ts` |
