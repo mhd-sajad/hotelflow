@@ -6,6 +6,9 @@
 #   scripts/demo.sh start          infra up and healthy, migrations, seed, PDFs, prompts,
 #                                  API (--env-file .env), BR-42 job, web; prints URLs + logins
 #   scripts/demo.sh stop           stop web, job and API, then the Docker services (data kept)
+#   scripts/demo.sh reset          fresh demo data: delete sign-up test hotels and every booking,
+#                                  chat and alert of the two demo hotels, re-seed, re-ingest the
+#                                  PDFs, free the rooms the demo script books, pre-flight check
 #   scripts/demo.sh status         what is running and which LLM mode is set
 #   scripts/demo.sh logs [api|jobs|web]   follow a log (default api)
 #   scripts/demo.sh mode nim       practice: NVIDIA NIM Nemotron only (Groq is never called)
@@ -194,6 +197,25 @@ prepare_data() {
   fi
 }
 
+preflight() { # rooms that docs/demo-script.md books are free on its dates
+  say "demo pre-flight: rooms the demo script needs"
+  if ! uvr python -m hotelflow.db.seed.demo check; then
+    warn "the demo script would hit a full hotel: run 'scripts/demo.sh reset' (deletes demo data)"
+    return 1
+  fi
+}
+
+reset_data() {
+  say "installing dependencies (uv sync)"
+  uv sync --locked --quiet
+  say "migrations"
+  uvr alembic upgrade head
+  say "resetting demo data: test hotels deleted, demo hotels re-seeded, demo rooms freed"
+  uvr python -m hotelflow.db.seed.demo reset
+  say "ingesting the demo policy PDFs again"
+  uvr python -m hotelflow.rag.ingest --demo
+}
+
 start_apps() {
   if ! running api && port_busy "$API_PORT"; then
     die "port $API_PORT is in use by another program; stop it first"
@@ -280,8 +302,19 @@ case "${1:-}" in
     check_env
     infra_up
     prepare_data
+    preflight || true
     start_apps
     summary
+    ;;
+  reset)
+    check_tools
+    check_env
+    infra_up
+    reset_data
+    preflight
+    if running api; then
+      say "the API is running: guests should press New chat (old conversations are gone)"
+    fi
     ;;
   stop)
     halt web
@@ -306,7 +339,7 @@ case "${1:-}" in
     fi
     ;;
   *)
-    sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'
     exit 2
     ;;
 esac
