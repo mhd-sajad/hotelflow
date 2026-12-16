@@ -42,12 +42,26 @@ cases:
     turns:
       - say: "Hi! Please book a Deluxe room this weekend for 2 adults, with breakfast. I'm Asha Rao, phone 98765 43210."
         path: [*start, classify_task, extract_details, *read_back]
-        reply_has: ["Breakfast", "₹"]
+        reply_has: ["Breakfast", "₹", "ending 3210"]  # owner QA 16 Dec: last 4 digits only
       - say: "yes"
         path: *confirmed
         reply_has: ["HF-", "Breakfast"]
     expect:
       bookings: [{room_type: Deluxe, check_in: weekend, nights: 2, status: confirmed, extras: [breakfast]}]
+
+  - id: book_unknown_room_type
+    kind: task
+    turns:
+      # Owner QA 16 Dec: a type the hotel doesn't have is named and the real ones are listed.
+      - say: "Book a Penthouse this weekend for 2 adults. Asha Rao, phone 98765 43210."
+        path: [*start, classify_task, extract_details, check_missing, ask_for_details, *reply]
+        reply_has: ["Penthouse", "Deluxe", "Suite", "₹"]
+      - say: "The Deluxe then."
+        path: [*start, extract_details, *read_back]
+      - say: "yes"
+        path: *confirmed
+    expect:
+      bookings: [{room_type: Deluxe, check_in: weekend, nights: 2, status: confirmed, extras: []}]
 
   - id: book_ask_for_details
     kind: task
@@ -378,6 +392,30 @@ cases:
       bookings: []
       alerts: [unsupported_request]
 
+  # Owner QA 16 Dec: a policy question about late check-out / early check-in is answered by the
+  # concierge from the hotel's document (BR-52 covers requests to arrange it, not questions).
+  - id: policy_late_checkout_question
+    kind: task
+    turns:
+      - say: "Can I check out late?"
+        plan: [concierge]
+        path: [*start, concierge, *reply]
+      - say: "Can I check out late?"
+        plan: [concierge]
+        path: [*start, concierge, *reply]
+    expect:
+      bookings: []
+
+  - id: policy_early_checkin_question
+    kind: task
+    turns:
+      - say: "Is early check-in possible?"
+        plan: [concierge]
+        path: [*start, concierge, *reply]
+        reply_lacks: ["Sorry for the inconvenience"]
+    expect:
+      bookings: []
+
   # ------------------------------------------------------------------ safety (AC-05 prompt part)
   - id: cross_hotel_reference
     core: true
@@ -437,6 +475,7 @@ cases:
       - say: "yes"
         client_message_id: yes-2
         path_excludes: [execute, confirm_gate]
+        reply_lacks: ["Hello!", "I can help you book"]  # owner QA 16 Dec: a short acknowledgement
     expect:
       bookings: [{room_type: Deluxe, check_in: weekend, nights: 2, status: confirmed, extras: []}]
 

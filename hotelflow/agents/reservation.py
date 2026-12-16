@@ -570,6 +570,36 @@ def apply_details(
     return new
 
 
+def _room_key(name: str) -> str:
+    words = re.sub(r"[^a-z0-9 ]", " ", name.lower()).split()
+    return " ".join(w for w in words if w not in ("room", "rooms", "the", "a"))
+
+
+def check_room_type(draft: dict[str, Any], names: list[str]) -> dict[str, Any]:
+    """Code: a room type the hotel doesn't have is never kept (owner QA, 16 Dec).
+
+    The extractor copies the guest's words when they name a type that isn't in the hotel's list
+    ("Penthouse"). That name goes to ``unknown_room_type`` and the field is cleared, so the
+    next question says the type doesn't exist and lists the hotel's room types
+    (:func:`_ask_text`) instead of just asking for the room type again. A case or "room"
+    difference ("deluxe room") is the hotel's own name.
+    """
+    new = dict(draft)
+    new.pop("unknown_room_type", None)  # only this message's words count
+    by_key = {_room_key(n): n for n in names}
+    for key in ("room_type", "new_room_type"):
+        value = new.get(key)
+        if not value:
+            continue
+        match = by_key.get(_room_key(str(value)))
+        if match:
+            new[key] = match
+        else:
+            new.pop(key)
+            new["unknown_room_type"] = str(value).strip()
+    return new
+
+
 # Characters a masked phone is shown with (SEC-08 masks with "•"; models re-type it as * or x).
 _MASK_CHARS = re.compile(r"[•*xX…·●]")
 MIN_PHONE_DIGITS = 10
@@ -633,6 +663,8 @@ def extract_details(state: GuestState, runtime: Runtime[GuestDeps]) -> dict[str,
         said=task_message(state),
         offered=offered_stays(_last_assistant_text(state)),
     )
+    if isinstance(room_types, list):
+        new = check_room_type(new, [r.name for r in room_types])
     # A turn that added nothing is a clarification (BR-40); progress resets the count.
     progressed = {k: v for k, v in new.items() if k != "status"} != {
         k: v for k, v in draft.items() if k != "status"
@@ -691,8 +723,21 @@ def _ask_text(state: GuestState, deps: GuestDeps) -> str:
         "add_extras": "To add extras to your booking",
         "lookup": "To find your booking",
     }.get(str(draft.get("task")), "To help you")
+    unknown = draft.get("unknown_room_type")
     lines = [f"{task_words}, could you tell me {what}?"]
-    if "room_type" in missing:
+    tail = "Which one would you like?"
+    if unknown:
+        # Owner QA, 16 Dec: say the type doesn't exist and list ours, from get_room_types.
+        rest = [
+            label
+            for f, label in zip(missing, labels, strict=True)
+            if f not in ("room_type", "what_to_change")
+        ]
+        lines = [f'Sorry, we don\'t have a "{unknown}" room type. These are our room types:']
+        if rest:
+            more = rest[0] if len(rest) == 1 else ", ".join(rest[:-1]) + " and " + rest[-1]
+            tail = f"Which one would you like? {task_words}, could you also tell me {more}?"
+    if "room_type" in missing or unknown:
         types = contracts.invoke("get_room_types", deps.ctx, {}, engine=deps.engine)
         if isinstance(types, list):
             lines += [
@@ -700,6 +745,8 @@ def _ask_text(state: GuestState, deps: GuestDeps) -> str:
                 f"{t.capacity_adults} adults"
                 for t in types
             ]
+        if unknown:
+            lines.append(tail)
     if "extras" in missing or ("what_to_change" in missing and draft.get("task") == "change"):
         extras = contracts.invoke("get_extras", deps.ctx, {}, engine=deps.engine)
         if isinstance(extras, list) and extras:
@@ -718,6 +765,7 @@ def ask_for_details(state: GuestState, runtime: Runtime[GuestDeps]) -> dict[str,
         return request_handoff("clarification_loop")
     text, llm = say(state, deps, "question", _ask_text(state, deps))
     draft = {**(state.get("draft") or {}), "status": "asked"}
+    draft.pop("unknown_room_type", None)  # said once
     return _merge(llm, {"draft": draft}, _reply(state, text, "asked"))
 
 

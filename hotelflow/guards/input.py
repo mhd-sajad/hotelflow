@@ -14,8 +14,9 @@ Guardrails AI library is not used here because ``guardrails-ai`` 0.11 requires
   message is not processed; ``reply`` is the polite refusal. A refusal counts as a
   clarification request, so two in a row hand off (BR-40).
 * ``signals`` (only when the message is allowed): ``asked_for_human``, ``frustrated``,
-  ``unsupported_request``: BR-40 hand-off triggers that code acts on (BR-52: early check-in,
-  late checkout and special arrangements are passed to the manager, never promised).
+  ``unsupported_request``: BR-40 hand-off triggers that code acts on (BR-52: requests to arrange
+  an early check-in, a late checkout or a special arrangement are passed to the manager, never
+  promised; a question about the early check-in / late checkout policy is not a signal).
 """
 
 from __future__ import annotations
@@ -117,11 +118,29 @@ UNSUPPORTED = _any(
     r"\brefund\w*",
     r"\bcomplain\w*",
     r"\bcompensation\b",
-    r"\b(early|earlier) check ?-?in\b",
-    r"\blate (check ?-?out|checkout)\b",
     r"\bspecial (arrangement|request)s?\b",
     r"\b(lost|left) (my|an?|some) \w+",
     r"\b(invoice|gst bill|tax invoice)\b",
+)
+# Early check-in / late checkout (BR-52, owner 16 Dec): only a request to ARRANGE it for a stay
+# (a time, a day, "please", a booking reference...) is a hand-off signal. A policy question
+# ("Can I check out late?", "Is early check-in possible?") goes to the coordinator, which sends
+# it to the concierge to answer from the hotel's documents.
+EARLY_LATE = _any(
+    r"\b(early|earlier) check ?-?in\b",
+    r"\blate (check ?-?out|checkout)\b",
+    r"\bcheck ?-?out (late|later)\b",
+    r"\bcheck ?-?in (early|earlier)\b",
+)
+ARRANGE = _any(
+    r"\b\d{1,2}(:\d{2})? ?(am|pm)\b",
+    r"\b\d{1,2}:\d{2}\b",
+    r"\b(at|by|until|till) (noon|midnight|\d)",
+    r"\b(today|tonight|tomorrow)\b",
+    r"\bplease\b",
+    r"\b(arrange|book|reserve|hold|keep)\b",
+    r"\bi (need|want|would like|'d like)\b",
+    r"\bhf-\d+",
 )
 
 
@@ -165,7 +184,7 @@ def check_input(text: str, *, classifier: object = _DEFAULT) -> InputCheck:
         signals.add("asked_for_human")
     if frustrated:
         signals.add("frustrated")
-    if UNSUPPORTED.search(text):
+    if UNSUPPORTED.search(text) or (EARLY_LATE.search(text) and ARRANGE.search(text)):
         signals.add("unsupported_request")
     return InputCheck(
         True,
