@@ -90,6 +90,12 @@ def _times(checkin: time | None, checkout: time | None) -> list[str]:
 # --------------------------------------------------------------------------- read-backs
 
 
+def phone_ending(phone: str) -> str:
+    """The guest's phone in chat: last 4 digits only (owner QA, 16 Dec; SEC-08 style)."""
+    digits = re.sub(r"\D", "", phone)
+    return f"phone ending {digits[-4:]}" if digits else "phone"
+
+
 def booking_read_back(
     quote: PriceQuote,
     *,
@@ -105,7 +111,7 @@ def booking_read_back(
         f"{stay(quote.check_in_date, quote.check_out_date, quote.nights)}",
         *_times(checkin_time, checkout_time),
         f"- {party(quote.adults, quote.children)}",
-        f"- Guest: {guest_name}, phone {phone}" + (f", email {email}" if email else ""),
+        f"- Guest: {guest_name}, {phone_ending(phone)}" + (f", email {email}" if email else ""),
         f"- Room: {quote.nights} night(s) × {money(quote.nightly_price)} = "
         f"{money(quote.room_total)}",
         *_extras(quote.extras),

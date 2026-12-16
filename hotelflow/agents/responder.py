@@ -45,6 +45,9 @@ GREETING = (
     "Hello! I can help you book a stay, change, extend or cancel a booking, or answer "
     "questions about the hotel. What can I do for you?"
 )
+# A bare "yes" / "ok" / "thanks" later in a conversation (e.g. after a finished booking) is
+# acknowledged, never answered with the opening greeting (owner QA, 16 Dec).
+ACKNOWLEDGEMENT = "You're all set. Is there anything else I can help you with?"
 PENDING_REMINDER = (
     "Your booking details above are still waiting for your answer: reply yes to go ahead, or "
     "no to drop them."
@@ -76,12 +79,20 @@ def waiting_for_yes(state: GuestState) -> bool:
     )
 
 
-def code_reply(results: list[dict[str, Any]]) -> str:
-    """The safe combination: every reply as written, in plan order."""
+def code_reply(results: list[dict[str, Any]], empty: str = GREETING) -> str:
+    """The safe combination: every reply as written, in plan order; ``empty`` when no task has
+    a text (smalltalk only)."""
     parts = [str(r["reply"]).strip() for r in results if r.get("reply")]
     if not parts:
-        return GREETING
+        return empty
     return "\n\n".join(parts)
+
+
+def empty_reply(state: GuestState) -> str:
+    """Smalltalk with nothing to say by code: the greeting at the start of a conversation,
+    a short acknowledgement once the assistant has already replied."""
+    said = any(m.get("role") == "assistant" for m in (state.get("messages") or []))
+    return ACKNOWLEDGEMENT if said else GREETING
 
 
 def _facts(results: list[dict[str, Any]]) -> set[str]:
@@ -130,14 +141,14 @@ def responder(state: GuestState, runtime: Runtime[GuestDeps]) -> dict[str, Any]:
     if not results:
         text = ""
     elif not needs_llm:
-        text = code_reply(results)
+        text = code_reply(results, empty_reply(state))
     else:
         text, used, update = _llm_reply(state, deps, results)
     parts = [text] if text else []
     parts += [str(r["reply"]).strip() for r in gate]
     if waiting_for_yes(state) and not gate:
         parts.append(PENDING_REMINDER)
-    text = "\n\n".join(parts) or GREETING
+    text = "\n\n".join(parts) or empty_reply(state)
     with tracing.observe("node.responder", "span") as obs:
         obs.update(output={"used": used, "tasks": len(results), "with_reply": len(with_reply)})
     return {
@@ -167,14 +178,14 @@ def _llm_reply(
             reasoning=fast_reasoning(),
         )
     except LLMError:
-        return code_reply(results), "code", {"llm_calls": deps.budget.used}
+        return code_reply(results, empty_reply(state)), "code", {"llm_calls": deps.budget.used}
     update = reservation._llm_update(state, deps, prompt.name, prompt.version)
     text = out.message.strip()
     if not text or not reply_keeps_facts(text, results):
-        return code_reply(results), "code", update
+        return code_reply(results, empty_reply(state)), "code", update
     check = check_output(
         text, reservation.this_turn_log(state), own_phones=reservation._own_phones(state)
     )
     if not check.ok:
-        return code_reply(results), "code", update
+        return code_reply(results, empty_reply(state)), "code", update
     return text, "llm", update
