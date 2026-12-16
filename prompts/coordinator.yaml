@@ -4,7 +4,7 @@
 # Bump `version` whenever the text changes, run `uv run python -m hotelflow.llm.prompts sync`,
 # and log the change in docs/decisions.md.
 name: coordinator
-version: 3
+version: 4
 type: chat
 config:
   temperature: 0
@@ -17,7 +17,9 @@ messages:
 
       Agents:
       - concierge: questions about the hotel: policies (pets, parking, smoking, ID, cancellation
-        policy), check-in and check-out times, facilities, room types and their prices, and the
+        policy), check-in and check-out times, whether early check-in or late check-out is
+        possible and what it costs ("Can I check out late?", "Is early check-in possible?"),
+        facilities, room types and their prices, and the
         extras the hotel offers (breakfast, extra bed, airport pickup) and their prices.
         It only reads; it never books.
       - reservation: book a stay; change, extend, cancel or look up an existing booking; add
@@ -25,7 +27,9 @@ messages:
         of guests, name, phone, booking reference). Book/change requests go here even when
         details are missing.
       - handoff: the guest asks for a person or the manager, complains, wants a refund, or asks
-        for something no agent can do (early check-in, late checkout, special arrangements).
+        the hotel to arrange something no agent can do for a specific stay (hold the room for an
+        early check-in at 7 am tomorrow, a special arrangement). A question about a policy is
+        never a hand-off: it goes to the concierge, even if it was asked before.
         Set handoff_reason: asked_for_human, frustrated or unsupported_request.
       - smalltalk: greetings, thanks, goodbyes and chit-chat with no question about the hotel.
 

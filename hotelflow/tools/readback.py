@@ -90,6 +90,32 @@ def _times(checkin: time | None, checkout: time | None) -> list[str]:
 # --------------------------------------------------------------------------- read-backs
 
 
+def phone_ending(phone: str) -> str:
+    """The guest's phone in chat: last 4 digits only (owner QA, 16 Dec; SEC-08 style)."""
+    digits = re.sub(r"\D", "", phone)
+    return f"phone ending {digits[-4:]}" if digits else "phone"
+
+
+# A phone number in text, with the word before it ("phone 98765 43210", "my number is ...").
+_PHONE_IN_TEXT = re.compile(
+    r"(?:\b(?:phone|mobile|number|tel)(?: number)?(?: is)?:?\s*)?"
+    r"(?<![\w-])\+?\(?\d(?:[ .\-()]{0,2}\d){9,}\)?(?![\w-])",
+    re.IGNORECASE,
+)
+
+
+def hide_phones(text: str) -> str:
+    """Every phone number in a code-built chat text as "phone ending 3210" (owner QA, 16 Dec).
+
+    For texts that repeat the guest's own words back (a skipped or deferred task's goal)."""
+
+    def repl(m: re.Match[str]) -> str:
+        digits = re.sub(r"\D", "", m.group())
+        return phone_ending(digits) if len(digits) >= 10 else m.group()
+
+    return _PHONE_IN_TEXT.sub(repl, text)
+
+
 def booking_read_back(
     quote: PriceQuote,
     *,
@@ -105,7 +131,7 @@ def booking_read_back(
         f"{stay(quote.check_in_date, quote.check_out_date, quote.nights)}",
         *_times(checkin_time, checkout_time),
         f"- {party(quote.adults, quote.children)}",
-        f"- Guest: {guest_name}, phone {phone}" + (f", email {email}" if email else ""),
+        f"- Guest: {guest_name}, {phone_ending(phone)}" + (f", email {email}" if email else ""),
         f"- Room: {quote.nights} night(s) × {money(quote.nightly_price)} = "
         f"{money(quote.room_total)}",
         *_extras(quote.extras),
