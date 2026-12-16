@@ -4,6 +4,7 @@
  * photos) and the chat on the right. Mobile: full-screen chat with a collapsible room strip.
  */
 import { ChevronDown } from 'lucide-react'
+import { AnimatePresence, m } from 'motion/react'
 import { useEffect, useState } from 'react'
 import { useParams } from 'react-router'
 import { api, ApiError } from '@/api'
@@ -11,7 +12,10 @@ import { MockBanner } from '@/components/MockBanner'
 import { Monogram } from '@/components/Monogram'
 import { RoomCard } from '@/components/RoomCard'
 import { ThemeToggle } from '@/components/ThemeToggle'
-import { ErrorBox, Loading } from '@/components/ui/feedback'
+import { ErrorBox } from '@/components/ui/feedback'
+import { transition } from '@/components/ui/motion-presets'
+import { Skeleton, SkeletonText } from '@/components/ui/skeleton'
+import { StickyHeader } from '@/components/ui/sticky-header'
 import { formatTime } from '@/lib/dates'
 import { useAsync } from '@/lib/useAsync'
 import { cn } from '@/lib/utils'
@@ -26,7 +30,7 @@ export function GuestPage() {
     if (hotel) document.title = `${hotel.name}: front desk`
   }, [hotel])
 
-  if (loading && !hotel) return <Loading />
+  if (loading && !hotel) return <GuestPageSkeleton />
   if (error instanceof ApiError && error.status === 404) return <NotFound what="hotel" />
   if (error || !hotel) return <ErrorBox error={error} className="m-6" />
 
@@ -66,7 +70,7 @@ export function GuestPage() {
 
         {/* Mobile header + collapsible room strip, then chat */}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <div className="border-b border-line bg-surface lg:hidden">
+          <StickyHeader position="static" className="border-b border-line lg:hidden">
             <div className="flex items-center gap-3 px-4 py-2">
               <Monogram name={hotel.name} />
               <div className="min-w-0 flex-1">
@@ -77,25 +81,73 @@ export function GuestPage() {
               </div>
               <button
                 type="button"
-                className="flex h-9 items-center gap-1 rounded-full px-2 text-sm font-medium text-accent-ink hover:bg-surface-2"
+                className="flex h-9 items-center gap-1 rounded-full px-3 text-sm font-medium text-accent-ink transition-colors duration-200 hover:bg-surface-2"
                 aria-expanded={roomsOpen}
                 aria-controls="room-strip"
                 onClick={() => setRoomsOpen((o) => !o)}
               >
                 Rooms
-                <ChevronDown className={cn('size-4 transition-transform', roomsOpen && 'rotate-180')} />
+                <ChevronDown className={cn('size-4 transition-transform duration-200', roomsOpen && 'rotate-180')} />
               </button>
               <ThemeToggle />
             </div>
-            {roomsOpen && (
-              <div id="room-strip" className="flex gap-2 overflow-x-auto px-4 pb-3">
-                {hotel.room_types.map((r) => (
-                  <RoomCard key={r.id} room={r} layout="tile" />
-                ))}
-              </div>
-            )}
-          </div>
+            <AnimatePresence initial={false}>
+              {roomsOpen && (
+                <m.div
+                  key="rooms"
+                  initial={{ height: 0, opacity: 0 }}
+                  animate={{ height: 'auto', opacity: 1 }}
+                  exit={{ height: 0, opacity: 0 }}
+                  transition={transition}
+                  className="overflow-hidden"
+                >
+                  <ul id="room-strip" className="flex snap-x snap-mandatory scroll-pl-4 gap-2.5 overflow-x-auto px-4 pt-1 pb-3" aria-label="Our rooms">
+                    {hotel.room_types.map((r) => (
+                      <li key={r.id} className="snap-start">
+                        <RoomCard room={r} layout="tile" />
+                      </li>
+                    ))}
+                  </ul>
+                </m.div>
+              )}
+            </AnimatePresence>
+          </StickyHeader>
           <ChatPanel hotel={hotel} className="min-h-0 flex-1" />
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** Loading state in the page's own shape (front desk column + chat), not a bare spinner. */
+function GuestPageSkeleton() {
+  return (
+    <div className="fixed inset-0 flex flex-col bg-bg lg:grid lg:grid-cols-[minmax(360px,440px)_1fr]">
+      <span className="sr-only" role="status">
+        Loading…
+      </span>
+      <div className="hidden flex-col gap-5 border-r border-line p-6 lg:flex">
+        <div className="flex items-center gap-4">
+          <Skeleton className="size-14 rounded-full" />
+          <SkeletonText lines={2} className="flex-1" />
+        </div>
+        <Skeleton className="h-14 w-full rounded-lg" />
+        <Skeleton className="aspect-[16/10] w-full rounded-lg" />
+        <SkeletonText lines={2} />
+      </div>
+      <div className="flex min-h-0 flex-1 flex-col">
+        <div className="flex items-center gap-3 border-b border-line px-4 py-3 lg:hidden">
+          <Skeleton className="size-10 rounded-full" />
+          <SkeletonText lines={2} className="flex-1" />
+        </div>
+        <div className="flex flex-1 flex-col gap-3 bg-surface p-4">
+          <div className="mx-auto flex w-full max-w-2xl items-end gap-2">
+            <Skeleton className="size-8 shrink-0 rounded-full" />
+            <Skeleton className="h-16 w-3/4 max-w-md rounded-2xl" />
+          </div>
+        </div>
+        <div className="border-t border-line bg-surface p-3">
+          <Skeleton className="h-11 w-full rounded-full" />
         </div>
       </div>
     </div>
