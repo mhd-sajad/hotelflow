@@ -103,7 +103,7 @@ Use these instead of writing your own; only the UI base PR changes this folder, 
 
 | Need | Use | Notes |
 |---|---|---|
-| Page header | `StickyHeader` (`sticky-header.tsx`), `scrollRef` when a list scrolls instead of the window | transparent at top; glass after scroll (`--header-glass`, blur, border, shadow); solid fallback; safe-area padding |
+| Page header | `StickyHeader` (`sticky-header.tsx`), `scrollRef` when a list scrolls instead of the window | transparent at top; glass after scroll (`--header-glass`, blur, border, shadow); solid fallback; safe-area padding on the outer `<header>`; your `className` (padding, layout) goes on the inner `<div>` |
 | Scroll state | `useScrolled(ref?)` (`use-scrolled.ts`) | |
 | Buttons | `Button` / `buttonVariants` | colours 200 ms, 2% press shrink |
 | Clickable card | `<Card interactive>` or `cardInteractive` (`card-variants.ts`) on a `Link` | lift 2 px + `shadow-card-hover` |
@@ -117,7 +117,7 @@ Use these instead of writing your own; only the UI base PR changes this folder, 
 ### Motion
 
 - Package `motion` 15.0.3 (exact pin). `<MotionProvider>` (main.tsx) = `LazyMotion` with the
-  `domAnimation` features loaded lazily in their own chunk (`motion-features.ts`, `strict`) +
+  `domAnimation` features imported directly (main bundle, not lazy; `strict`) +
   `MotionConfig reducedMotion="user"`. Animate with **`m.*`** from `motion/react`, never `motion.*`
   (strict mode throws). Use `AnimatePresence` for exits.
 - Presets in `motion-presets.ts`: `DURATION` (0.18 / 0.22 / 0.25 s), `EASE_OUT`, `transition`,
@@ -128,9 +128,11 @@ Use these instead of writing your own; only the UI base PR changes this folder, 
   system setting through `MotionConfig`.
 - Theme switch: `lib/theme.ts` adds `.theme-switching` to `<html>` for 300 ms (colours cross-fade);
   `ThemeToggle` turns the sun/moon icons in and out.
-- Don't hide content that is on the page at load behind a JS entrance (`initial="hidden"` on
-  first render): until the lazy features load, `m.*` renders its final state, but if you must
-  animate content present on load, use CSS or `whileInView` with `initial={false}` fallbacks.
+- `initial="hidden"` on an `m.*` element renders it at opacity 0 until its animation runs, and
+  forever if it never runs (JS error, blocked script). Use it only for content that appears
+  after the page is interactive (new chat message, toast, menu). Content on the page at load
+  (hero, sections, cards) must be visible without JS: animate it with CSS or render it visible
+  and only enhance it.
 
 ## Quality bar
 

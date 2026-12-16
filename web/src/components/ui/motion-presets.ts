@@ -2,13 +2,15 @@
  * Shared animation settings (hotelflow-ui skill, "Motion"). Every animation in the app uses these
  * durations (180–250 ms) and this easing, so movement feels the same everywhere.
  *
- * - Animate with `m.*` from `motion/react` (never `motion.*`): `<MotionProvider>` loads only the
- *   `domAnimation` feature set, in strict mode.
+ * - Animate with `m.*` from `motion/react` (never `motion.*`): `<MotionProvider>` gives only the
+ *   `domAnimation` feature set (in the main bundle), in strict mode.
  * - `MotionConfig reducedMotion="user"` turns transform/opacity animations off for people who
  *   ask for reduced motion; CSS transitions are cut by the rule in index.css.
- * - An entrance animation must never hide content for good: start from `hidden` only for
- *   content that appears after the page is interactive (a new chat message, a toast); content
- *   present on load must stay visible if the JS animation never runs.
+ * - An `m.*` element with `initial="hidden"` renders at opacity 0 and stays there if its
+ *   animation never runs (JS error, blocked script). Start from `hidden` only for content that
+ *   appears after the page is interactive (a new chat message, a toast, a menu); content present
+ *   on load (hero, sections, cards) must be visible without JS: animate it with CSS, or render
+ *   it visible and only enhance it.
  */
 import type { Transition, Variants } from 'motion/react'
 
