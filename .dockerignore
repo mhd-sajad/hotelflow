@@ -1,0 +1,26 @@
+# Build context for Dockerfile (API) and web/Dockerfile (both built from the repo root).
+# Secrets never go into an image: settings come from environment variables at run time.
+.env
+.env.*
+!.env.example
+.git
+.github
+.run
+.venv
+**/__pycache__
+**/*.py[cod]
+.pytest_cache
+.mypy_cache
+.ruff_cache
+media
+uploads
+mlruns
+mlartifacts
+evals/results
+notebooks
+tests
+docs
+**/*.safetensors
+web/node_modules
+web/dist
+web/*.local

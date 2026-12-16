@@ -1,6 +1,7 @@
 # HotelFlow AI local stack (SPEC §4, §9, §13).
 #   docker compose up -d                 -> db + Langfuse + MLflow
-# The api and web services are added once they have Dockerfiles (Day 5, Azure deploy).
+#   docker compose --profile app up -d  -> also the api, jobs and web images (off by default;
+#                                          for the hosting session, the demo uses scripts/demo.sh)
 # Every value has a local-dev default; override any of them in .env.
 # Ports: db 5432, Langfuse 3000, MLflow 5000. Langfuse's own stores stay on localhost only.
 
@@ -155,6 +156,67 @@ services:
     volumes:
       - mlflow_data:/mlflow
 
+  # --- App images (profile "app", off by default): Dockerfile + web/Dockerfile ---
+  # docker compose --profile app up -d --build ; web on http://localhost:8080.
+  # Keys and settings come from .env at run time; the URLs below point at the compose services.
+  # One-off before api/jobs: migrations, demo hotels, demo PDFs (all idempotent).
+  setup:
+    profiles: ["app"]
+    build: { context: ., dockerfile: Dockerfile }
+    image: hotelflow-api:local
+    command: ["sh", "-c", "alembic upgrade head && python -m hotelflow.db.seed && python -m hotelflow.rag.ingest --demo"]
+    volumes:
+      - hf_models:/models
+    env_file: { path: .env, required: false }
+    environment: &app-env
+      DATABASE_URL: postgresql+psycopg://hotelflow_app:hotelflow_app@db:5432/${POSTGRES_DB:-hotelflow}
+      MIGRATION_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-hotelflow}:${POSTGRES_PASSWORD:-hotelflow}@db:5432/${POSTGRES_DB:-hotelflow}
+      LANGFUSE_HOST: http://langfuse-web:3000
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      CORS_ORIGINS: http://localhost:8080
+      PUBLIC_BASE_URL: http://localhost:8080
+    depends_on:
+      db: { condition: service_healthy }
+    healthcheck: { disable: true }
+    restart: "no"
+
+  api:
+    profiles: ["app"]
+    image: hotelflow-api:local
+    environment: *app-env
+    env_file: { path: .env, required: false }
+    volumes:
+      - hf_models:/models
+      - app_media:/data/media
+    depends_on:
+      setup: { condition: service_completed_successfully }
+    restart: unless-stopped
+
+  jobs:
+    profiles: ["app"]
+    image: hotelflow-api:local
+    command: ["python", "-m", "hotelflow.jobs"]
+    environment: *app-env
+    env_file: { path: .env, required: false }
+    volumes:
+      - hf_models:/models
+    healthcheck: { disable: true }
+    depends_on:
+      setup: { condition: service_completed_successfully }
+    restart: unless-stopped
+
+  web:
+    profiles: ["app"]
+    build: { context: ., dockerfile: web/Dockerfile }
+    image: hotelflow-web:local
+    environment:
+      API_URL: http://api:8000
+    ports:
+      - "8080:8080"
+    depends_on:
+      api: { condition: service_healthy }
+    restart: unless-stopped
+
 volumes:
   db_data:
   clickhouse_data:
@@ -162,3 +224,5 @@ volumes:
   redis_data:
   minio_data:
   mlflow_data:
+  hf_models:
+  app_media:
