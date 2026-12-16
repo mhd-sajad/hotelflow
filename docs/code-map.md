@@ -274,6 +274,7 @@ flowchart TD
 
 | File | Job | Calls |
 |---|---|---|
+| `scripts/demo.sh` | Day 6 local demo (AC-10 local part). `start`: `docker compose up -d`, waits for a healthy DB, `alembic upgrade head`, seed (hotels + staff logins), `rag.ingest --demo`, `guards.injection --check`, prompt sync once Langfuse answers, then the API (`uvicorn` with `--env-file .env`), the BR-42 job (`python -m hotelflow.jobs`) and Vite, each in its own session with pid + log in `.run/`; `stop` ends them and `docker compose stop`; `mode nim|groq` rewrites `LLM_PROVIDERS` in `.env` and restarts API + job; `status`, `logs`. `INFRA=none` uses your own Postgres. | `db/seed`, `rag/ingest.py`, `guards/injection.py`, `llm/prompts.py`, `api/main.py`, `jobs/`, `web/` |
 | `prompts/concierge.yaml` (v2: `get_extras`), `prompts/coverage_judge.yaml`, `prompts/topic_tagger.yaml`, `prompts/reservation_{classify,extract,confirm,phrase}.yaml` (Day 4; confirm v2 adds `other`), `prompts/{coordinator,plan_condition,responder,summary}.yaml` (Day 5), `prompts/manager.yaml` (Day 5, manager agent) | Git copies of the Langfuse prompts, with version numbers. | read by `llm/prompts.py` |
 | `evals/rag_qa.yaml` | RAG ground truth: 64 hand-written questions over both demo hotels (expected sections or `not_covered`, reference answer, `core` subset flag). | read by `rag/metrics.py` |
 | `evals/run_retrieval.py` | Level 1 without an LLM: every question through `retrieve()`, topic filter on and off → hit@5, MRR, section precision → MLflow; `--gate`. | `rag/retrieve.py`, `rag/metrics.py`, `rag/embed.py`, `db/seed` |
