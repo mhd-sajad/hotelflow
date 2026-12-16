@@ -24,6 +24,7 @@ uv installs the right Python (3.12, from `.python-version`) by itself.
 ## Run the demo (one command, Arch Linux)
 
 For the 17 Dec demo everything runs on one laptop (Azure comes after submission).
+What to type during the demo, step by step with the expected results: [docs/demo-script.md](docs/demo-script.md).
 
 ```bash
 # once: tools, Docker without sudo (log out and in after usermod)
