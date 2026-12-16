@@ -136,10 +136,10 @@ export function Dashboard() {
         </CardHeader>
         <CardContent className="flex flex-wrap items-center gap-6">
           <QrCode url={url} filename={`${slug}-qr.png`} />
-          <div className="flex flex-col gap-2 text-sm">
+          <div className="flex min-w-0 flex-1 basis-64 flex-col gap-2 text-sm">
             <p>Share this link on your website, Google listing, WhatsApp, or print the QR code for reception and rooms.</p>
-            <div className="flex items-center gap-2">
-              <code className="rounded bg-surface-2 px-2 py-1">{url}</code>
+            <div className="flex flex-wrap items-center gap-2">
+              <code className="min-w-0 break-all rounded bg-surface-2 px-2 py-1">{url}</code>
               <Button variant="outline" size="sm" onClick={() => void navigator.clipboard?.writeText(url)}>
                 <Copy /> Copy
               </Button>

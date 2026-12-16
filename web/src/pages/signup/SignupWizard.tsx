@@ -96,7 +96,7 @@ export function SignupWizard() {
         )}
         {resume && (
           <StepCard title={`You're signed in to ${session.hotel_slug}`} description="Continue its setup, or sign out to create another hotel.">
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Button onClick={() => go(3)}>Continue setup</Button>
               <Button variant="outline" onClick={signOut}>
                 Sign out and start a new hotel

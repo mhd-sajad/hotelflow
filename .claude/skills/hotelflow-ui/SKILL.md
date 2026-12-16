@@ -5,9 +5,12 @@ description: HotelFlow web design system (front-desk concept, light/dark tokens,
 
 # HotelFlow UI
 
-Concept: **an Indian hotel's front desk, not a tech startup.** Brass, paper, ink and marigold;
-the hotel's own monogram instead of a robot; things a receptionist hands you (a key card, a key
-rack, a brochure page) instead of dashboards of identical cards.
+Concept: **an Indian hotel's front desk, not a tech startup.** Deep green leather, ivory paper,
+ink and a little brass; the hotel's own monogram instead of a robot; things a receptionist hands
+you (a key card, a key rack, a brochure page) instead of dashboards of identical cards.
+Palette since 16 Dec 2026 (owner, UI refinement PR 1): deep green + ivory in light, deep green
+night + brass in dark. **Use gold sparingly**: brass is for the one main action in dark mode,
+small decorations and accent text, never large areas.
 
 ## Theme
 
@@ -22,39 +25,47 @@ rack, a brochure page) instead of dashboards of identical cards.
 
 | Token | Light | Dark | Use |
 |---|---|---|---|
-| `bg` | #F3F5F4 | #12162B | page |
-| `surface` | #FFFFFF | #1C2140 | cards, panels, inputs |
-| `surface-2` | #E8ECEA | #262C52 | agent bubble, rack board, hover |
-| `ink` | #1B2140 | #EDEEF5 | text |
-| `muted` | #545B76 | #A6ABC8 | secondary text |
-| `line` / `line-strong` | #CDD3D0 / #878DA6 | #363D6B / #6A71A3 | dividers / input borders (3:1) |
-| `primary` (marigold) | #E3A21A | #F0B43C | primary buttons, guest bubble, monogram ring |
-| `on-primary` | #1B2140 | #12162B | text on marigold (always dark) |
-| `primary-soft` | #FBEFD3 | #3A3326 | read-back card, active nav |
-| `accent-ink` | #8A5A00 | #F0B43C | marigold-coloured **text** and links |
-| `success` (henna) / `success-ink` / `success-soft` | #5E7A55 / #4A6343 / #E3EBDF | #9DBF91 / #9DBF91 / #24332A | confirmed, free |
-| `error` (sindoor) / `error-ink` / `error-soft` | #B83A2E / #A0442F / #F6E0DD | #F08A7E / #F08A7E / #3F2530 | booked, alerts, errors |
-| `focus` | #8A5A00 | #F0B43C | focus ring |
-| `brass` | #B88A2E | #D6A94A | decoration only (rack rail, hooks) |
-| `stripe` | #1B2140 | #070914 | key-card magnetic stripe |
+| `bg` | #F7F5EF | #0D1614 | page (ivory / deep green night) |
+| `surface` | #FFFFFF | #12201D | cards, panels, inputs |
+| `surface-2` | #EFECE4 | #182A26 | agent bubble, rack board, hover |
+| `ink` | #252B28 | #EDF1EE | text |
+| `muted` | #5C645F | #A3B0AA | secondary text |
+| `line` / `line-strong` | #DDD8CB / #85897F | #2A3D37 / #5F7A72 | dividers / input borders (3:1) |
+| `primary` / `primary-hover` | #183B35 / #24524A | #C5A46D / #D4B47C | primary buttons, guest bubble, selected nav, monogram ring |
+| `on-primary` | #FFFFFF | #0D1614 | text on primary |
+| `primary-soft` | #F3E9D6 | #2E2A1C | read-back card, notices |
+| `accent-ink` | #7A5C22 | #D4B47C | brass-coloured **text** and links |
+| `success` / `on-success` / `success-ink` / `success-soft` | #3F6B4F / #FFF / #3F6B4F / #E2EBE2 | #8FC3A0 / #0D1614 / #8FC3A0 / #1B3327 | confirmed, free |
+| `error` / `on-error` / `error-ink` / `error-soft` | #B03A30 / #FFF / #A0392E / #F6E0DD | #F08A7E / #0D1614 / #F08A7E / #3C2424 | booked, alerts, errors |
+| `focus` | #7A5C22 | #D4B47C | focus ring |
+| `brass` | #C5A46D | #C5A46D | decoration only (rack rail, hooks) |
+| `stripe` | #183B35 | #070D0B | key-card magnetic stripe |
+| `backdrop` | #183B35 | #070D0B | dialog backdrop, used at 60% (`backdrop:bg-backdrop/60`) |
 
-### Contrast (WCAG, checked 14 Dec 2026)
+Shadows (`shadow-card`) are tinted deep green in light mode: `rgb(24 59 53 / 0.06)`.
 
-Marigold on white is only 2.2:1, so **marigold is never text in light mode**: use `accent-ink`.
+### Contrast (WCAG, checked 16 Dec 2026)
+
+Brass (#C5A46D) on white is only 2.4:1, so **brass is never text in light mode**: use `accent-ink`.
+Every text pair is at least 4.5:1.
 
 | Pair | Light | Dark |
 |---|---|---|
-| ink on bg | 14.3 | 15.4 |
-| muted on surface-2 | 5.6 | 5.9 |
-| on-primary on primary | 7.1 | 9.6 |
-| accent-ink on bg | 5.4 | 9.6 |
-| success-ink on success-soft | 5.5 | 6.5 |
-| error-ink on error-soft | 4.9 | 5.7 |
-| on-error on error | 5.7 | 7.4 |
-| line-strong on surface (non-text) | 3.3 | 3.4 |
+| ink on bg | 13.2 | 16.1 |
+| muted on bg / surface / surface-2 | 5.6 / 6.1 / 5.2 | 8.2 / 7.5 / 6.7 |
+| muted on primary-soft | 5.1 | 6.4 |
+| on-primary on primary / primary-hover | 12.2 / 8.8 | 7.8 / 9.3 |
+| accent-ink on bg / surface-2 / primary-soft | 5.7 / 5.3 / 5.2 | 9.3 / 7.6 / 7.3 |
+| success-ink on success-soft | 5.0 | 6.8 |
+| on-success on success | 6.1 | 9.2 |
+| error-ink on error-soft | 5.3 | 5.9 |
+| on-error on error | 6.0 | 7.6 |
+| line-strong on surface / bg (non-text) | 3.6 / 3.3 | 3.6 / 4.0 |
+| focus on bg (non-text) | 5.7 | 9.3 |
 
-Re-run the check when you add or change a token (relative luminance formula; text ≥ 4.5,
-large text and UI borders ≥ 3). `brass` is decorative and never carries meaning.
+Re-run the check when you add or change a token: `python3 scripts/check_contrast.py`
+(reads `web/src/index.css`; relative luminance formula; text ≥ 4.5, UI borders ≥ 3; exits 1 on a
+failure). `brass` is decorative and never carries meaning.
 
 ## Type
 
@@ -68,7 +79,7 @@ large text and UI borders ≥ 3). `brass` is decorative and never carries meanin
 
 ## Components and patterns
 
-- **Monogram** (`components/Monogram.tsx`): hotel initials in a double marigold ring. It is the
+- **Monogram** (`components/Monogram.tsx`): hotel initials in a double `primary` ring. It is the
   receptionist's avatar, the nav logo and the key-card mark. No robot, bot or sparkle icons anywhere.
 - **Key card** (`ChatCards.tsx` `ConfirmationCard`): stripe band, hotel name + monogram, "Your
   reference" with the HF reference in 4xl Spectral, guest, dashed tear line, stay details; the
@@ -82,8 +93,44 @@ large text and UI borders ≥ 3). `brass` is decorative and never carries meanin
 - **Lists over card grids**: several similar items (hotels, room types, recent conversations,
   today's numbers) are rows in one bordered list or a `<dl>`, not a grid of identical cards.
 - **Homepage**: the hero is the live guest chat (`ChatPanel persist={false}`), not feature cards.
-- Buttons: `primary` marigold with dark text for the one main action per view; `outline`/`ghost`
+- Buttons: `primary` (deep green with white text in light, brass with dark text in dark) for the one main action per view; `outline`/`ghost`
   for the rest. Quick-reply "Yes" is primary, other chips outline.
+
+## Shared UI building blocks (`web/src/components/ui/`, UI base PR, 16 Dec 2026)
+
+Use these instead of writing your own; only the UI base PR changes this folder, `index.css` and
+`package.json`. Ask before changing them from a page PR.
+
+| Need | Use | Notes |
+|---|---|---|
+| Page header | `StickyHeader` (`sticky-header.tsx`), `scrollRef` when a list scrolls instead of the window | transparent at top; glass after scroll (`--header-glass`, blur, border, shadow); solid fallback; safe-area padding |
+| Scroll state | `useScrolled(ref?)` (`use-scrolled.ts`) | |
+| Buttons | `Button` / `buttonVariants` | colours 200 ms, 2% press shrink |
+| Clickable card | `<Card interactive>` or `cardInteractive` (`card-variants.ts`) on a `Link` | lift 2 px + `shadow-card-hover` |
+| Tabs | `Tabs` + `tabPanelProps` (`tabs-a11y.ts`) | ARIA tabs, arrows/Home/End |
+| Menu | `Dropdown` | ARIA menu button; Esc returns focus; flips at screen edge |
+| Confirm / form pop-up | `Dialog` | native `<dialog>`, fade + scale, focus returns to opener |
+| Side panel | `Sheet` | right panel `sm:max-w-md`, full-width on phones, Esc closes, focus returns (`useReturnFocus`) |
+| Note after an action | `toast({ title, description?, tone })` from `toast-store.ts` | `<Toaster />` is mounted once in `main.tsx`; max 3; 4 s (errors 6 s) |
+| Loading | `Skeleton`, `SkeletonText` (+ an `sr-only` "Loading…") | shimmer only with motion allowed; `Loading`/`Spinner` stay for small waits |
+
+### Motion
+
+- Package `motion` 15.0.3 (exact pin). `<MotionProvider>` (main.tsx) = `LazyMotion` with the
+  `domAnimation` features loaded lazily in their own chunk (`motion-features.ts`, `strict`) +
+  `MotionConfig reducedMotion="user"`. Animate with **`m.*`** from `motion/react`, never `motion.*`
+  (strict mode throws). Use `AnimatePresence` for exits.
+- Presets in `motion-presets.ts`: `DURATION` (0.18 / 0.22 / 0.25 s), `EASE_OUT`, `transition`,
+  `fadeIn`, `fadeUp`, `popIn`, `stagger()`. CSS twins: `--dur-fast`, `--dur`, `--dur-slow`,
+  `--ease-out` in index.css. Nothing outside 180–250 ms.
+- Simple hovers and colour changes are CSS (`transition-*`, `duration-200`), not Motion.
+- The reduced-motion rule in index.css cuts every CSS transition/animation; Motion follows the
+  system setting through `MotionConfig`.
+- Theme switch: `lib/theme.ts` adds `.theme-switching` to `<html>` for 300 ms (colours cross-fade);
+  `ThemeToggle` turns the sun/moon icons in and out.
+- Don't hide content that is on the page at load behind a JS entrance (`initial="hidden"` on
+  first render): until the lazy features load, `m.*` renders its final state, but if you must
+  animate content present on load, use CSS or `whileInView` with `initial={false}` fallbacks.
 
 ## Quality bar
 
@@ -92,4 +139,16 @@ large text and UI borders ≥ 3). `brass` is decorative and never carries meanin
 - Keyboard: every action is a `<button>`/`<a>`; visible `focus-visible` outline (`--focus`);
   icon-only buttons have `aria-label`; state changes that matter (rack counts, chat) are in
   `aria-live` regions. Respect `prefers-reduced-motion` (`motion-safe:` for pulses).
-- Check both themes with screenshots (Playwright `colorScheme: 'light' | 'dark'`) before a PR.
+- Check both themes with screenshots (Playwright `colorScheme: 'light' | 'dark'`) at 1280, 768
+  and 375 px before a PR: no sideways scroll, no overlap.
+
+## Motion and refinement rules (owner, 16 Dec 2026)
+
+- Presentation only: UI refinement never changes backend, API calls, chat logic, routes or data,
+  and never drops a feature. Restyle pages; don't rebuild them from scratch.
+- Keep Spectral + Figtree, the key-rack grid, and booked = red, free = green, out of service =
+  grey, always with a text label.
+- Framer Motion (package `motion`, exact version pinned) is allowed; import only what is used.
+  Simple hovers stay in CSS. Transitions 180–250 ms. Everything respects
+  `prefers-reduced-motion`, and content stays visible if a JS animation never runs.
+- Guest chat: no message timestamps. No fake AI steps: an indicator only shows real app state.

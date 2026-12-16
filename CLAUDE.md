@@ -2,7 +2,7 @@
 
 Working rules for the coding agent. Read this first, every session.
 
-> v1.17, 16 Dec 2026. Matches SPEC.md v2.12.
+> v1.18, 16 Dec 2026. Matches SPEC.md v2.13. Submission is **Fri 18 Dec**.
 
 ## 1. Source of truth
 
@@ -152,8 +152,8 @@ Eval gates in CI: the targets in SPEC §9.4 (all three levels), plus coverage ju
 | 4 | Mon 14 Dec | Reservation workflow, state, sessions, idempotency: AC-01, AC-03, AC-05 (prompt part), AC-06 (backend), AC-15, AC-16 (agent part), AC-18 (workflow part) |
 | 5 | Tue 15 Dec | Coordinator, responder, summaries, manager agent, API: AC-05 (API part), AC-07, AC-14, AC-11 (agent part) |
 | 6 | Wed 16 Dec | Web, signup wizard, experiments, CI gates, local demo (one command, seed, demo script, Groq switch); Docker images only if time is left: AC-08, AC-09, AC-10 (CI part), AC-12, AC-13 |
-| 7 | Thu 17 Dec (morning) | All P1 ACs green; test report, code map, demo backup; submission |
-| After | after 17 Dec | Hosting session: Docker images, Azure deployment, public URL: AC-10 (deploy part) |
+| 7 | Thu 17 – Fri 18 Dec | Presentation-only web UI refinement (owner 16 Dec: UI base PR → 3 parallel page PRs → docs + final check on NIM); all P1 ACs green; test report, code map, demo backup; submission Fri 18 Dec |
+| After | after 18 Dec | Hosting session: Docker images, Azure deployment, public URL: AC-10 (deploy part) |
 
 Day 3 and Day 4 also carry the schema migrations and the code-comment updates listed under SPEC §17.2.
 
