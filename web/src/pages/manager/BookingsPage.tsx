@@ -7,11 +7,13 @@ import { BookingStatusBadge } from '@/components/badges'
 import { PageHeader } from '@/components/PageHeader'
 import { Button } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/dialog'
-import { Empty, ErrorBox, Loading } from '@/components/ui/feedback'
+import { Empty, ErrorBox } from '@/components/ui/feedback'
+import { Skeleton } from '@/components/ui/skeleton'
+import { toast } from '@/components/ui/toast-store'
 import { Input, Select } from '@/components/ui/form'
 import { Table, Td, Th } from '@/components/ui/table'
 import { formatDate } from '@/lib/dates'
-import { partyText } from '@/lib/labels'
+import { bookingStatusText, partyText } from '@/lib/labels'
 import { formatInr } from '@/lib/money'
 import { cn } from '@/lib/utils'
 import { useLive, useManager, useManagerData } from './context'
@@ -36,6 +38,7 @@ export function BookingsPage() {
     setActionError(null)
     try {
       await api.bookingAction(slug, token, confirm.booking.id, confirm.action)
+      toast({ title: DONE_LABEL[confirm.action], description: `${confirm.booking.reference}, ${confirm.booking.guest_name}`, tone: 'success' })
       setConfirm(null)
       reload()
     } catch (e) {
@@ -49,26 +52,26 @@ export function BookingsPage() {
   return (
     <div>
       <PageHeader title="Bookings" description="All stays. Phone numbers show only the last 4 digits." />
-      <div className="mb-4 flex flex-wrap items-end gap-2">
-        <div className="relative">
-          <Search className="absolute top-2.5 left-2.5 size-4 text-muted" />
-          <Input aria-label="Search" placeholder="Reference or guest name" className="w-64 pl-8" value={filter.q} onChange={(e) => setFilter((f) => ({ ...f, q: e.target.value }))} />
+      <div className="mb-4 grid grid-cols-2 items-end gap-2 sm:flex sm:flex-wrap">
+        <div className="relative col-span-2 sm:w-auto">
+          <Search className="pointer-events-none absolute top-2.5 left-2.5 size-4 text-muted" aria-hidden="true" />
+          <Input aria-label="Search" placeholder="Reference or guest name" className="w-full pl-8 sm:w-64" value={filter.q} onChange={(e) => setFilter((f) => ({ ...f, q: e.target.value }))} />
         </div>
-        <Select aria-label="Status" className="w-40" value={filter.status} onChange={(e) => setFilter((f) => ({ ...f, status: e.target.value as BookingStatus | '' }))}>
+        <Select aria-label="Status" className="col-span-2 w-full sm:w-40" value={filter.status} onChange={(e) => setFilter((f) => ({ ...f, status: e.target.value as BookingStatus | '' }))}>
           <option value="">All statuses</option>
           {STATUSES.map((s) => (
             <option key={s} value={s}>
-              {s.replace('_', ' ')}
+              {bookingStatusText(s)}
             </option>
           ))}
         </Select>
-        <label className="text-xs text-muted">
+        <label className="flex min-w-0 flex-col gap-1 text-xs text-muted">
           Staying from
-          <Input type="date" className="w-40" value={filter.from ?? ''} onChange={(e) => setFilter((f) => ({ ...f, from: e.target.value || undefined }))} />
+          <Input type="date" className="w-full sm:w-40" value={filter.from ?? ''} onChange={(e) => setFilter((f) => ({ ...f, from: e.target.value || undefined }))} />
         </label>
-        <label className="text-xs text-muted">
+        <label className="flex min-w-0 flex-col gap-1 text-xs text-muted">
           to
-          <Input type="date" className="w-40" value={filter.to ?? ''} onChange={(e) => setFilter((f) => ({ ...f, to: e.target.value || undefined }))} />
+          <Input type="date" className="w-full sm:w-40" value={filter.to ?? ''} onChange={(e) => setFilter((f) => ({ ...f, to: e.target.value || undefined }))} />
         </label>
         {highlight && (
           <Button variant="ghost" size="sm" onClick={() => setParams({})}>
@@ -77,31 +80,57 @@ export function BookingsPage() {
         )}
       </div>
       <ErrorBox error={error} />
-      {loading && !data && <Loading />}
+      {loading && !data && (
+        <div className="flex flex-col gap-2">
+          <span className="sr-only" role="status">
+            Loading…
+          </span>
+          {[0, 1, 2, 3].map((i) => (
+            <Skeleton key={i} className="h-16 w-full rounded-lg" />
+          ))}
+        </div>
+      )}
       {data && data.length === 0 && <Empty>No bookings match.</Empty>}
       {data && data.length > 0 && (
         // Phones and small tablets: one bordered list, no sideways scrolling (Day 6 QA).
-        <ul className="divide-y divide-line rounded-lg border border-line bg-surface lg:hidden">
+        <ul className="flex flex-col gap-3 lg:hidden">
           {data.map((b) => (
-            <li key={b.id} className={cn('flex flex-col gap-1 p-3 text-sm', highlight === b.id && 'bg-primary-soft')}>
+            <li
+              key={b.id}
+              className={cn(
+                'rounded-xl border bg-surface p-4 text-sm shadow-card transition-colors duration-200',
+                highlight === b.id ? 'border-primary bg-primary-soft' : 'border-line',
+              )}
+            >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <p className="font-medium">{b.guest_name}</p>
-                  <p className="num text-xs text-muted">
+                  <p className="truncate font-display text-lg leading-tight font-semibold">{b.guest_name}</p>
+                  <p className="num mt-0.5 text-xs text-muted">
                     {b.reference}, {b.channel}, {b.phone_masked}
                   </p>
                 </div>
                 <BookingStatusBadge status={b.status} />
               </div>
-              <p>
-                {b.room_type} {b.room_number}, {formatDate(b.check_in)} to {formatDate(b.check_out)}
-              </p>
-              <p className="text-xs text-muted">
-                {partyText(b.adults, b.children)}
-                {b.extras.length > 0 && `; ${b.extras.map((e) => `${e.name} × ${e.quantity}`).join(', ')}`}
-              </p>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="num font-medium">{formatInr(b.price_total)}</span>
+              <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+                <dt className="text-muted">Room</dt>
+                <dd className="min-w-0">
+                  {b.room_type} {b.room_number}
+                </dd>
+                <dt className="text-muted">Stay</dt>
+                <dd className="min-w-0">
+                  {formatDate(b.check_in)} to {formatDate(b.check_out)}
+                </dd>
+                <dt className="text-muted">Guests</dt>
+                <dd className="min-w-0">{partyText(b.adults, b.children)}</dd>
+                {b.extras.length > 0 && (
+                  <>
+                    <dt className="text-muted">Extras</dt>
+                    <dd className="min-w-0">{b.extras.map((e) => `${e.name} × ${e.quantity}`).join(', ')}</dd>
+                  </>
+                )}
+              </dl>
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
+                <span className="num text-base font-semibold">{formatInr(b.price_total)}</span>
                 <span className="flex flex-wrap gap-1">
                   <Actions booking={b} onAction={(action) => setConfirm({ booking: b, action })} />
                 </span>
@@ -111,7 +140,7 @@ export function BookingsPage() {
         </ul>
       )}
       {data && data.length > 0 && (
-        <Table className="max-lg:hidden">
+        <Table className="rounded-xl border border-line bg-surface shadow-card max-lg:hidden">
           <thead>
             <tr>
               <Th>Reference</Th>
@@ -128,8 +157,8 @@ export function BookingsPage() {
           </thead>
           <tbody>
             {data.map((b) => (
-              <tr key={b.id} className={cn(highlight === b.id && 'bg-primary-soft')}>
-                <Td className="font-mono text-xs">
+              <tr key={b.id} className={cn('transition-colors duration-200 hover:bg-surface-2/60', highlight === b.id && 'bg-primary-soft hover:bg-primary-soft')}>
+                <Td className="font-mono text-xs whitespace-nowrap">
                   {b.reference}
                   <div className="font-sans text-muted">{b.channel}</div>
                 </Td>
@@ -184,6 +213,7 @@ export function BookingsPage() {
 }
 
 const ACTION_LABEL: Record<Action, string> = { 'check-in': 'Check in', 'check-out': 'Check out', cancel: 'Cancel booking' }
+const DONE_LABEL: Record<Action, string> = { 'check-in': 'Guest checked in', 'check-out': 'Guest checked out', cancel: 'Booking cancelled' }
 
 /** Front-desk actions for one booking: check in or cancel a confirmed stay, check out a guest. */
 function Actions({ booking: b, onAction }: { booking: Booking; onAction: (a: Action) => void }) {

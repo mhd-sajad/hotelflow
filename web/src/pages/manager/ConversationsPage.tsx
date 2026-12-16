@@ -40,12 +40,16 @@ export function ConversationsPage() {
               key={c.id}
               type="button"
               onClick={() => setParams({ id: c.id })}
-              className={cn('rounded-lg border bg-surface p-3 text-left hover:bg-surface-2', c.id === selectedId ? 'border-primary ring-1 ring-primary' : 'border-line')}
+              aria-current={c.id === selectedId || undefined}
+              className={cn(
+                'cursor-pointer rounded-lg border bg-surface p-3 text-left transition-[background-color,border-color,box-shadow] duration-200 hover:bg-surface-2',
+                c.id === selectedId ? 'border-primary shadow-card ring-1 ring-primary' : 'border-line',
+              )}
             >
               <div className="mb-1 flex items-center justify-between gap-2">
                 <span className="flex items-center gap-1.5">
                   <OutcomeBadge outcome={c.outcome} />
-                  {c.status === 'active' && <Badge tone="blue">live</Badge>}
+                  {c.status === 'active' && <Badge tone="blue">Live</Badge>}
                 </span>
                 <span className="text-xs text-muted">{formatDateTime(c.last_message_at, timezone)}</span>
               </div>

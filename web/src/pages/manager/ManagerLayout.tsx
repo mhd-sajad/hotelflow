@@ -11,6 +11,7 @@ import {
   LayoutGrid,
   LogOut,
   MessageCircleQuestion,
+  Menu,
   MessagesSquare,
   Settings,
 } from 'lucide-react'
@@ -23,8 +24,12 @@ import { ThemeToggle } from '@/components/ThemeToggle'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { ErrorBox } from '@/components/ui/feedback'
+import { Sheet } from '@/components/ui/sheet'
+import { StickyHeader } from '@/components/ui/sticky-header'
+import { toast } from '@/components/ui/toast-store'
 import { Field, Input } from '@/components/ui/form'
 import { useAuth } from '@/lib/auth'
+import { ALERT_LEVEL_TEXT, alertLevel, reasonText } from '@/lib/labels'
 import { cn } from '@/lib/utils'
 import { ManagerContext, type ManagerCtx } from './context'
 
@@ -53,7 +58,7 @@ export function ManagerLayout() {
 function Portal({ slug, token, email, signOut }: { slug: string; token: string; email: string; signOut: () => void }) {
   const listeners = useRef(new Set<(e: LiveEvent) => void>())
   const [openAlerts, setOpenAlerts] = useState<number | null>(null)
-  const [toast, setToast] = useState<string | null>(null)
+  const [menuOpen, setMenuOpen] = useState(false)
   const [hotelName, setHotelName] = useState(slug)
   const [timezone, setTimezone] = useState('Asia/Kolkata')
 
@@ -71,20 +76,21 @@ function Portal({ slug, token, email, signOut }: { slug: string; token: string; 
       for (const l of listeners.current) l(e)
       if (e.type === 'alert') {
         void refreshAlerts()
-        if (e.alert.status === 'open') setToast(`New hand-off alert: ${e.alert.reason.replace(/_/g, ' ')}`)
+        if (e.alert.status === 'open') {
+          const level = alertLevel(e.alert.reason)
+          toast({
+            title: 'New hand-off alert',
+            description: `${ALERT_LEVEL_TEXT[level]}: ${reasonText(e.alert.reason)}`,
+            tone: level === 'urgent' ? 'error' : 'info',
+          })
+        }
       }
       if (e.type === 'booking' && e.booking.channel === 'chat' && e.booking.status === 'confirmed') {
-        setToast(`New chat booking ${e.booking.reference}: room ${e.booking.room_number}`)
+        toast({ title: 'New chat booking', description: `${e.booking.reference}, room ${e.booking.room_number}`, tone: 'success' })
       }
     }, signOut) // the server closes the feed when the login expires: sign in again
     return off
   }, [slug, token, signOut])
-
-  useEffect(() => {
-    if (!toast) return
-    const t = setTimeout(() => setToast(null), 5000)
-    return () => clearTimeout(t)
-  }, [toast])
 
   const ctx = useMemo<ManagerCtx>(
     () => ({
@@ -103,67 +109,120 @@ function Portal({ slug, token, email, signOut }: { slug: string; token: string; 
     [slug, token, hotelName, timezone, signOut],
   )
 
+  const brand = (
+    <Link to={`/${slug}`} className="flex min-w-0 items-center gap-2.5 rounded-md" title="Open the guest page">
+      <Monogram name={hotelName} size="sm" />
+      <span className="truncate font-display text-lg font-semibold">{hotelName}</span>
+    </Link>
+  )
+
   return (
     <ManagerContext.Provider value={ctx}>
       <div className="flex min-h-dvh flex-col">
         <MockBanner />
-        <div className="flex flex-1 flex-col md:flex-row">
-          <nav className="border-b border-line bg-surface md:w-56 md:shrink-0 md:border-r md:border-b-0" aria-label="Manager portal">
+        <div className="flex flex-1">
+          {/* Wide screens: a fixed sidebar. */}
+          <aside className="hidden w-60 shrink-0 border-r border-line bg-surface lg:block">
+            <div className="sticky top-0 flex h-dvh flex-col">
             <div className="flex items-center justify-between gap-2 px-4 py-3">
-              <Link to={`/${slug}`} className="flex min-w-0 items-center gap-2.5" title="Open the guest page">
-                <Monogram name={hotelName} size="sm" />
-                <span className="truncate font-display text-lg font-semibold">{hotelName}</span>
-              </Link>
-              <div className="flex items-center">
-                <ThemeToggle />
-                <Button variant="ghost" size="icon" className="md:hidden" aria-label="Sign out" onClick={signOut}>
-                  <LogOut />
-                </Button>
-              </div>
+              {brand}
+              <ThemeToggle />
             </div>
-            <ul className="relative flex gap-1 overflow-x-auto px-2 pb-2 md:flex-col md:overflow-visible">
-              {TABS.map((t) => (
-                <li key={t.label}>
-                  <NavLink
-                    to={t.to}
-                    end={t.end}
-                    className={({ isActive }) =>
-                      cn(
-                        'flex items-center gap-2 whitespace-nowrap rounded-md px-3 py-2 text-sm',
-                        isActive ? 'bg-primary-soft font-medium text-accent-ink' : 'text-muted hover:bg-surface-2',
-                      )
-                    }
-                  >
-                    <t.icon className="size-4" />
-                    {t.label}
-                    {t.label === 'Alerts' && !!openAlerts && (
-                      <span className="num ml-auto rounded-full bg-error px-1.5 text-xs font-semibold text-on-error">
-                        {openAlerts}
-                        <span className="sr-only"> open</span>
-                      </span>
-                    )}
-                  </NavLink>
-                </li>
-              ))}
-            </ul>
-            <div className="hidden border-t border-line p-3 text-xs text-muted md:block">
+            <nav aria-label="Manager portal" className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+              <NavItems openAlerts={openAlerts} />
+            </nav>
+            <div className="border-t border-line p-3 text-xs text-muted">
               <p className="truncate">{email}</p>
-              <button type="button" className="mt-1 flex items-center gap-1 hover:text-ink" onClick={signOut}>
+              <button type="button" className="mt-1 flex cursor-pointer items-center gap-1 rounded transition-colors duration-200 hover:text-ink" onClick={signOut}>
                 <LogOut className="size-3.5" /> Sign out
               </button>
             </div>
-          </nav>
-          <main className="min-w-0 flex-1 p-4 md:p-6">
-            <Outlet />
-          </main>
-        </div>
-        {toast && (
-          <div role="status" className="fixed right-4 bottom-4 z-50 rounded-lg bg-ink px-4 py-3 text-sm text-bg shadow-lg">
-            {toast}
+            </div>
+          </aside>
+          <div className="flex min-w-0 flex-1 flex-col">
+            {/* Phones and tablets (< 1024 px): a sticky top bar with a menu button that opens a side panel. */}
+            <div className="contents lg:hidden">
+              <StickyHeader className="flex items-center gap-1 px-3 py-2">
+                <div className="min-w-0 flex-1">{brand}</div>
+                {!!openAlerts && (
+                  <Link
+                    to="alerts"
+                    className="num inline-flex h-9 items-center gap-1 rounded-full px-2 text-sm font-semibold text-error-ink transition-colors duration-200 hover:bg-error-soft"
+                    aria-label={`Alerts, ${openAlerts} open`}
+                  >
+                    <Bell className="size-4" aria-hidden="true" /> {openAlerts}
+                  </Link>
+                )}
+                <ThemeToggle />
+                <Button variant="ghost" size="icon" aria-label="Open menu" aria-expanded={menuOpen} onClick={() => setMenuOpen(true)}>
+                  <Menu />
+                </Button>
+              </StickyHeader>
+            </div>
+            <main className="min-w-0 flex-1 p-4 sm:p-6 lg:p-8">
+              <Outlet />
+            </main>
           </div>
-        )}
+        </div>
+        <Sheet
+          open={menuOpen}
+          onClose={() => setMenuOpen(false)}
+          title="Menu"
+          description={<span className="block truncate">{email}</span>}
+          footer={
+            <Button variant="outline" className="w-full" onClick={signOut}>
+              <LogOut /> Sign out
+            </Button>
+          }
+        >
+          <nav aria-label="Manager portal" className="-mx-2">
+            <NavItems openAlerts={openAlerts} onNavigate={() => setMenuOpen(false)} large />
+          </nav>
+        </Sheet>
       </div>
     </ManagerContext.Provider>
+  )
+}
+
+/** The portal's menu: the selected page is solid primary; colours ease over 200 ms. */
+function NavItems({ openAlerts, onNavigate, large }: { openAlerts: number | null; onNavigate?: () => void; large?: boolean }) {
+  return (
+    <ul className="relative flex flex-col gap-0.5">
+      {TABS.map((t) => (
+        <li key={t.label}>
+          <NavLink
+            to={t.to}
+            end={t.end}
+            onClick={onNavigate}
+            className={({ isActive }) =>
+              cn(
+                'group flex items-center gap-2.5 rounded-md px-3 text-sm transition-colors duration-200 ease-out',
+                large ? 'py-3 text-base' : 'py-2',
+                isActive ? 'bg-primary font-medium text-on-primary' : 'text-muted hover:bg-surface-2 hover:text-ink',
+              )
+            }
+          >
+            {({ isActive }) => (
+              <>
+                <t.icon className="size-4 shrink-0" aria-hidden="true" />
+                <span className="min-w-0 flex-1 truncate">{t.label}</span>
+                {t.label === 'Alerts' && !!openAlerts && (
+                  <span
+                    className={cn(
+                      'num rounded-full px-1.5 text-xs font-semibold transition-colors duration-200',
+                      isActive ? 'bg-on-primary text-primary' : 'bg-error text-on-error',
+                    )}
+                  >
+                    {openAlerts}
+                    <span className="sr-only"> open</span>
+                  </span>
+                )}
+              </>
+            )}
+          </NavLink>
+        </li>
+      ))}
+    </ul>
   )
 }
 

@@ -2,17 +2,22 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { api, type Alert, type AlertStatus } from '@/api'
-import { AlertStatusBadge } from '@/components/badges'
-import { phoneText, reasonText } from '@/lib/labels'
+import { AlertLevelBadge, AlertStatusBadge } from '@/components/badges'
+import { ALERT_LEVEL_ORDER, alertLevel, phoneText, reasonText } from '@/lib/labels'
 import { PageHeader } from '@/components/PageHeader'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
-import { Empty, ErrorBox, Loading } from '@/components/ui/feedback'
+import { Empty, ErrorBox } from '@/components/ui/feedback'
+import { SkeletonText } from '@/components/ui/skeleton'
+import { Tabs } from '@/components/ui/tabs'
+import { tabPanelProps } from '@/components/ui/tabs-a11y'
+import { toast } from '@/components/ui/toast-store'
 import { formatDateTime } from '@/lib/dates'
 import { cn } from '@/lib/utils'
 import { useLive, useManager, useManagerData } from './context'
 
 const TABS: AlertStatus[] = ['open', 'taken', 'resolved']
+const TAB_LABEL: Record<AlertStatus, string> = { open: 'Open', taken: 'Taken', resolved: 'Resolved' }
 const NEXT: Partial<Record<AlertStatus, [AlertStatus, string]>> = { open: ['taken', 'Take'], taken: ['resolved', 'Resolve'] }
 
 export function AlertsPage() {
@@ -27,41 +32,53 @@ export function AlertsPage() {
     try {
       const updated = await api.updateAlert(slug, token, a.id, status)
       setData((list) => list?.map((x) => (x.id === a.id ? updated : x)))
+      toast({ title: status === 'taken' ? 'Alert taken' : 'Alert resolved', description: reasonText(a.reason), tone: 'success' })
     } catch (e) {
       handleError(e)
       setActionError(e)
     }
   }
 
-  const shown = data?.filter((a) => a.status === tab) ?? []
+  // Urgent first, then needs action, then information; the server's order within a level.
+  const shown = (data?.filter((a) => a.status === tab) ?? []).sort(
+    (a, b) => ALERT_LEVEL_ORDER[alertLevel(a.reason)] - ALERT_LEVEL_ORDER[alertLevel(b.reason)],
+  )
   return (
     <div>
       <PageHeader title="Alerts" description="Hand-offs from the guest agent. Take an alert to call the guest, then resolve it." />
-      <div className="mb-4 flex gap-1 rounded-lg bg-surface-2 p-1" role="tablist">
-        {TABS.map((t) => (
-          <button
-            key={t}
-            role="tab"
-            aria-selected={tab === t}
-            type="button"
-            onClick={() => setTab(t)}
-            className={cn('flex-1 rounded-md px-3 py-1.5 text-sm capitalize', tab === t ? 'bg-surface font-medium shadow-sm' : 'text-muted')}
-          >
-            {t} ({data?.filter((a) => a.status === t).length ?? 0})
-          </button>
-        ))}
-      </div>
+      <Tabs
+        id="alerts"
+        label="Alert status"
+        className="mb-4"
+        value={tab}
+        onChange={setTab}
+        items={TABS.map((t) => ({ value: t, label: TAB_LABEL[t], count: data?.filter((a) => a.status === t).length ?? 0 }))}
+      />
       <ErrorBox error={error ?? actionError} className="mb-3" />
-      {loading && !data && <Loading />}
-      {data && shown.length === 0 && <Empty>No {tab} alerts.</Empty>}
-      <div className="flex flex-col gap-2">
+      <div {...tabPanelProps('alerts', tab)} className="flex flex-col gap-2 rounded-lg focus-visible:outline-offset-4">
+        {loading && !data && (
+          <>
+            <span className="sr-only" role="status">
+              Loading…
+            </span>
+            {[0, 1].map((i) => (
+              <Card key={i}>
+                <CardContent className="pt-4">
+                  <SkeletonText lines={3} />
+                </CardContent>
+              </Card>
+            ))}
+          </>
+        )}
+        {data && shown.length === 0 && <Empty>No {tab} alerts.</Empty>}
         {shown.map((a) => (
-          <Card key={a.id}>
+          <Card key={a.id} className={cn('transition-colors duration-200', a.status === 'open' && alertLevel(a.reason) === 'urgent' && 'border-error/50')}>
             <CardContent className="flex flex-wrap items-center justify-between gap-3 pt-4">
-              <div className="min-w-0">
-                <p className="flex items-center gap-2 font-medium capitalize">
-                  {reasonText(a.reason)} <AlertStatusBadge status={a.status} />
+              <div className="min-w-0 flex-1 basis-64">
+                <p className="mb-1 flex flex-wrap items-center gap-2">
+                  <AlertLevelBadge reason={a.reason} /> <AlertStatusBadge status={a.status} />
                 </p>
+                <p className="font-medium">{reasonText(a.reason)}</p>
                 <p className="text-sm text-ink">{a.summary}</p>
                 {a.callback_phone && (
                   <p className="text-sm">
