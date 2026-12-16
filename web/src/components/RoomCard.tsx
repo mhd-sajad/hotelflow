@@ -1,4 +1,4 @@
-import { BedDouble } from 'lucide-react'
+import { BedDouble, Users } from 'lucide-react'
 import type { RoomTypePublic } from '@/api'
 import { formatInr } from '@/lib/money'
 import { cn } from '@/lib/utils'
@@ -26,22 +26,27 @@ function Photo({ room, className }: { room: RoomTypePublic; className: string })
 export function RoomCard({ room, layout = 'entry' }: { room: RoomTypePublic; layout?: 'entry' | 'tile' }) {
   if (layout === 'tile') {
     return (
-      <article className="w-52 shrink-0 overflow-hidden rounded-xl border border-line bg-surface">
-        <Photo room={room} className="h-24 w-full" />
-        <div className="p-2.5">
-          <h3 className="font-display text-base font-semibold leading-tight">{room.name}</h3>
-          <p className="text-sm">
+      <article className="w-56 shrink-0 overflow-hidden rounded-xl border border-line bg-surface shadow-card">
+        <Photo room={room} className="aspect-[16/10] w-full" />
+        <div className="px-3 pt-2 pb-2.5">
+          <h3 className="font-display text-base leading-tight font-semibold">{room.name}</h3>
+          <p className="mt-0.5 text-sm">
             <span className="num font-semibold">{formatInr(room.nightly_price)}</span>
             <span className="text-muted"> a night</span>
           </p>
-          <p className="text-xs text-muted">{guests(room)}</p>
+          <p className="mt-1 flex items-center gap-1 text-xs text-muted">
+            <Users className="size-3.5 shrink-0" aria-hidden="true" />
+            {guests(room)}
+          </p>
         </div>
       </article>
     )
   }
   return (
     <article className="group">
-      <Photo room={room} className="aspect-[16/10] w-full rounded-lg" />
+      <div className="overflow-hidden rounded-lg border border-line">
+        <Photo room={room} className="aspect-[16/10] w-full transition-transform duration-250 ease-out group-hover:scale-[1.02] motion-reduce:group-hover:scale-100" />
+      </div>
       <div className="mt-2.5 flex items-baseline justify-between gap-3">
         <h3 className="font-display text-xl font-semibold">{room.name}</h3>
         <p className="shrink-0 text-sm">
@@ -49,7 +54,10 @@ export function RoomCard({ room, layout = 'entry' }: { room: RoomTypePublic; lay
           <span className="text-muted"> a night</span>
         </p>
       </div>
-      <p className="text-sm text-muted">{guests(room)}</p>
+      <p className="flex items-center gap-1 text-sm text-muted">
+        <Users className="size-4 shrink-0" aria-hidden="true" />
+        {guests(room)}
+      </p>
       {room.description && <p className="mt-1 text-sm">{room.description}</p>}
     </article>
   )

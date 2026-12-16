@@ -1,9 +1,12 @@
 /** Cards inside the guest chat: read-back (BR-20) and confirmation (BR-73, §11). */
-import { CalendarDays, CheckCircle2, Clock, Users, XCircle } from 'lucide-react'
+import { CalendarDays, CheckCircle2, ClipboardCheck, Clock, Users, XCircle } from 'lucide-react'
+import { m, useReducedMotion } from 'motion/react'
 import type { BookingConfirmation, PendingActionView, PriceQuote, QuoteExtra } from '@/api'
 import { formatDate, formatTime } from '@/lib/dates'
 import { formatInr } from '@/lib/money'
+import { cn } from '@/lib/utils'
 import { Monogram } from '@/components/Monogram'
+import { DURATION, EASE_OUT } from '@/components/ui/motion-presets'
 
 const UNIT: Record<QuoteExtra['unit'], string> = {
   per_stay: 'per stay',
@@ -78,24 +81,78 @@ const ACTION_TITLE: Record<PendingActionView['type'], string> = {
 
 export function ReadBackCard({ action, active }: { action: PendingActionView; active: boolean }) {
   return (
-    <div className="w-full max-w-sm rounded-xl border border-primary bg-primary-soft p-3" aria-label="Booking read-back">
-      <p className="mb-2 font-semibold text-accent-ink">{ACTION_TITLE[action.type]}</p>
-      {action.reference && <p className="mb-1 text-sm">Booking {action.reference}</p>}
-      {action.guest_name && <p className="mb-2 text-sm">{action.guest_name}</p>}
-      <Stay checkIn={action.check_in} checkOut={action.check_out} adults={action.adults} kids={action.children} roomType={action.room_type} />
-      {action.quote && (
-        <div className="mt-2 rounded-lg bg-surface p-2">
-          <PriceLines quote={action.quote} extras={action.quote.extras} total={action.quote.price_total} />
-          {action.quote.previous_price_total && (
-            <p className="num mt-1 text-xs text-muted">Your current booking total is {formatInr(action.quote.previous_price_total)}.</p>
+    <div
+      className={cn(
+        'w-full max-w-sm overflow-hidden rounded-xl border bg-primary-soft transition-[border-color,opacity] duration-200',
+        active ? 'border-primary shadow-card' : 'border-line opacity-80',
+      )}
+      aria-label="Booking read-back"
+    >
+      <div className="flex items-start gap-2 px-3.5 pt-3">
+        <ClipboardCheck className="mt-0.5 size-4.5 shrink-0 text-accent-ink" aria-hidden="true" />
+        <div className="min-w-0">
+          <p className="font-semibold text-accent-ink">{ACTION_TITLE[action.type]}</p>
+          {(action.reference || action.guest_name) && (
+            <p className="text-sm">
+              {action.reference && (
+                <>
+                  Booking <span className="num font-medium">{action.reference}</span>
+                  {action.guest_name && ', '}
+                </>
+              )}
+              {action.guest_name}
+            </p>
           )}
         </div>
-      )}
-      <p className="mt-2 flex items-center gap-1 text-xs text-muted">
-        <Clock className="size-3.5" />
-        {active ? 'Nothing is saved until you say yes.' : 'This read-back is no longer waiting for an answer.'}
-      </p>
+      </div>
+      <div className="px-3.5 pt-2.5 pb-3">
+        <Stay checkIn={action.check_in} checkOut={action.check_out} adults={action.adults} kids={action.children} roomType={action.room_type} />
+        {action.quote && (
+          <div className="mt-2.5 rounded-lg border border-line bg-surface px-3 py-2">
+            <PriceLines quote={action.quote} extras={action.quote.extras} total={action.quote.price_total} />
+            {action.quote.previous_price_total && (
+              <p className="num mt-1 text-xs text-muted">Your current booking total is {formatInr(action.quote.previous_price_total)}.</p>
+            )}
+          </div>
+        )}
+        <p className="mt-2.5 flex items-center gap-1 text-xs text-muted">
+          <Clock className="size-3.5 shrink-0" aria-hidden="true" />
+          {active ? 'Nothing is saved until you say yes.' : 'This read-back is no longer waiting for an answer.'}
+        </p>
+      </div>
     </div>
+  )
+}
+
+/**
+ * A short success tick on a booking that was just confirmed (not on a restored chat): the
+ * circle pops and the check draws in once, 250 ms. Static when motion is reduced.
+ */
+function SuccessTick({ play }: { play: boolean }) {
+  const reduce = useReducedMotion()
+  if (!play || reduce) return <CheckCircle2 className="size-4 text-success-ink" aria-hidden="true" />
+  return (
+    <m.svg
+      viewBox="0 0 24 24"
+      className="size-4 text-success-ink"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      initial={{ scale: 0.6, opacity: 0 }}
+      animate={{ scale: 1, opacity: 1 }}
+      transition={{ duration: DURATION.fast, ease: EASE_OUT, delay: 0.1 }}
+    >
+      <circle cx="12" cy="12" r="10" />
+      <m.path
+        d="m9 12 2 2 4-4"
+        initial={{ pathLength: 0 }}
+        animate={{ pathLength: 1 }}
+        transition={{ duration: DURATION.slow, ease: EASE_OUT, delay: 0.22 }}
+      />
+    </m.svg>
   )
 }
 
@@ -103,13 +160,13 @@ export function ReadBackCard({ action, active }: { action: PendingActionView; ac
  * Confirmation styled as the hotel's key card: monogram, magnetic stripe and the HF reference
  * large enough to read out at the desk. Cancelled bookings get a plain card in the error tone.
  */
-export function ConfirmationCard({ booking, hotelName }: { booking: BookingConfirmation; hotelName: string }) {
+export function ConfirmationCard({ booking, hotelName, celebrate = false }: { booking: BookingConfirmation; hotelName: string; celebrate?: boolean }) {
   const cancelled = booking.action === 'cancel'
   if (cancelled) {
     return (
-      <div className="w-full max-w-sm rounded-xl border border-error/40 bg-error-soft p-3" aria-label="Booking cancelled">
+      <div className="w-full max-w-sm rounded-xl border border-error/40 bg-error-soft p-3.5" aria-label="Booking cancelled">
         <p className="mb-1 flex items-center gap-1.5 font-semibold text-error-ink">
-          <XCircle className="size-5" /> Booking cancelled
+          <XCircle className="size-5" aria-hidden="true" /> Booking cancelled
         </p>
         <p className="mb-2 text-sm">
           Reference <span className="num font-semibold">{booking.reference}</span>
@@ -126,8 +183,8 @@ export function ConfirmationCard({ booking, hotelName }: { booking: BookingConfi
         <div className="flex items-start justify-between gap-3 px-4 pt-3">
           <div>
             <p className="font-display text-sm font-semibold">{hotelName}</p>
-            <p className="flex items-center gap-1 text-xs font-medium text-success-ink">
-              <CheckCircle2 className="size-3.5" /> {title}
+            <p className="mt-0.5 flex w-fit items-center gap-1 rounded-full bg-success-soft py-0.5 pr-2 pl-1 text-xs font-medium text-success-ink">
+              <SuccessTick play={celebrate} /> {title}
             </p>
           </div>
           <Monogram name={hotelName} size="sm" />
@@ -144,7 +201,7 @@ export function ConfirmationCard({ booking, hotelName }: { booking: BookingConfi
           </p>
         </div>
       </div>
-      <div className="mt-2 rounded-xl border border-line bg-surface p-3">
+      <div className="mt-2 rounded-xl border border-line bg-surface px-3.5 py-2.5 shadow-card">
         <PriceLines quote={booking} extras={booking.extras} total={booking.price_total} />
       </div>
       <p className="mt-2 text-xs text-muted">Keep your reference and phone number to change or cancel this booking.</p>
