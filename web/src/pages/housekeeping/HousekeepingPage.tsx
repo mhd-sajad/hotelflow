@@ -4,7 +4,7 @@
  * or phones (SEC-08): the API leaves them out. Housekeeping and manager logins both open it.
  * The live feed is manager-only, so the page refreshes every minute and on demand.
  */
-import { LogOut, RefreshCw } from 'lucide-react'
+import { ArrowDownToLine, ArrowUpFromLine, CircleCheck, LogOut, RefreshCw, User, Wrench, type LucideIcon } from 'lucide-react'
 import { useEffect } from 'react'
 import { Link, useParams } from 'react-router'
 import { api, ApiError, type HousekeepingMove, type HousekeepingRoom } from '@/api'
@@ -12,9 +12,12 @@ import { MockBanner } from '@/components/MockBanner'
 import { Monogram } from '@/components/Monogram'
 import { ThemeToggle } from '@/components/ThemeToggle'
 import { Button } from '@/components/ui/button'
-import { Empty, ErrorBox, Loading } from '@/components/ui/feedback'
+import { Empty, ErrorBox } from '@/components/ui/feedback'
+import { Skeleton, SkeletonText } from '@/components/ui/skeleton'
+import { StickyHeader } from '@/components/ui/sticky-header'
 import { useAuth } from '@/lib/auth'
 import { formatDate, formatTime } from '@/lib/dates'
+import { partyText } from '@/lib/labels'
 import { useAsync } from '@/lib/useAsync'
 import { cn } from '@/lib/utils'
 import { Login } from '@/pages/manager/ManagerLayout'
@@ -32,9 +35,7 @@ const MOVE_STATUS: Record<string, string> = {
   completed: 'checked out',
 }
 
-function party(m: HousekeepingMove) {
-  return `${m.adults} adult${m.adults === 1 ? '' : 's'}${m.children ? `, ${m.children} ${m.children === 1 ? 'child' : 'children'}` : ''}`
-}
+const STATE_ICON: Record<HousekeepingRoom['state'], LucideIcon> = { free: CircleCheck, booked: User, out_of_service: Wrench }
 
 export function HousekeepingPage() {
   const { hotel: slug = '' } = useParams()
@@ -63,7 +64,7 @@ function Today({ slug, token, signOut }: { slug: string; token: string; signOut:
   return (
     <div className="flex min-h-dvh flex-col">
       <MockBanner />
-      <header className="flex items-center gap-3 border-b border-line bg-surface px-4 py-3">
+      <StickyHeader className="flex items-center gap-2 px-4 py-2.5">
         <Link to={`/${slug}`} className="flex min-w-0 flex-1 items-center gap-2.5" title="Open the guest page">
           <Monogram name={name} size="sm" />
           <span className="truncate font-display text-lg font-semibold">{name}</span>
@@ -72,7 +73,7 @@ function Today({ slug, token, signOut }: { slug: string; token: string; signOut:
         <Button variant="ghost" size="icon" aria-label="Sign out" onClick={signOut}>
           <LogOut />
         </Button>
-      </header>
+      </StickyHeader>
       <main className="mx-auto w-full max-w-4xl min-w-0 flex-1 p-4 md:p-6">
         <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
           <div>
@@ -89,12 +90,27 @@ function Today({ slug, token, signOut }: { slug: string; token: string; signOut:
           </Button>
         </div>
         <ErrorBox error={error} />
-        {!data && loading && <Loading />}
+        {!data && loading && (
+          <div className="flex flex-col gap-6">
+            <span className="sr-only" role="status">
+              Loading…
+            </span>
+            <div className="grid gap-6 md:grid-cols-2">
+              {[0, 1].map((i) => (
+                <div key={i} className="rounded-xl border border-line bg-surface p-4">
+                  <Skeleton className="mb-3 h-5 w-28" />
+                  <SkeletonText lines={2} />
+                </div>
+              ))}
+            </div>
+            <Skeleton className="h-48 w-full rounded-2xl" />
+          </div>
+        )}
         {data && (
           <div className="flex flex-col gap-6">
             <div className="grid gap-6 md:grid-cols-2">
-              <MoveList title="Departures" empty="No departures today." moves={data.departures} />
-              <MoveList title="Arrivals" empty="No arrivals today." moves={data.arrivals} />
+              <MoveList title="Departures" icon={ArrowUpFromLine} empty="No departures today." moves={data.departures} />
+              <MoveList title="Arrivals" icon={ArrowDownToLine} empty="No arrivals today." moves={data.arrivals} />
             </div>
             <section aria-labelledby="hk-rooms">
               <h2 id="hk-rooms" className="text-xl font-semibold">
@@ -116,11 +132,17 @@ function Today({ slug, token, signOut }: { slug: string; token: string; signOut:
                           {rooms.map((r) => (
                             <li
                               key={r.room_id}
-                              className={cn('relative flex h-[84px] w-[86px] flex-col items-center rounded-t-lg rounded-b-2xl border-2 px-1 pt-5 pb-1.5', TAG[r.state])}
+                                              className={cn(
+                                'relative flex h-[84px] w-[86px] flex-col items-center rounded-t-lg rounded-b-2xl border-2 px-1 pt-5 pb-1.5 transition-colors duration-200',
+                                TAG[r.state],
+                              )}
                             >
                               <span className="absolute top-1 left-1/2 size-2.5 -translate-x-1/2 rounded-full border-2 border-brass bg-surface-2" aria-hidden="true" />
                               <span className="num font-display text-xl leading-none font-semibold">{r.number}</span>
-                              <span className={cn('mt-1 text-[11px] leading-tight font-semibold', STATE_INK[r.state])}>{STATE_TEXT[r.state]}</span>
+                              <span className={cn('mt-1 text-center text-[11px] leading-tight font-semibold', STATE_INK[r.state])}>
+                                <StateIcon state={r.state} />
+                                {STATE_TEXT[r.state]}
+                              </span>
                               <span className="mt-0.5 max-w-full truncate text-[11px] leading-tight text-muted">{r.room_type}</span>
                             </li>
                           ))}
@@ -137,22 +159,29 @@ function Today({ slug, token, signOut }: { slug: string; token: string; signOut:
   )
 }
 
-function MoveList({ title, empty, moves }: { title: string; empty: string; moves: HousekeepingMove[] }) {
+function StateIcon({ state }: { state: HousekeepingRoom['state'] }) {
+  const Icon = STATE_ICON[state]
+  return <Icon className="mr-0.5 inline size-3 align-[-2px]" aria-hidden="true" />
+}
+
+function MoveList({ title, icon: Icon, empty, moves }: { title: string; icon: LucideIcon; empty: string; moves: HousekeepingMove[] }) {
   return (
     <section>
-      <h2 className="mb-2 text-xl font-semibold">
-        {title} <span className="num text-base font-normal text-muted">({moves.length})</span>
+      <h2 className="mb-2 flex items-center gap-2 text-xl font-semibold">
+        <Icon className="size-4 text-accent-ink" aria-hidden="true" />
+        {title}
+        <span className="num rounded-full bg-surface-2 px-2 py-0.5 font-sans text-xs font-semibold text-muted">{moves.length}</span>
       </h2>
       {moves.length === 0 ? (
         <Empty>{empty}</Empty>
       ) : (
-        <ul className="divide-y divide-line rounded-lg border border-line bg-surface">
+        <ul className="divide-y divide-line rounded-xl border border-line bg-surface shadow-card">
           {moves.map((m, i) => (
-            <li key={`${m.room_number}-${i}`} className="flex items-baseline justify-between gap-3 px-3 py-2 text-sm">
-              <span>
+            <li key={`${m.room_number}-${i}`} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 px-4 py-2.5 text-sm">
+              <span className="min-w-0">
                 <span className="num font-display text-lg font-semibold">Room {m.room_number}</span>{' '}
                 <span className="text-muted">
-                  {m.room_type}, {party(m)}
+                  {m.room_type}, {partyText(m.adults, m.children)}
                 </span>
               </span>
               <span className="whitespace-nowrap text-muted">{MOVE_STATUS[m.status] ?? m.status.replace('_', ' ')}</span>

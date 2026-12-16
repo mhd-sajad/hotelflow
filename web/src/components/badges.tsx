@@ -1,5 +1,7 @@
+import { AlertOctagon, CircleAlert, Info, type LucideIcon } from 'lucide-react'
 import type { AlertStatus, BookingStatus, DocumentStatus, Outcome } from '@/api'
 import { Badge, type BadgeTone } from '@/components/ui/badge'
+import { ALERT_LEVEL_TEXT, alertLevel, bookingStatusText, type AlertLevel } from '@/lib/labels'
 
 const OUTCOME: Record<Outcome, [string, BadgeTone]> = {
   booked: ['Booked', 'green'],
@@ -19,11 +21,31 @@ const BOOKING: Record<BookingStatus, BadgeTone> = {
   no_show: 'amber',
 }
 export const BookingStatusBadge = ({ status }: { status: BookingStatus }) => (
-  <Badge tone={BOOKING[status]}>{status.replace('_', ' ')}</Badge>
+  <Badge tone={BOOKING[status]} className="whitespace-nowrap">
+    {bookingStatusText(status)}
+  </Badge>
 )
 
 const ALERT: Record<AlertStatus, BadgeTone> = { open: 'red', taken: 'amber', resolved: 'green' }
-export const AlertStatusBadge = ({ status }: { status: AlertStatus }) => <Badge tone={ALERT[status]}>{status}</Badge>
+const ALERT_LABEL: Record<AlertStatus, string> = { open: 'Open', taken: 'Taken', resolved: 'Resolved' }
+export const AlertStatusBadge = ({ status }: { status: AlertStatus }) => <Badge tone={ALERT[status]}>{ALERT_LABEL[status]}</Badge>
+
+/** Alert level (lib/labels.ts `alertLevel`): icon + word + colour, so colour is never alone. */
+const LEVEL: Record<AlertLevel, [LucideIcon, BadgeTone]> = {
+  urgent: [AlertOctagon, 'red'],
+  action: [CircleAlert, 'amber'],
+  info: [Info, 'neutral'],
+}
+export function AlertLevelBadge({ reason }: { reason: string }) {
+  const level = alertLevel(reason)
+  const [Icon, tone] = LEVEL[level]
+  return (
+    <Badge tone={tone}>
+      <Icon className="size-3.5" aria-hidden="true" />
+      {ALERT_LEVEL_TEXT[level]}
+    </Badge>
+  )
+}
 
 const DOC: Record<DocumentStatus, BadgeTone> = {
   uploaded: 'neutral',
