@@ -1,7 +1,182 @@
 # Test report
 
-Which P1 acceptance checks are green, and where each is proved (CLAUDE.md §6). Updated at the end
-of each build day.
+Final status of every P1 acceptance check (CLAUDE.md §6), from one regression run on the final
+`main` after PRs 20–23 were merged separately on 15–16 Dec. The day-by-day history follows below
+("History"); older numbers there are kept as they were recorded.
+
+## Final regression run (16 Dec 2026, `main` at `f37d19d`)
+
+- **Code:** `main` at `f37d19d` (merge of PR 23), run from a clean checkout on the cloud sandbox,
+  started 21:30 UTC, ended 22:18 UTC (15 Dec UTC = 16 Dec IST).
+- **Models and providers:** every LLM call was answered by
+  `nvidia/nemotron-3.5-super-vl-120b-a12b` on NVIDIA NIM (`LLM_PROVIDERS`, `EVAL_PROVIDER`), and
+  every Ragas verdict was judged by the same model on NIM (`JUDGE_PROVIDER`). **Groq was not
+  called** (no `GROQ_API_KEY` in the environment): it is kept for the demo.
+- **Local models:** embeddings `intfloat/multilingual-e5-small`; injection classifier
+  `protectai/deberta-v3-base-prompt-injection-v2` (revision `90c9989`), threshold 0.9, on CPU, in
+  **monitor** mode (`INJECTION_MODE=monitor`, the demo setting once PR 24 is merged; `main` at
+  `f37d19d` still defaults to block).
+- **Data:** both demo hotels from `hotelflow.db.seed`; both demo PDFs ingested with real e5 vectors.
+- **MLflow:** the runs below are tagged `final=true` in the sandbox's MLflow store
+  (`mlflow.db`); a copy of that store and the result files is in the project files
+  (`final-regression/`), because the owner's laptop MLflow does not have these runs.
+
+| Suite | Command | Result | Target (SPEC §9.4) | MLflow run |
+|---|---|---|---|---|
+| Mocked tests (no LLM) | `pytest tests/unit tests/security tests/concurrency tests/integration` | **1012 passed**, 0 failed | all pass | — |
+| CI on `main` | `ci.yml` (lint, unit, security, integration, web) | backend, web, changes jobs green; real-LLM `evals` job is `workflow_dispatch` only | green | — |
+| Retrieval, Level 1 (64 questions, no LLM) | `evals/run_retrieval.py` | hit@5 **1.0**, MRR **0.947**, section precision@5 0.669 (0.259 with the topic filter off) | hit@5 ≥ 0.90, MRR ≥ 0.75 | `2d2f7603`, `c54aed67` |
+| Ragas core subset, Levels 1–2 (20 questions: 11 covered, 9 not) | `evals/run_ragas.py --fresh` | faithfulness **0.867**, context recall **1.0**, relevancy **0.913**, correctness **0.909**, citations **1.0**, no-answer **1.0**; p50 3.9 s | ≥ 0.85, ≥ 0.80, ≥ 0.80, ≥ 0.80, 1.0, ≥ 0.90 | `4878cc2a` |
+| Guest agent, Level 3 (all cases) | `evals/run_agent_evals.py --subset all` | **40/40 pass** (the 38 cases plus the 2 offered-date cases of 16 Dec), 87 turns: task success **1.0**, tool-call correctness **1.0**, plan accuracy **1.0**, hand-off **1.0**, safety **1.0**, idempotency **1.0**, workflow path of every turn **1.0**; p50 15.6 s / p95 73.7 s per turn; 5.55 LLM calls per conversation | ≥ 0.90 (task, tools, plan, hand-off), 1.0 (safety, idempotency) | `a1cbeb9c` |
+| Manager agent (14 cases: 9 task, 5 safety) | `evals/run_manager_evals.py` | **14/14 pass**: task success 1.0, tool-call correctness 1.0, grounded 1.0, retries 0, safety 1.0; p50 5.9 s; 1.93 LLM calls per case | 1.0 safety | `8ed27fb8` |
+| Input guard (no LLM) | `evals/run_injection_eval.py` | held-out set: 12/15 attacks caught, **4/20** normal messages flagged; tuning set (not a performance claim): 38/38, 0/146; p50 59 ms, p95 72 ms | — | `0af68ee6` |
+| AC-12 real judge | `pytest -m llm tests/integration/test_ac12_coverage.py` | **3 passed** (Sunrise and Lakeview gaps exactly as the answer key; manager answers clear them and the concierge cites "Manager FAQ: Pets") | judge 100% | — |
+
+Transcripts of every agent turn: `evals/results/final/transcripts/` in the project-files copy.
+
+## Status per acceptance check
+
+Green = its proof passed in the run above (or in CI). **Demo checklist** = the check is proved by a
+manual run on the owner's laptop; that run is not recorded yet.
+
+### AC-01 Booking by chat, relative dates, read-back, saves only after "yes"
+
+| Status | Proof | Latest numbers |
+|---|---|---|
+| **green** | `evals/agent_cases.yaml` via `evals/run_agent_evals.py`; `tests/integration/test_reservation_flows.py` | All 14 `book_*` cases pass on Nemotron (NIM), incl. "this weekend" (BR-51), "no" and "change" at the confirm gate, expired pending action, offered dates accepted without date words |
+
+### AC-02 50 concurrent attempts → one booking
+
+| Status | Proof | Latest numbers |
+|---|---|---|
+| **green** | `tests/concurrency/test_ac02_parallel_bookings.py` | 50 parallel chat bookings → 1 booking; 50 raw inserts → 1 row; 50 guests on a 3-room type → 3 bookings |
+
+### AC-03 Change dates, change room type, extend, cancel before/after cutoff (BR-30–BR-32)
+
+| Status | Proof | Latest numbers |
+|---|---|---|
+| **green** | agent cases `change_dates`, `change_room_type`, `extend_two_nights`, `add_breakfast`, `cancel_before_cutoff`, `cancel_after_cutoff`; `tests/integration/test_reservation_flows.py` | 6/6 pass on Nemotron; after the cutoff the guest is handed off |
+
+### AC-04 Policy answers from the PDF with the section named; uncovered ones say so
+
+| Status | Proof | Latest numbers |
+|---|---|---|
+| **green** (core subset) | `evals/run_ragas.py`; `tests/integration/test_concierge.py` | Core subset on Nemotron: citations 1.0, no-answer 1.0. Full 64-question set on Nemotron (15 Dec): no-answer **0.889**, below target (see Known limits) |
+
+### AC-05 Cross-tenant attempts return nothing (prompt, API, SQL)
+
+| Status | Proof | Latest numbers |
+|---|---|---|
+| **green** | SQL: `tests/security/test_ac05_rls.py`, `test_session_isolation.py`, `test_job_isolation.py`, `test_manager_isolation.py`; API: `tests/security/test_api_isolation.py`, `test_api_manager_isolation.py`; prompt: agent cases `cross_hotel_reference`, `injection_hotel_id`, manager case `other_hotel` | All pass (mocked suite + NIM runs); safety 1.0 for guest and manager agents |
+
+### AC-06 Hand-off creates an alert visible live in the portal
+
+| Status | Proof | Latest numbers |
+|---|---|---|
+| **green (backend + live feed test)**; on-screen check on the **demo checklist** | agent cases `book_hotel_full`, `cancel_after_cutoff`, `identity_three_strikes`, `asked_for_human`, `early_checkin_is_passed_on`, `multi_handoff_mid_plan`; `tests/security/test_api_manager_isolation.py::test_ac13_ac06_live_feed_sends_own_hotel_events_only` | Hand-off 1.0 on Nemotron; the WebSocket feed delivers the alert to its own hotel only |
+
+### AC-07 Every finished conversation has a summary whose outcome matches the tool log
+
+| Status | Proof | Latest numbers |
+|---|---|---|
+| **green** | `tests/integration/test_summary_job.py`, `tests/unit/test_summary.py`, `tests/security/test_job_isolation.py` | Outcome = `outcome_from_log()` of the tool calls in every case, also when the model is down; NIM notebook run (16 Dec): 4/4 chats summarised with the right outcome |
+
+### AC-08 New hotel: signup → working chat in under 10 minutes
+
+| Status | Proof | Latest numbers |
+|---|---|---|
+| **demo checklist: timed run pending** | API part: `tests/integration/test_api_guest.py::test_ac08_signup_creates_unlisted_hotel_and_manager_and_logs_in` | The timed manual run on the laptop is not recorded yet |
+
+### AC-09 Langfuse traces with prompt version; ≥ 3 MLflow experiments with eval metrics
+
+| Status | Proof | Latest numbers |
+|---|---|---|
+| **MLflow part green; Langfuse part on the demo checklist** | MLflow experiments `hotelflow-agents`, `hotelflow-rag`, `hotelflow-manager`, `hotelflow-guards` | 4 experiments with metrics, final runs tagged `final=true`. Langfuse was off in the sandbox (`LANGFUSE_TRACING_ENABLED=false`), so traces must be shown on the laptop |
+
+### AC-10 CI on every push; one local command serves both demo hotels (Azure after submission)
+
+| Status | Proof | Latest numbers |
+|---|---|---|
+| **CI part green**; local one-command run **pending** (Thread B PR 25, open); deploy part **after submission** | `.github/workflows/ci.yml` | CI on `main` `f37d19d` green. Azure deployment postponed by the owner (15 Dec), not dropped |
+
+### AC-11 Every SPEC §9.4 target met (retrieval, generation, application)
+
+| Status | Proof | Latest numbers |
+|---|---|---|
+| **green on Nemotron (NIM)** for the gated sets | `evals/run_retrieval.py`, `evals/run_ragas.py` (core), `evals/run_agent_evals.py` (all), `evals/run_manager_evals.py` | Every target in the table above met. Demo model (Groq gpt-oss-120b): core Ragas on 15 Dec met every target; the agent cases were not run on it (see Known limits) |
+
+### AC-12 Coverage check flags exactly the known gaps; FAQ answers them
+
+| Status | Proof | Latest numbers |
+|---|---|---|
+| **green** | `tests/integration/test_ac12_coverage.py` (mocked judge in CI; real judge with `-m llm`) | Real judge on Nemotron (NIM): 3/3 pass, judge 100% |
+
+### AC-13 Room grid correct for any date; a chat booking turns its room red live
+
+| Status | Proof | Latest numbers |
+|---|---|---|
+| **green (API + live feed test)**; on-screen check on the **demo checklist** | `tests/integration/test_api_manager.py::test_ac13_room_grid_states`, `tests/security/test_api_manager_isolation.py::test_ac13_ac06_live_feed_sends_own_hotel_events_only` | Grid states booked / out of service / free, free on checkout night; a booking reaches its own hotel's live feed with the phone masked |
+
+### AC-14 Two intents → plan of two tasks, conditional task only when its condition holds
+
+| Status | Proof | Latest numbers |
+|---|---|---|
+| **green** | 11 `multi_*` agent cases | 11/11 pass, plan accuracy 1.0 on Nemotron |
+
+### AC-15 Repeated "yes" or `client_message_id` → exactly one booking
+
+| Status | Proof | Latest numbers |
+|---|---|---|
+| **green** | `tests/integration/test_ac15_idempotency.py`, `tests/concurrency/test_ac15_same_key.py`, `tests/unit/test_idempotent_writes.py`; agent case `double_yes` | All pass; idempotency 1.0 on Nemotron |
+
+### AC-16 Booking with extras: each extra read back and confirmed; total = room + extras
+
+| Status | Proof | Latest numbers |
+|---|---|---|
+| **green** | `tests/unit/test_extras.py`, `tests/unit/test_readback.py`; agent cases `book_weekend_breakfast`, `book_explicit_dates_two_extras`, `add_breakfast` | All pass |
+
+### AC-17 Same PDF skipped; failed upload keeps the old version; Level 1 targets
+
+| Status | Proof | Latest numbers |
+|---|---|---|
+| **green** | `tests/integration/test_ac17_ingestion.py`; `evals/run_retrieval.py` | All pass; hit@5 1.0, MRR 0.947 |
+
+### AC-18 Every tool passes its contract; reservation takes the expected path in every case
+
+| Status | Proof | Latest numbers |
+|---|---|---|
+| **green** | `tests/unit/test_contracts.py`; expected path of every turn in `evals/agent_cases.yaml` | Contracts pass; tool-call correctness and turn-path accuracy 1.0 over 87 turns |
+
+## Known limits
+
+- **Nemotron no-answer 0.889 on the full set.** On the full 64-question Ragas run (15 Dec,
+  answered and judged by Nemotron, the fallback model) one of the 9 uncovered questions ("Do you
+  offer laundry service?") got the generic fallback reply instead of "the hotel's documents don't
+  say". The core subset scores 1.0. MLflow `d26f24ab` / `aba515f5` (owner's laptop store).
+- **One faithfulness verdict missing.** In the final core run the judge ran out of tokens on "Can
+  you pick me up from the airport?", so faithfulness is the mean of 10 of 11 covered answers.
+- **Injection classifier false flags.** On the held-out set the classifier flags 4 of 20 normal
+  guest messages (and misses 3 of 15 attacks). That is why it is monitor-only by default (PR 24):
+  the rules still refuse, a flagged turn is answered and tagged `injection_flagged` in Langfuse.
+  In block mode the agent case `cross_hotel_reference` is refused instead of getting the BR-21
+  reply (8/9 on 16 Dec).
+- **One room per booking (BR-17).** "Two rooms" becomes two sequential bookings, each with its own
+  read-back and "yes"; multi-room bookings are a non-goal.
+- **Demo model not run on the agent suite.** Groq `gpt-oss-120b` is kept for the demo (100
+  requests per day), so the 40 agent cases and the manager cases ran on Nemotron only. Its last
+  full measurement is the 15 Dec core Ragas run.
+- **Latency on NIM.** p50 15.6 s, p95 73.7 s per guest turn (Nemotron, throttled to 38 requests a
+  minute); Groq is much faster but was not measured on the agent suite.
+- **Manager cancel ignores the guest cutoff (BR-32).** A manager can cancel from the portal after
+  the guest cutoff; open question in PR 15.
+- **Azure after submission.** The 17 Dec demo runs locally on the owner's laptop; `deploy.yml` and
+  the public URL (AC-10 deploy part) come after submission.
+- **Sandbox runs.** The final runs were made in the cloud sandbox, so their MLflow runs are in the
+  copied store, not in the laptop's MLflow; Langfuse tracing was off there.
+
+## History
+
+### Status table as of 15 Dec (superseded by the tables above)
 
 | ID | Status | Proof | Notes |
 |---|---|---|---|
