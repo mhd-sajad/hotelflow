@@ -21,6 +21,47 @@ Langfuse, MLflow and React.
 
 uv installs the right Python (3.12, from `.python-version`) by itself.
 
+## Run the demo (one command, Arch Linux)
+
+For the 17 Dec demo everything runs on one laptop (Azure comes after submission).
+
+```bash
+# once: tools, Docker without sudo (log out and in after usermod)
+sudo pacman -S --needed git docker docker-compose uv nodejs pnpm
+sudo systemctl enable --now docker
+sudo usermod -aG docker "$USER"
+
+# once: clone and add your keys
+git clone https://github.com/mhd-sajad/hotelflow.git && cd hotelflow
+cp .env.example .env            # then set NVIDIA_API_KEY (and GROQ_API_KEY for demo day)
+
+scripts/demo.sh start           # everything below, then prints the URLs and logins
+scripts/demo.sh stop            # stops web, job, API and the Docker services (data kept)
+```
+
+`start` brings up Postgres, Langfuse and MLflow and waits until the database is healthy, then
+runs the migrations, seeds both demo hotels with their staff logins, ingests the two policy PDFs
+(an unchanged PDF is skipped), loads the prompt-injection classifier, syncs the prompts to
+Langfuse, and starts the API (`uv run --env-file .env uvicorn …`), the BR-42 conversation job
+(`python -m hotelflow.jobs`) and the web app. The first run downloads the e5 embedding model and
+the classifier (about 1 GB in all); later starts take under a minute. Running `start` again
+skips whatever is already up.
+
+| Command | What it does |
+|---|---|
+| `scripts/demo.sh mode nim` | Practice: NVIDIA NIM Nemotron 3.5 Super only. Groq is never called. |
+| `scripts/demo.sh mode groq` | Demo day: Groq `openai/gpt-oss-120b` first, NIM only when Groq answers 429/quota. |
+| `scripts/demo.sh mode` | Shows the current mode. |
+| `scripts/demo.sh status` | What is running, and the mode. |
+| `scripts/demo.sh logs api` | Follows a log (`api`, `jobs` or `web`; files in `.run/`). |
+
+`mode` rewrites `LLM_PROVIDERS` in `.env` (the old file is kept as `.env.bak`) and restarts the
+API and the job if they are running, so the switch takes effect at once. A value exported in your
+shell overrides `.env`, so `start` warns if `LLM_PROVIDERS` is exported. `INFRA=none
+scripts/demo.sh start` uses a Postgres you run yourself, without Docker, Langfuse or MLflow.
+
+The step-by-step commands below do the same by hand.
+
 ## 1. Clone
 
 ```bash
@@ -121,8 +162,10 @@ what calls it.
 
 ## LLM provider
 
-`LLM_PROVIDER` is `groq`, `ollama` or `azure`; `LLM_MODEL` names the model (Groq default
-`openai/gpt-oss-120b`). For Groq set `GROQ_API_KEY` in `.env`. Every model call goes through
+`LLM_PROVIDERS` is an ordered list (`provider:model,...`); the next provider is used only when
+one answers 429/quota. `scripts/demo.sh mode nim|groq` sets it (see "Run the demo"). Without it,
+the single `LLM_PROVIDER` (`groq`, `nim`, `ollama` or `azure`) + `LLM_MODEL` is used. Keys:
+`NVIDIA_API_KEY` for NIM, `GROQ_API_KEY` for Groq, both in `.env`. Every model call goes through
 `hotelflow/llm/gateway.py` (retries on rate limits, per-conversation call budget
 `LLM_CALL_BUDGET`, Langfuse tracing when the `LANGFUSE_*` keys are set).
 

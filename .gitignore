@@ -39,3 +39,6 @@ uploads/
 # Claude Code personal settings
 .claude/settings.local.json
 mlflow.db
+
+# Local demo runner (scripts/demo.sh): pids and logs
+.run/

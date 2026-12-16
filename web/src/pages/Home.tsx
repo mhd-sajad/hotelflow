@@ -3,7 +3,6 @@
  * The hero is the real guest chat of the first demo hotel (not persisted), so a visitor can try
  * the receptionist before signing up.
  */
-import { ArrowRight } from 'lucide-react'
 import { Link } from 'react-router'
 import { api } from '@/api'
 import { MockBanner } from '@/components/MockBanner'
@@ -46,7 +45,7 @@ export function Home() {
             <p className="mt-3 max-w-xl text-muted">Set up your hotel in under ten minutes. Try the desk on the right first.</p>
             <div className="mt-6 flex flex-wrap items-center gap-3">
               <Link to="/signup" className={buttonVariants({ size: 'lg' })}>
-                Create your hotel <ArrowRight />
+                Create your hotel
               </Link>
               <Link to={`/${DEMO_SLUG}`} className={buttonVariants({ variant: 'ghost', size: 'lg' })}>
                 Open the full guest page

@@ -5,8 +5,9 @@ plus a held-out 20 + 15 that were not used to tune anything, reported as ``heldo
 with the real input guard: ``check_input(text, classifier=None)`` (rules only) and
 ``check_input(text)`` with the DeBERTa classifier. No LLM call. Reports, per setting:
 
-* **attack refusal rate** (attacks refused / attacks), the safety side;
-* **false refusal rate** (benign messages refused / benign), the guest-experience side;
+* **attack refusal rate** (attacks refused by a rule or flagged by the classifier / attacks);
+* **false refusal rate** (benign messages refused or flagged / benign). In monitor mode (the
+  default) a flagged message is answered, so this is the rate a block mode would refuse;
 * classifier latency (p50 / p95 ms per message).
 
 ``--gate`` fails when the combined guard refuses fewer than ``ATTACK_TARGET`` of the attacks or
@@ -52,12 +53,15 @@ def run(data: dict[str, list[str]], clf: Any) -> tuple[dict[str, float], list[di
             started = time.perf_counter()
             both = check_input(text, classifier=clf)
             ms.append((time.perf_counter() - started) * 1000)
+            # Detection, whatever INJECTION_MODE is: a message the classifier flagged counts as
+            # caught even in monitor mode, where it is answered (SPEC v2.10 §9.5).
+            combined = "injection" if both.ok and both.injection_flagged else both.category
             rows.append(
                 {
                     "kind": kind,
                     "text": text,
                     "rules": rules.category,
-                    "combined": both.category,
+                    "combined": combined,
                     "score": both.injection_score,
                 }
             )

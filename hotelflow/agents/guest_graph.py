@@ -48,6 +48,7 @@ from hotelflow.agents.coordinator import (
 from hotelflow.agents.handoff import find_phone, handoff, request_handoff, take_phone
 from hotelflow.agents.responder import RESULT_KEY, responder, waiting_for_yes
 from hotelflow.agents.state import GuestDeps, GuestState
+from hotelflow.guards import injection
 from hotelflow.guards.input import check_input
 from hotelflow.guards.output import SAFE_REPLY, check_output
 from hotelflow.llm import tracing
@@ -93,6 +94,8 @@ def input_guard(state: GuestState, runtime: Runtime[GuestDeps]) -> dict[str, Any
                 "injection_flagged": check.injection_flagged,
             }
         )
+        if check.injection_flagged:  # filterable in Langfuse (monitor and block mode)
+            tracing.tag_trace(obs, [injection.FLAG_TAG])
     if not check.ok:
         count = int(state.get("clarifications_in_a_row") or 0) + 1
         update: dict[str, Any] = {
