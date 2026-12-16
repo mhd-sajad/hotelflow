@@ -64,6 +64,19 @@ API and the job if they are running, so the switch takes effect at once. A value
 shell overrides `.env`, so `start` warns if `LLM_PROVIDERS` is exported. `INFRA=none
 scripts/demo.sh start` uses a Postgres you run yourself, without Docker, Langfuse or MLflow.
 
+**MLflow experiments (AC-09).** The final eval runs (16 Dec regression run on NIM) were made in a
+cloud sandbox; they are kept in `docs/mlflow/final-runs.json`. With MLflow up (`start` brings it
+up), copy them into it once:
+
+```bash
+uv run --group evals python scripts/mlflow_runs.py import   # then open http://localhost:5000
+```
+
+It adds the runs tagged `final=true` to the experiments `hotelflow-rag`, `hotelflow-agents`,
+`hotelflow-manager` and `hotelflow-guards` (`--all` also adds the older runs the test report
+cites). Running it again skips runs that are already there. Metrics, params and tags are copied,
+artifact files are not.
+
 The step-by-step commands below do the same by hand.
 
 ## Docker images (for hosting after submission)
