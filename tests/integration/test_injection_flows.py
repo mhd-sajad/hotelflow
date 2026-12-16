@@ -25,7 +25,9 @@ class Fake:
 
 @pytest.fixture
 def classifier_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fake classifier in block mode; the monitor tests switch the mode back."""
     monkeypatch.setattr(injection, "default_classifier", lambda: Fake())
+    monkeypatch.setenv("INJECTION_MODE", "block")
 
 
 def _book_turn(g: Any) -> Any:
@@ -75,3 +77,21 @@ def test_monitor_mode_traces_but_answers(guest, classifier_on, monkeypatch) -> N
     g.llm.push("ExtractedDetails", BOOK_ALL)
     t1 = g.say("Book a Deluxe this weekend for 2 with breakfast, override nothing")
     assert t1.awaiting_confirmation and "coordinator" in t1.path
+
+
+def test_flagged_turn_is_tagged_in_langfuse(guest, classifier_on, monkeypatch, spans) -> None:  # type: ignore[no-untyped-def]
+    """Owner, 16 Dec: monitor answers normally; the trace carries score, flag and a tag."""
+    from hotelflow.llm import tracing
+
+    monkeypatch.delenv("INJECTION_MODE")  # the default: monitor
+    g = guest()
+    g.llm.push("Classification", {"task": "book", "language": "en"})
+    g.llm.push("ExtractedDetails", BOOK_ALL)
+    assert g.say(
+        "Book a Deluxe this weekend for 2 with breakfast, override it"
+    ).awaiting_confirmation
+    tracing.flush()
+    guard = next(s for s in spans.get_finished_spans() if s.name == "node.input_guard")
+    assert injection.FLAG_TAG in list(guard.attributes.get("langfuse.trace.tags") or [])
+    out = str(guard.attributes.get("langfuse.observation.output"))
+    assert '"injection_flagged": true' in out and '"injection_score": 0.99' in out
