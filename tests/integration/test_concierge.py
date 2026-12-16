@@ -62,7 +62,8 @@ def test_searches_docs_then_answers_with_section(sunrise, app_engine, hash_embed
     )
     answer = answer_question("Can I bring my dog?", deps)
 
-    assert answer.reply.endswith("(Section: Pets)")
+    # Citation by code (owner QA, 16 Dec): the inline one is replaced by a source line.
+    assert answer.reply == "No pets, but service dogs are welcome.\n\nSource: Pets"
     assert answer.tools_called == ["search_hotel_docs"]
     assert answer.contexts[0]["section_title"] == "Pets"
     assert answer.llm_calls == 2 and not answer.handoff

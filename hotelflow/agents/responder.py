@@ -30,6 +30,7 @@ from langgraph.runtime import Runtime
 from pydantic import BaseModel, ConfigDict
 
 from hotelflow.agents import reservation
+from hotelflow.agents.citations import source_line, split_sources
 from hotelflow.agents.handoff import APOLOGY, ASK_PHONE
 from hotelflow.agents.state import GuestDeps, GuestState
 from hotelflow.guards.output import check_output
@@ -165,6 +166,14 @@ def _llm_reply(
     state: GuestState, deps: GuestDeps, results: list[dict[str, Any]]
 ) -> tuple[str, str, dict[str, Any]]:
     reservation._sync_budget(state, deps)
+    # Source lines are code (agents/citations.py): taken out before the LLM combines the
+    # results and put back after it, so a citation never depends on the model (owner, 16 Dec).
+    titles: list[str] = []
+    plain_results = []
+    for r in results:
+        body, named = split_sources(str(r.get("reply") or ""))
+        titles += [t for t in named if t not in titles]
+        plain_results.append({**r, "reply": body} if r.get("reply") else r)
     prompt = get_prompt("responder")
     try:
         out = deps.gateway.structured(
@@ -173,7 +182,7 @@ def _llm_reply(
                 language=state.get("language") or "en",
                 history=reservation._history(state),
                 message=reservation._last_user_text(state),
-                results=_for_prompt(results),
+                results=_for_prompt(plain_results),
             ),
             Reply,
             prompt=prompt,
@@ -185,11 +194,13 @@ def _llm_reply(
         return code_reply(results, empty_reply(state)), "code", {"llm_calls": deps.budget.used}
     update = reservation._llm_update(state, deps, prompt.name, prompt.version)
     text = out.message.strip()
-    if not text or not reply_keeps_facts(text, results):
+    if not text or not reply_keeps_facts(text, plain_results):
         return code_reply(results, empty_reply(state)), "code", update
     check = check_output(
         text, reservation.this_turn_log(state), own_phones=reservation._own_phones(state)
     )
     if not check.ok:
         return code_reply(results, empty_reply(state)), "code", update
+    if titles:
+        text = f"{text}\n\n{source_line(titles)}"
     return text, "llm", update
