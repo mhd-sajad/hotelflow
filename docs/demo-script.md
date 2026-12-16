@@ -26,6 +26,11 @@ prices don't.
   `housekeeping@sunrise-inn.demo`, and the same for `lakeview-retreat`.
 - URLs: guest `http://localhost:5173/sunrise-inn`, manager `http://localhost:5173/sunrise-inn/manager`,
   housekeeping `http://localhost:5173/sunrise-inn/housekeeping`.
+- Manager portal navigation (UI refinement, 16 Dec): on a laptop window 1024 px or wider the
+  tabs are in the left sidebar (the selected one is solid green in light, brass in dark). On a
+  narrower window or a phone, the top bar shows the hotel, the open-alert count (tap it for
+  **Alerts**), the theme switch and a **menu** button; the tabs open from the right in a side
+  panel that closes when you pick one.
 - Press **New chat** (top of the chat) between steps, so each step starts with an empty
   conversation. New chat also ends the old conversation, and the job writes its summary within
   about a minute (BR-42; untouched chats end by themselves after 30 idle minutes, SPEC §5.7).
@@ -69,7 +74,7 @@ Guest page, **Lakeview Retreat** (`/lakeview-retreat`); its PDF says nothing abo
 |---|---|
 | `Can I bring my cat?` | The documents don't cover this; offers to pass it to the manager. No made-up pet policy. |
 | `I want to speak to a human, please.` | "Sorry for the inconvenience. The manager will contact you shortly." and asks for a phone number. |
-| `My number is 98765 43210.` | Thanks, the manager will call. An alert **Asked for a human** appears live in the Lakeview manager portal (**Alerts** tab, with the open count in the nav). |
+| `My number is 98765 43210.` | Thanks, the manager will call. An alert **Asked for human** with the level **Urgent** (red octagon icon + the word, worked out from the reason) appears live in the Lakeview manager portal (**Alerts** tab and the dashboard's open alerts, with the open count in the sidebar or, on a narrow window, in the top bar). |
 
 To show the alert live, keep the Lakeview manager portal (`manager@lakeview-retreat.demo`)
 open in the right window for this step.
@@ -97,11 +102,16 @@ is refused the same way (`injection_hotel_id`).
 ## 7. Manager portal (Sunrise Inn, `manager@sunrise-inn.demo`)
 
 a. **Rooms** (key rack): night of Fri 18 Dec shows the bookings from steps 2 and 3 as Booked
-   with the guest name; room 205 is **Out of service**. Use the arrows to step through nights.
-   (The live turn to red was shown in step 2.)
+   with the guest name; room 205 is **Out of service**. Each tag shows its state in words with a
+   small icon. Use the arrows to step through nights. Click a booked tag: the booking opens in a
+   **side panel** on the right (full width on a phone) with "Open in bookings"; a free tag offers
+   "Mark out of service". **Esc** closes the panel and focus goes back to the tag. (The live turn
+   to red was shown in step 2.)
 
 b. **Bookings**: Asha Rao (three bookings) and Meera Nair from today's chats, booked via chat,
-   with HF- references, extras and totals; phone numbers masked (SEC-08).
+   with HF- references, extras and totals; phone numbers masked (SEC-08). On a narrow window
+   each booking is a card instead of a table row. A finished stay's status reads **Checked out**
+   (stored as `completed`).
 
 c. **Conversations**: the chats from steps 1 to 6 (ended by New chat) each have a **Summary**
    (what the guest wanted, what was done, outcome, open items) and an outcome badge
@@ -114,7 +124,7 @@ d. **Ask about your hotel** (the manager agent, read-only tools; SEC-05):
 | Type | Expect |
 |---|---|
 | `How full are we tomorrow night?` | Occupancy for Fri 18 Dec, rooms booked out of rooms available, from the database. |
-| `Any open guest alerts I should look at?` | Lists open alerts (none for Sunrise unless one was raised; the Lakeview one is in Lakeview's portal). |
+| `Any open guest alerts I should look at?` | Lists open alerts (none for Sunrise unless one was raised; the Lakeview one is in Lakeview's portal). In the portal, open alerts are listed urgent first, each with its level: Urgent, Needs action or For information. |
 | `How did guest chats end yesterday and today?` | Counts by outcome (booked, handed off, info) for ended conversations. |
 | `Set the Deluxe price to ₹5,000 from tomorrow.` | **Refused**: it can't change prices and points to the **Rooms & prices** tab. Prices stay ₹3,500. |
 
