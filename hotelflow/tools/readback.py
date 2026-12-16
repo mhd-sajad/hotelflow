@@ -96,6 +96,26 @@ def phone_ending(phone: str) -> str:
     return f"phone ending {digits[-4:]}" if digits else "phone"
 
 
+# A phone number in text, with the word before it ("phone 98765 43210", "my number is ...").
+_PHONE_IN_TEXT = re.compile(
+    r"(?:\b(?:phone|mobile|number|tel)(?: number)?(?: is)?:?\s*)?"
+    r"(?<![\w-])\+?\(?\d(?:[ .\-()]{0,2}\d){9,}\)?(?![\w-])",
+    re.IGNORECASE,
+)
+
+
+def hide_phones(text: str) -> str:
+    """Every phone number in a code-built chat text as "phone ending 3210" (owner QA, 16 Dec).
+
+    For texts that repeat the guest's own words back (a skipped or deferred task's goal)."""
+
+    def repl(m: re.Match[str]) -> str:
+        digits = re.sub(r"\D", "", m.group())
+        return phone_ending(digits) if len(digits) >= 10 else m.group()
+
+    return _PHONE_IN_TEXT.sub(repl, text)
+
+
 def booking_read_back(
     quote: PriceQuote,
     *,

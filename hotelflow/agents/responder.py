@@ -114,7 +114,11 @@ def reply_keeps_facts(text: str, results: list[dict[str, Any]]) -> bool:
 def _for_prompt(results: list[dict[str, Any]]) -> str:
     rows = []
     for r in results:
-        row = {"task": r.get("goal") or r.get("agent"), "agent": r.get("agent")}
+        # The goal repeats the guest's words: never hand their full phone to the LLM to repeat.
+        row = {
+            "task": readback.hide_phones(str(r.get("goal") or r.get("agent"))),
+            "agent": r.get("agent"),
+        }
         row["status"] = r.get("status")
         if r.get("reply"):
             row["result"] = r["reply"]

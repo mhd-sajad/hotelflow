@@ -7,7 +7,7 @@ import pytest
 
 from hotelflow.agents.reservation import check_room_type
 from hotelflow.agents.responder import ACKNOWLEDGEMENT, GREETING, code_reply, empty_reply
-from hotelflow.tools.readback import phone_ending
+from hotelflow.tools.readback import hide_phones, phone_ending
 
 NAMES = ["Deluxe", "Suite"]
 
@@ -48,3 +48,32 @@ def test_smalltalk_after_a_reply_is_an_acknowledgement_not_the_greeting() -> Non
     assert empty_reply(first) == GREETING  # type: ignore[arg-type]
     assert empty_reply(later) == ACKNOWLEDGEMENT  # type: ignore[arg-type]
     assert code_reply([{"status": "smalltalk"}], ACKNOWLEDGEMENT) == ACKNOWLEDGEMENT
+
+
+@pytest.mark.parametrize(
+    ("text", "shown"),
+    [
+        ("book a Deluxe for Asha Rao, phone 98765 43210", "for Asha Rao, phone ending 3210"),
+        ("my number is +91 98765-43210, thanks", "my phone ending 3210, thanks"),
+        ("Asha, 9876543210", "Asha, phone ending 3210"),
+        (
+            "from 2027-01-08 for 2 nights, ref HF-123456",
+            "from 2027-01-08 for 2 nights, ref HF-123456",
+        ),
+    ],
+)
+def test_phones_in_repeated_goals_show_last_four_digits(text: str, shown: str) -> None:
+    assert hide_phones(text).endswith(shown)
+
+
+def test_skipped_task_reply_never_shows_the_full_phone() -> None:
+    from hotelflow.agents.coordinator import skipped_reply
+
+    task = {
+        "agent": "reservation",
+        "goal": "Book a Deluxe this weekend for Asha Rao, phone 98765 43210",
+        "condition": "a city tour is offered",
+    }
+    for answer in ("no", "unknown"):
+        text = skipped_reply(task, answer)
+        assert "98765" not in text and "phone ending 3210" in text
