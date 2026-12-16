@@ -66,6 +66,26 @@ scripts/demo.sh start` uses a Postgres you run yourself, without Docker, Langfus
 
 The step-by-step commands below do the same by hand.
 
+## Docker images (for hosting after submission)
+
+These images are for the hosting session after submission. The demo uses `scripts/demo.sh`,
+not these images, and a plain `docker compose up` doesn't start them.
+
+```bash
+docker compose --profile app up -d --build   # db + Langfuse + MLflow + setup, api, jobs, web
+# web on http://localhost:8080 (nginx; /api and /media go to the api container)
+docker compose --profile app down            # stop (volumes kept)
+```
+
+- `Dockerfile` (API): uv, CPU torch from the lockfile, runs as a non-root user, healthcheck on
+  `/health`. No `.env` or keys inside: settings come from the environment at run time (compose
+  passes `.env`). The e5 embedder and the injection classifier are downloaded at first start into
+  the `hf_models` volume. The same image runs the BR-42 job (`python -m hotelflow.jobs`) and
+  `setup` (migrations, seed, demo PDFs).
+- `web/Dockerfile`: pnpm build served by nginx on :8080 as a non-root user; `API_URL` (default
+  `http://api:8000`) is set at run time.
+- CI (`.github/workflows/docker.yml`) builds both images on every push and PR; nothing is pushed.
+
 ## 1. Clone
 
 ```bash
