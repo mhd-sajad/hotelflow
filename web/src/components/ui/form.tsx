@@ -2,7 +2,7 @@ import type { InputHTMLAttributes, LabelHTMLAttributes, SelectHTMLAttributes, Te
 import { cn } from '@/lib/utils'
 
 const field =
-  'w-full rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm text-ink placeholder:text-muted focus:border-focus focus:outline-none focus:ring-2 focus:ring-primary/40 disabled:opacity-50'
+  'w-full rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm text-ink placeholder:text-muted focus:border-focus focus:outline-none focus:ring-2 focus:ring-focus/30 transition-[border-color,box-shadow] duration-200 disabled:opacity-50'
 
 export const Input = ({ className, ...p }: InputHTMLAttributes<HTMLInputElement>) => (
   <input className={cn(field, 'h-10', className)} {...p} />
@@ -38,9 +38,9 @@ export function Switch({ checked, onChange, label }: { checked: boolean; onChang
       aria-checked={checked}
       aria-label={label}
       onClick={() => onChange(!checked)}
-      className={cn('relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full transition-colors', checked ? 'bg-success' : 'bg-line-strong')}
+      className={cn('relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full transition-colors duration-200', checked ? 'bg-success' : 'bg-line-strong')}
     >
-      <span className={cn('inline-block size-4 rounded-full bg-surface shadow transition-transform', checked ? 'translate-x-4.5' : 'translate-x-0.5')} />
+      <span className={cn('inline-block size-4 rounded-full bg-surface shadow transition-transform duration-200 ease-out', checked ? 'translate-x-4.5' : 'translate-x-0.5')} />
     </button>
   )
 }

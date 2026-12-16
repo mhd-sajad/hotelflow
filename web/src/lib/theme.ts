@@ -21,6 +21,14 @@ export function savedTheme(): Theme | null {
   }
 }
 
+/** Colours cross-fade for 300 ms when the person switches theme (`.theme-switching` in index.css). */
+function crossFade() {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  const root = document.documentElement
+  root.classList.add('theme-switching')
+  window.setTimeout(() => root.classList.remove('theme-switching'), 300)
+}
+
 function apply(t: Theme) {
   document.documentElement.dataset.theme = t
 }
@@ -56,6 +64,7 @@ export function useTheme(): [Theme, (t: Theme) => void] {
 
   const choose = (t: Theme) => {
     localStorage.setItem(KEY, t)
+    crossFade()
     apply(t)
     setTheme(t)
   }
