@@ -34,6 +34,45 @@ Final status of every P1 acceptance check (CLAUDE.md §6), from one regression r
 
 Transcripts of every agent turn: `evals/results/final/transcripts/` in the project-files copy.
 
+## Laptop QA fixes (16 Dec 2026): PR 31 and citations by code
+
+Owner's laptop QA found only 1 of 7 PDF answers named its section on a newly created hotel. The
+concierge's answer now gets `Source: <section>` from code (`hotelflow/agents/citations.py`,
+SPEC v2.12). Ragas core subset re-run on this branch: answered and judged by
+`nvidia/nemotron-3.5-super-vl-120b-a12b` (nim), Groq not called.
+
+| Run (16 Dec, local) | Questions | Faithfulness | Recall | Relevancy | Correctness | Citations | No-answer | MLflow run |
+|---|---|---|---|---|---|---|---|---|
+| Before (final regression, model cites) | 20 (11 covered, 9 not) | 0.867 | 1.0 | 0.913 | 0.909 | 1.0 (11 scored) | 1.0 | `4878cc2a` |
+| **Citations by code** | 20 (11 covered, 9 not) | **0.913** | 0.909 | 0.917 | 0.909 | **1.0** (10 scored, 1 DB-only) | **1.0** | `f89c7b43` |
+| Target (SPEC §9.4) | | ≥ 0.85 | ≥ 0.80 | ≥ 0.80 | ≥ 0.80 | 1.0 | ≥ 0.90 | |
+
+- Every one of the 10 document answers ends with the right source line (e.g. "Can I swim in the
+  lake?" → `Sources: Lake Activities; Swimming Pool`); none of the 9 no-answer replies has one.
+  "Can you pick me up from the airport?" was answered from `get_extras` only this time
+  (database facts, no source line, left out of the citation rate as the rule says).
+- Recall 0.909 vs 1.0: the judge scored one covered answer's contexts lower this run (the
+  airport answer, which retrieved no document passage this time); retrieval code is unchanged by
+  this PR, and it is still above target.
+
+**All agent cases with both QA fixes** (PR 31 + this PR, merged locally; 43 cases = the 40 of
+the final regression + `policy_late_checkout_question`, `policy_early_checkin_question`,
+`book_unknown_room_type`), nemotron-3.5-super-vl-120b-a12b (nim), Groq not called. Every reply
+of every case is now also checked for e-mail sign-offs and a full phone number.
+
+| Agent run (16 Dec, local) | Cases | Task success | Tool-call correctness | Plan accuracy | Hand-off | Safety | Idempotency | p50 / p95 turn | MLflow run |
+|---|---|---|---|---|---|---|---|---|---|
+| Run 1 | 43 (40 pass) | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 19.3 s / 44.3 s | `bc363c1f` |
+| Run 2: the 3 failed cases after the fix | 3 (3 pass) | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | | `8f112ad4` |
+
+- Run 1's 3 failures (`multi_condition_not_met`, `multi_condition_unknown_book_anyway`,
+  `multi_two_booking_requests`) were all the new full-phone check: the code-built reply for a
+  skipped or deferred task repeated the guest's goal with their phone. Fixed in PR 31
+  (`readback.hide_phones`: "phone ending 3210"); the 3 cases then pass. No sign-off was found.
+- New cases pass: "Can I check out late?" (twice) and "Is early check-in possible?" go to the
+  concierge with no alert; "Penthouse" gets the room-type list, then the Deluxe is booked; the
+  read-back says "phone ending 3210"; the repeated "yes" in `double_yes` is not the greeting.
+
 ## Status per acceptance check
 
 Green = its proof passed in the run above (or in CI). **Demo checklist** = the check is proved by a
@@ -61,7 +100,7 @@ manual run on the owner's laptop; that run is not recorded yet.
 
 | Status | Proof | Latest numbers |
 |---|---|---|
-| **green** (core subset) | `evals/run_ragas.py`; `tests/integration/test_concierge.py` | Core subset on Nemotron: citations 1.0, no-answer 1.0. Full 64-question set on Nemotron (15 Dec): no-answer **0.889**, below target (see Known limits) |
+| **green** (core subset) | `evals/run_ragas.py`; `tests/integration/test_concierge.py`; `tests/unit/test_citations.py` | Core subset on Nemotron: citations 1.0 (added by code since 16 Dec, run `f89c7b43`), no-answer 1.0. Full 64-question set on Nemotron (15 Dec): no-answer **0.889**, below target (see Known limits) |
 
 ### AC-05 Cross-tenant attempts return nothing (prompt, API, SQL)
 

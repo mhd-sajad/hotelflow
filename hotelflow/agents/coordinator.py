@@ -38,6 +38,7 @@ from hotelflow.agents.state import GuestDeps, GuestState
 from hotelflow.llm import tracing
 from hotelflow.llm.gateway import LLMError, fast_reasoning
 from hotelflow.llm.prompts import get_prompt
+from hotelflow.tools import readback
 
 MAX_TASKS = 3  # SPEC §5.3
 Agent = Literal["concierge", "reservation", "handoff", "smalltalk"]
@@ -304,7 +305,7 @@ def condition_answer(state: GuestState, deps: GuestDeps, task: dict[str, Any]) -
 
 def skipped_reply(task: dict[str, Any], answer: str) -> str:
     """Code-built text for a task that did not run because of its condition."""
-    goal = str(task.get("goal") or "").rstrip(".")
+    goal = readback.hide_phones(str(task.get("goal") or "")).rstrip(".")
     condition = str(task.get("condition") or "").rstrip(".")
     if answer == "unknown":
         offer = (
@@ -390,7 +391,8 @@ def execute_plan(state: GuestState, runtime: Runtime[GuestDeps]) -> dict[str, An
             ):
                 # One booking request at a time (owner, 15 Dec): it starts after the confirm.
                 goal = str(task.get("message") or task.get("goal") or "")
-                r.update(status="deferred", reply=DEFERRED_REPLY.format(goal=goal.rstrip(".")))
+                shown = readback.hide_phones(goal).rstrip(".")  # the goal keeps the real phone
+                r.update(status="deferred", reply=DEFERRED_REPLY.format(goal=shown))
                 changed["deferred"] = {"status": "waiting", "goal": goal}
             if r.get("status") == "pending":
                 if task["agent"] == "smalltalk":

@@ -4,7 +4,7 @@
 # Bump `version` whenever the text changes, run `uv run python -m hotelflow.llm.prompts sync`,
 # and log the change in docs/decisions.md.
 name: reservation_phrase
-version: 1
+version: 2
 type: chat
 config:
   temperature: 0.2
@@ -19,6 +19,9 @@ messages:
       2. Keep lists as lists. Keep the final question if there is one.
       3. Never say something was booked, changed, extended or cancelled unless the draft says so.
       4. Message kind: {{kind}}. Keep it short.
+      5. This is a chat, not an email: no greeting line, and never end with a sign-off, closing
+         or signature ("Warm regards", "Best regards", "Sincerely", "<hotel> Team",
+         "Reservations Team").
       Return JSON only, matching the schema.
   - role: user
     content: |

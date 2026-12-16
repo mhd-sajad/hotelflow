@@ -62,11 +62,12 @@ def test_searches_docs_then_answers_with_section(sunrise, app_engine, hash_embed
     )
     answer = answer_question("Can I bring my dog?", deps)
 
-    assert answer.reply.endswith("(Section: Pets)")
+    # Citation by code (owner QA, 16 Dec): the inline one is replaced by a source line.
+    assert answer.reply == "No pets, but service dogs are welcome.\n\nSource: Pets"
     assert answer.tools_called == ["search_hotel_docs"]
     assert answer.contexts[0]["section_title"] == "Pets"
     assert answer.llm_calls == 2 and not answer.handoff
-    assert answer.prompt_version == "git-2"  # concierge v2: get_extras (Day 4)
+    assert answer.prompt_version == "git-3"  # concierge v3: no e-mail sign-offs (16 Dec)
 
     # System prompt: hotel name + hotel-local now (BR-51); tools offered; docs delimited.
     first = client.calls[0]
@@ -192,5 +193,5 @@ def test_turn_trace_has_agent_tool_retrieval_and_generation_spans(
         assert json.loads(attrs["langfuse.observation.metadata.hotel_id"]) == str(sunrise.id)
         assert json.loads(attrs["langfuse.observation.metadata.conversation_id"]) == str(conv)
     gen = by_name["llm.concierge"]
-    assert json.loads(gen["langfuse.observation.metadata.prompt_version"]) == "git-2"
+    assert json.loads(gen["langfuse.observation.metadata.prompt_version"]) == "git-3"
     assert gen["langfuse.observation.model.name"] == "fake"
