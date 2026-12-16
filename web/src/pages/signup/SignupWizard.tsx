@@ -21,6 +21,8 @@ import { Button } from '@/components/ui/button'
 import { buttonVariants } from '@/components/ui/button-variants'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Empty, ErrorBox, Loading } from '@/components/ui/feedback'
+import { Skeleton, SkeletonText } from '@/components/ui/skeleton'
+import { StickyHeader } from '@/components/ui/sticky-header'
 import { Field, Input, Select, Switch } from '@/components/ui/form'
 import { useAuth } from '@/lib/auth'
 import { slugify } from '@/lib/slug'
@@ -31,6 +33,9 @@ import { ChatPanel } from '@/pages/guest/ChatPanel'
 import { saveRoomType } from '@/pages/manager/saveRoomType'
 
 const STEPS = ['Account', 'Hotel', 'Times', 'Room types', 'Rooms', 'Extras', 'Cancellation', 'Policy PDF', 'Test chat', 'Live']
+
+/** CSS entrance for each new step (index.css `hf-pop-in`, 250 ms; off with reduced motion; visible if it never runs). */
+const ENTER = 'motion-safe:animate-[hf-pop-in_var(--dur-slow)_var(--ease-out)_both]'
 
 const TIMEZONES = ['Asia/Kolkata', 'Asia/Dubai', 'Asia/Singapore', 'Asia/Kathmandu', 'Asia/Colombo', 'Europe/London', 'Europe/Berlin', 'America/New_York', 'UTC']
 
@@ -47,7 +52,7 @@ export function SignupWizard() {
   return (
     <div className="min-h-dvh bg-bg">
       <MockBanner />
-      <header className="mx-auto flex max-w-4xl items-center justify-between p-4">
+      <StickyHeader className="mx-auto flex max-w-4xl items-center justify-between gap-3 px-4 py-3">
         <Link to="/" className="font-display text-xl font-semibold">
           HotelFlow
         </Link>
@@ -59,22 +64,37 @@ export function SignupWizard() {
           )}
           <ThemeToggle />
         </div>
-      </header>
-      <main className="mx-auto max-w-4xl px-4 pb-16">
-        <ol className="mb-6 flex flex-wrap gap-1 text-xs" aria-label="Setup steps">
-          {STEPS.map((s, i) => (
-            <li
-              key={s}
-              aria-current={step === i + 1 ? 'step' : undefined}
-              className={cn(
-                'flex items-center gap-1 rounded-full px-2.5 py-1',
-                step === i + 1 ? 'bg-primary text-on-primary' : step > i + 1 ? 'bg-primary-soft text-accent-ink' : 'bg-surface-2 text-muted',
-              )}
-            >
-              {step > i + 1 ? <Check className="size-3" /> : <span>{i + 1}</span>} {s}
-            </li>
-          ))}
-        </ol>
+      </StickyHeader>
+      <main className="mx-auto max-w-4xl px-4 pt-2 pb-16">
+        <div className="mb-6">
+          <div className="flex items-baseline justify-between gap-3 text-sm">
+            <p className="font-medium">
+              Step <span className="num">{step}</span> of <span className="num">{STEPS.length}</span>: {STEPS[step - 1]}
+            </p>
+            <p className="text-muted sm:hidden">{step < STEPS.length ? `Next: ${STEPS[step]}` : 'All done'}</p>
+          </div>
+          <div aria-hidden="true" className="mt-2 h-1.5 overflow-hidden rounded-full bg-surface-2">
+            <div
+              className="h-full rounded-full bg-primary transition-[width] duration-[250ms] ease-out"
+              style={{ width: `${(step / STEPS.length) * 100}%` }}
+            />
+          </div>
+          <ol className="sr-only mt-4 flex-wrap gap-1 text-xs sm:not-sr-only sm:flex" aria-label="Setup steps">
+            {STEPS.map((s, i) => (
+              <li
+                key={s}
+                aria-current={step === i + 1 ? 'step' : undefined}
+                className={cn(
+                  'flex items-center gap-1 rounded-full px-2.5 py-1 transition-colors duration-200',
+                  step === i + 1 ? 'bg-primary text-on-primary' : step > i + 1 ? 'bg-primary-soft text-accent-ink' : 'bg-surface-2 text-muted',
+                )}
+              >
+                {step > i + 1 ? <Check className="size-3" aria-label="done" /> : <span className="num">{i + 1}</span>} {s}
+              </li>
+            ))}
+          </ol>
+        </div>
+        <div key={step} className={ENTER}>
         {!session && step === 1 && (
           <AccountStep
             value={account}
@@ -105,6 +125,7 @@ export function SignupWizard() {
           </StepCard>
         )}
         {session && !resume && step >= 3 && <SetupSteps step={step} session={session} go={go} />}
+        </div>
       </main>
     </div>
   )
@@ -122,9 +143,23 @@ function StepCard({ title, description, children }: { title: string; description
   )
 }
 
+function StepSkeleton() {
+  return (
+    <Card role="status" className="p-5">
+      <span className="sr-only">Loading…</span>
+      <Skeleton className="h-6 w-56" />
+      <SkeletonText lines={2} className="mt-3 max-w-md" />
+      <div className="mt-6 flex max-w-md flex-col gap-3">
+        <Skeleton className="h-10 w-full" />
+        <Skeleton className="h-10 w-full" />
+      </div>
+    </Card>
+  )
+}
+
 function Nav({ onBack, onNext, nextLabel = 'Next', disabled, busy }: { onBack?: () => void; onNext?: () => void; nextLabel?: string; disabled?: boolean; busy?: boolean }) {
   return (
-    <div className="mt-6 flex justify-between">
+    <div className="mt-6 flex items-center justify-between gap-3 border-t border-line pt-4">
       {onBack ? (
         <Button variant="ghost" onClick={onBack}>
           Back
@@ -244,7 +279,7 @@ function SetupSteps({ step, session, go }: { step: number; session: AuthSession;
   const settings = useAsync(() => api.getSettings(slug, token), [slug, token, step])
   const types = useAsync(() => api.listRoomTypes(slug, token), [slug, token, step])
 
-  if (!settings.data) return settings.error ? <ErrorBox error={settings.error} /> : <Loading />
+  if (!settings.data) return settings.error ? <ErrorBox error={settings.error} /> : <StepSkeleton />
   const s = settings.data
 
   switch (step) {
@@ -292,7 +327,7 @@ function RoomTypesStep({ slug, token, types, reload, go }: { slug: string; token
       {types && types.length > 0 && (
         <ul className="mb-4 divide-y divide-line rounded-lg border border-line">
           {types.map((t) => (
-            <li key={t.id} className="flex items-center justify-between p-3 text-sm">
+            <li key={t.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 p-3 text-sm">
               <span>
                 <span className="font-medium">{t.name}</span>, up to {t.capacity_adults} adults
                 {t.capacity_children ? `, ${t.capacity_children} children` : ''}
@@ -406,7 +441,7 @@ function ExtrasStep({ slug, token, go }: { slug: string; token: string; go: (n: 
       {extras.data && extras.data.length > 0 && (
         <ul className="mb-4 divide-y divide-line rounded-lg border border-line">
           {extras.data.map((e) => (
-            <li key={e.id} className="flex items-center justify-between gap-2 p-3 text-sm">
+            <li key={e.id} className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm">
               <span>
                 <span className="font-medium">{e.name}</span>, <span className="num">{formatInr(e.price)}</span> {UNIT_LABEL[e.unit].toLowerCase()}
               </span>
@@ -471,15 +506,24 @@ function LiveStep({ slug, token, listed }: { slug: string; token: string; listed
   }
   return (
     <StepCard title="You're live!" description="Guests can chat with your receptionist at this link right now.">
+      <p className="mb-5 flex items-center gap-3 rounded-lg bg-success-soft px-4 py-3 text-sm font-medium text-success-ink">
+        <span
+          aria-hidden="true"
+          className="inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-success text-on-success motion-safe:animate-[hf-pop-in_var(--dur-slow)_var(--ease-out)_120ms_both]"
+        >
+          <Check className="size-4" strokeWidth={3} />
+        </span>
+        Setup complete.
+      </p>
       <div className="flex flex-wrap items-center gap-6">
         <QrCode url={url} filename={`${slug}-qr.png`} />
-        <div className="flex flex-col gap-3 text-sm">
-          <code className="rounded bg-surface-2 px-2 py-1 text-base">{url}</code>
+        <div className="flex min-w-0 flex-col gap-3 text-sm">
+          <code className="rounded bg-surface-2 px-2 py-1 text-base break-all">{url}</code>
           <div className="flex items-center gap-2">
             <Switch checked={isListed} onChange={(v) => void toggle(v)} label="List on the HotelFlow homepage" /> List on the HotelFlow homepage
           </div>
           <ErrorBox error={error} />
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <a href={`/${slug}`} target="_blank" rel="noreferrer" className={buttonVariants({ variant: 'outline' })}>
               <ExternalLink /> Open guest page
             </a>
