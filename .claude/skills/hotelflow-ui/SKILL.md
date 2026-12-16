@@ -87,12 +87,36 @@ failure). `brass` is decorative and never carries meaning.
 - **Key rack** (`RoomGridPage.tsx`): a brass-bordered board, one rail per floor, one key tag per
   room. Every tag says its state **in words** (Free / Booked + guest name / Out of service);
   colour and border style (solid, red, dashed) only repeat it. Counts above the rack in a sentence.
+  Each tag also carries a status icon next to the word (check = free, person = booked, wrench =
+  out of service); colours cross-fade in 200 ms; a small swing on hover (motion-safe only). Room
+  detail opens in the shared `Sheet` (full width on phones); Esc closes it and focus returns to the tag.
 - **Room entries**: `RoomCard layout="entry"` (photo 16:10, Spectral name, price a night) in a
   spaced list; `layout="tile"` only for the small cards inside the chat. Room photos live in
   `web/public/rooms/` with credits in `LICENSES.md`; any new photo needs a free licence and a row there.
 - **Lists over card grids**: several similar items (hotels, room types, recent conversations,
   today's numbers) are rows in one bordered list or a `<dl>`, not a grid of identical cards.
-- **Homepage**: the hero is the live guest chat (`ChatPanel persist={false}`), not feature cards.
+  Exception (owner, 16 Dec): the **homepage hotels are cards** (two columns from 640 px; the whole
+  card opens the guest chat, the "Manager portal" link sits above it; hover from `cardInteractive`).
+- **Homepage**: the hero is still the live guest chat (`ChatPanel persist={false}`), not feature
+  cards; below it "What the desk does" (the `rooms/suite.jpg` photo with its credit shown under it,
+  plus three points that each describe a feature that exists), then the hotel cards.
+- **Guest chat**: typing dots only while a reply is pending (static with reduced motion); new
+  messages `fadeUp`, messages restored from localStorage static; guest message states Sending
+  (dimmed) and failed + Retry (same `client_message_id`); the connection line comes from
+  `pages/guest/connection.ts` ("Connected" / "Connection problem", never "Online" by default; busy
+  or rate-limit replies are message errors); a one-time success tick on a key card confirmed in
+  this session.
+- **Alert level** (`lib/labels.ts` `alertLevel`, `AlertLevelBadge` in `components/badges.tsx`):
+  icon + word + colour, never colour alone. Urgent (red octagon) = asked_for_human, frustrated,
+  agent_error; Needs action (brass circle) = unsupported_request, after_cutoff,
+  identity_check_failed, clarification_loop and **any unknown reason**; For information (neutral)
+  = hotel_full. Open alerts list urgent first.
+- **Manager navigation**: the selected menu item is solid `primary` with `on-primary` text (200 ms
+  colour transition). Sidebar from 1024 px; below that a `StickyHeader` top bar (hotel, open-alert
+  count, theme switch, menu button) with the menu in the shared `Sheet`. Bookings are cards with a
+  `<dl>` below 1024 px. Booking status `completed` reads "Checked out" (`bookingStatusText`).
+- **Signup**: "Step N of 10: Name" + a progress bar; on phones the step pills are `sr-only` and
+  "Next: …" is shown.
 - Buttons: `primary` (deep green with white text in light, brass with dark text in dark) for the one main action per view; `outline`/`ghost`
   for the rest. Quick-reply "Yes" is primary, other chips outline.
 
@@ -124,6 +148,12 @@ Use these instead of writing your own; only the UI base PR changes this folder, 
   `fadeIn`, `fadeUp`, `popIn`, `stagger()`. CSS twins: `--dur-fast`, `--dur`, `--dur-slow`,
   `--ease-out` in index.css. Nothing outside 180–250 ms.
 - Simple hovers and colour changes are CSS (`transition-*`, `duration-200`), not Motion.
+- On-load entrances (homepage hero, signup steps) are CSS:
+  `motion-safe:animate-[hf-pop-in_var(--dur-slow)_var(--ease-out)_both]` (keyframes with only a
+  `from`, so content stays visible if it never runs). Scroll reveal fails open (`useReveal`,
+  local to `Home.tsx`): a section is hidden only after mount, only when it starts below the fold
+  and motion is allowed, and a 6 s timeout shows it anyway. Move it to `components/ui/` if another
+  page needs it.
 - The reduced-motion rule in index.css cuts every CSS transition/animation; Motion follows the
   system setting through `MotionConfig`.
 - Theme switch: `lib/theme.ts` adds `.theme-switching` to `<html>` for 300 ms (colours cross-fade);

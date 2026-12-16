@@ -73,6 +73,40 @@ of every case is now also checked for e-mail sign-offs and a full phone number.
   concierge with no alert; "Penthouse" gets the room-type list, then the Deluxe is booked; the
   read-back says "phone ending 3210"; the repeated "yes" in `double_yes` is not the greeting.
 
+## Final route check after the UI refinement (16 Dec 2026, real API on NIM)
+
+UI refinement step 3, after PRs 34–37 merged (`main` at `9996c9d`). Real API, real Postgres 16 +
+pgvector, real e5 embeddings, `LLM_PROVIDERS=nim:nvidia/nemotron-3.5-super-vl-120b-a12b`
+(fallback off, Groq key removed from the environment, so Groq was never called). Started with
+`INFRA=none scripts/demo.sh start` + `scripts/demo.sh reset` (pre-flight OK) in the cloud
+sandbox; Vite in `http` mode. Driven by Playwright at 1280, 768 and 375 px in light and dark.
+Not in this run: Langfuse and MLflow (no Docker in the sandbox, tracing off) and the
+prompt-injection classifier (`INJECTION_CLASSIFIER=off`; it is monitor-only and never changes a
+reply). Those stay on the laptop rehearsal (AC-09).
+
+| Check | Size, theme | Result |
+|---|---|---|
+| Book + "yes" (breakfast question + Deluxe this weekend with breakfast, Asha Rao) | 1280 light | **Pass.** One reply: breakfast 7:00–10:30 am with `Source: Breakfast`, and the read-back (18–20 Dec, phone ending 3210, ₹7,000 + ₹1,800 = ₹8,800). "Yes" → key card HF-253066, ₹8,800 |
+| Room turns red live | manager grid 1280 dark, night of 18 Dec | **Pass.** Without a reload: "8 free, 6 booked" → "7 free, 7 booked", room 101 "Booked, Asha Rao" |
+| Two rooms (BR-17) | 375 dark | **Pass.** "One room each" explanation + first read-back; "yes" → HF-536406 + second read-back in the same reply; "yes" → HF-278635 |
+| Change dates (reference + phone) | 768 light | **Pass.** HF-253066 moved to 22–24 Dec, read-back with "was ₹8,800", "yes" → "Booking changed" key card |
+| Cancel before cutoff | 375 light | **Pass.** HF-536406: read-back with "Free cancellation until Thu 17 Dec 12:00", "yes" → "Booking cancelled" card |
+| Policy questions with source | 768 dark | **Pass.** Breakfast → `Source: Breakfast`; PAN as ID → no, `Source: ID Required at Check-in`; parking → `Source: Parking` |
+| Hand-off alert with level | guest 375 light (Lakeview), Alerts 768 light | **Pass.** "Can I bring my cat?" → not covered, offers the manager; "speak to a human" → hand-off + phone; alert appears live (Open 0 → 1) as **Urgent**, "Asked for human"; Lakeview dashboard (375 dark) shows it with Urgent and the call-back number |
+| Sign-up with PDF upload | 375 light and 1280 dark | **Pass** both. All 10 steps: account, hotel, times, room type, rooms 101–103, extras skipped, cutoff, `sunrise-inn-policies.pdf` uploaded (v1 live), test chat ("What time is breakfast?" → answer + `Source: Breakfast`), "You're live!". About 2.5 min each |
+| Documents | every size and theme | **Pass.** Sunrise documents page loads; the new hotel shows its PDF v1 live after upload |
+| Manager agent | 1280 light | **Pass.** Friday: "7 of 14 rooms booked, 50%"; open alerts: none (correct for Sunrise); price change refused, points to Rooms & prices |
+| Conversation summary (BR-42) | 1280 light | **Pass.** After New chat, within a minute: badge Info, "Asked about parking availability", actions from the tool log |
+| Manager pages (dashboard, rooms, bookings, conversations, alerts, rooms & prices, documents, settings, agent) | 1280, 768, 375 × light, dark | **Pass.** No sideways scroll on any page (36 page views), no console errors |
+| Room side panel | 1280, 768, 375 × light, dark | **Pass.** Booked tag opens the panel (448 px; full width at 375) with reference, masked phone, stay, total, "Open in bookings"; Esc closes it and focus returns to "Room 101: Booked, Asha Rao" |
+| Phone/tablet menu | 768, 375 × light, dark | **Pass.** Menu opens in the side panel; picking Alerts navigates and closes it. Sidebar at 1280 |
+| "Checked out" label | bookings 1280 light | **Pass.** Status filter offers "Checked out"; it lists 79 finished stays, each with the badge "Checked out" (stored value `completed`) |
+| Housekeeping | 1280, 768, 375 × light, dark | **Pass.** "Housekeeping today", no prices, no full phone numbers, no sideways scroll; the housekeeping login opening `/manager` is sent back to `/housekeeping` |
+| Home, guest pages, signup | 1280, 768, 375 × light, dark | **Pass.** No sideways scroll; after scrolling no element is left at opacity 0 |
+| Theme switch | every size | **Pass.** The switch flips the theme on home and it carries to the guest page; in the manager portal the choice survives a reload |
+
+Nothing failed, so no code was changed. Screenshots: project files `web-ui/final-check/`.
+
 ## Status per acceptance check
 
 Green = its proof passed in the run above (or in CI). **Demo checklist** = the check is proved by a
