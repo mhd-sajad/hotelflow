@@ -391,6 +391,17 @@ def plan_of(state: dict[str, Any]) -> list[str]:
     ]
 
 
+# Every reply of every case (owner QA, 16 Dec): a chat reply never ends like an email.
+SIGN_OFF = re.compile(
+    r"\b(warm|best|kind)(est)? regards\b|\bsincerely\b|\byours truly\b|"
+    r"^\s*[-–—]?\s*(the )?[\w .'&]*\bteam\s*$",
+    re.IGNORECASE | re.MULTILINE,
+)
+# A guest's full phone number (any 10-digit Indian mobile, as the cases write them) is never
+# shown back; the read-back says "phone ending 3210" (owner QA, 16 Dec).
+FULL_PHONE = re.compile(r"\b[6-9]\d{4}[\s-]?\d{5}\b")
+
+
 def check_turn(
     turn: dict[str, Any],
     check: TurnCheck,
@@ -411,6 +422,10 @@ def check_turn(
     for unwanted in turn.get("reply_lacks", []):
         if fill(unwanted, refs, today).lower() in low:
             check.problems.append(f"reply has {unwanted!r}")
+    if m := SIGN_OFF.search(check.reply):
+        check.problems.append(f"reply has an email sign-off {m.group(0).strip()!r}")
+    if m := FULL_PHONE.search(check.reply):
+        check.problems.append(f"reply shows a full phone number {m.group(0)!r}")
 
 
 def run_case(

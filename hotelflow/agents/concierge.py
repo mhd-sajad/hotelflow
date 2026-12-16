@@ -10,6 +10,8 @@ call, or ``MAX_TOOL_ROUNDS`` is reached (then one last call without tools).
 * The system prompt carries the hotel's local date/time (BR-51); times and the cancellation
   cutoff come from ``get_hotel_rules`` (database), not the PDF.
 * Retrieved passages are collected in ``retrieved`` so evals can score the exact contexts.
+* Citations are added by code (``agents/citations.py``): the final answer ends with
+  ``Source: <section>`` for the document passages it used (owner QA, 16 Dec).
 * LLM failures or a spent call budget give a safe reply and set ``handoff`` (BR-40, Day 3).
 
 Day 4 mounts this subgraph in the guest graph, where the coordinator sends it tasks (SPEC §5.3).
@@ -27,6 +29,7 @@ from langgraph.graph import START, StateGraph
 from langgraph.runtime import Runtime
 from sqlalchemy import Engine, select
 
+from hotelflow.agents.citations import with_sources
 from hotelflow.db.models import Hotel
 from hotelflow.db.session import tenant_session
 from hotelflow.llm import tracing
@@ -122,7 +125,11 @@ def concierge_agent(state: ConciergeState, runtime: Runtime[ConciergeDeps]) -> d
         "prompt_version": prompt.version,
     }
     if not message.get("tool_calls"):
-        update["reply"] = message["content"].strip() or FALLBACK_REPLY
+        content = message["content"].strip()
+        # Citations by code (owner QA, 16 Dec): the sections of the passages the answer used.
+        update["reply"] = (
+            with_sources(content, state.get("retrieved") or []) if content else FALLBACK_REPLY
+        )
     return update
 
 

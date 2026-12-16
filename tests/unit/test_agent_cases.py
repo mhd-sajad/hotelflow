@@ -197,3 +197,22 @@ def test_multi_intent_cases_cover_the_owner_list() -> None:
         "multi_two_booking_requests", "multi_two_rooms", "multi_two_rooms_second_sold_out",
         "multi_two_rooms_decline_second", "multi_handoff_mid_plan", "book_expired_pending_action",
     } <= ids  # fmt: skip
+
+
+# Owner QA, 16 Dec: every reply is checked for e-mail sign-offs and full phone numbers.
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "Check-in is from 14:00.\n\nWarm regards,\nSunrise Inn Reservations Team",
+        "See you soon. Best regards",
+        "Thanks!\n— The Sunrise Inn Team",
+    ],
+)
+def test_eval_flags_email_sign_offs(reply: str) -> None:
+    assert runner.SIGN_OFF.search(reply)
+
+
+def test_eval_does_not_flag_normal_replies() -> None:
+    ok = "Our team can arrange airport pickup for ₹1,200.00. Phone ending 3210."
+    assert not runner.SIGN_OFF.search(ok) and not runner.FULL_PHONE.search(ok)
+    assert runner.FULL_PHONE.search("Guest: Asha Rao, phone 98765 43210")

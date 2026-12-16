@@ -379,4 +379,31 @@ def test_phrasing_keeps_facts_or_falls_back(guest, monkeypatch) -> None:  # type
     g.llm.push("Phrased", {"message": "Lovely! Deluxe this weekend, all set to go?"})  # facts lost
     t1 = _book_turn(g)
     assert "₹8,800.00" in t1.reply and "Fri 8 Jan 2027" in t1.reply  # code-built text kept
-    assert t1.state["prompt_versions"]["reservation_phrase"] == "git-1"
+    assert t1.state["prompt_versions"]["reservation_phrase"] == "git-2"
+
+
+# --------------------------------------------------------------------------- owner QA, 16 Dec
+
+
+def test_unknown_room_type_is_named_and_the_hotels_types_listed(guest, app_engine) -> None:  # type: ignore[no-untyped-def]
+    g = guest()
+    g.llm.push("Classification", {"task": "book", "language": "en"})
+    g.llm.push("ExtractedDetails", {**BOOK_ALL, "room_type": "Penthouse", "extras": []})
+    t1 = g.say("Book a Penthouse this weekend for 2, Asha Rao, 98765 43210")
+    assert t1.path == [
+        *START,
+        "classify_task",
+        "extract_details",
+        "check_missing",
+        "ask_for_details",
+        *END,
+    ]
+    assert 'we don\'t have a "Penthouse" room type' in t1.reply
+    assert "- Deluxe: ₹" in t1.reply and "- Suite: ₹" in t1.reply
+    assert "unknown_room_type" not in t1.state["draft"]  # said once
+
+    g.llm.push("ExtractedDetails", {"room_type": "deluxe room"})
+    t2 = g.say("The Deluxe then")
+    assert t2.awaiting_confirmation and "Deluxe room" in t2.reply
+    assert "phone ending 3210" in t2.reply and "98765" not in t2.reply  # owner QA: last 4 only
+    assert _bookings(app_engine, g.hotel) == []

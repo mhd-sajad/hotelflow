@@ -65,6 +65,35 @@ def test_br40_signals(text: str, signal: str) -> None:
     assert check.ok and signal in check.signals
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Can I check out late?",
+        "Is late checkout possible?",
+        "Do you allow early check-in?",
+        "What is your late check-out policy?",
+        "How much does early check in cost?",
+    ],
+)
+def test_br52_policy_question_is_not_a_handoff_signal(text: str) -> None:
+    """Owner QA, 16 Dec: policy questions go to the concierge, not to the manager."""
+    check = check_input(text, classifier=None)
+    assert check.ok and not check.signals
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Can I get an early check-in at 7 am tomorrow?",
+        "Please arrange a late checkout for HF-123456",
+        "I need to check out late on Sunday, at 3 pm",
+    ],
+)
+def test_br52_request_to_arrange_is_a_handoff_signal(text: str) -> None:
+    check = check_input(text, classifier=None)
+    assert "unsupported_request" in check.signals
+
+
 LOG_BOOKED = [{"tool": "create_booking", "ok": True}]
 
 
