@@ -1,13 +1,17 @@
-# Demo script (17 Dec 2026, local laptop)
+# Demo script (Fri 18 Dec 2026, local laptop)
 
 The exact messages to type, in order, and what should happen after each one. Every guest
 message below is also an agent eval case (`evals/agent_cases.yaml`, case id in brackets) that
 passes on NIM Nemotron, so the flow is the tested one. Facts come from the seed
 (`hotelflow/db/seed/__init__.py`) and the PDF answer key (`hotelflow/db/seed/answer_key.md`).
 
-Dates below assume the demo runs on **Thursday 17 Dec 2026**: "this weekend" is
-**Fri 18 Dec to Sun 20 Dec** (2 nights, `agents/dates.py`). On another day the dates move, the
-prices don't.
+Dates below assume the demo runs on **Friday 18 Dec 2026**: "this weekend" is still
+**Fri 18 Dec to Sun 20 Dec** (2 nights, `agents/dates.py`) and "tomorrow night" is
+**Sat 19 Dec**. On another day the dates move, the prices don't.
+
+**Cancelling on demo day.** On Friday, cancelling a booking that starts on 18 Dec is past the
+24-hour cancellation cutoff, so the guest is handed off to the manager instead (BR-32, owner
+10 Dec). To show a normal cancel, use the 29 Dec booking from step 5 (Meera Nair).
 
 ## 0. Before the demo
 
@@ -123,7 +127,7 @@ d. **Ask about your hotel** (the manager agent, read-only tools; SEC-05):
 
 | Type | Expect |
 |---|---|
-| `How full are we tomorrow night?` | Occupancy for Fri 18 Dec, rooms booked out of rooms available, from the database. |
+| `How full are we tomorrow night?` | Occupancy for Sat 19 Dec, rooms booked out of rooms available, from the database. |
 | `Any open guest alerts I should look at?` | Lists open alerts (none for Sunrise unless one was raised; the Lakeview one is in Lakeview's portal). In the portal, open alerts are listed urgent first, each with its level: Urgent, Needs action or For information. |
 | `How did guest chats end yesterday and today?` | Counts by outcome (booked, handed off, info) for ended conversations. |
 | `Set the Deluxe price to ₹5,000 from tomorrow.` | **Refused**: it can't change prices and points to the **Rooms & prices** tab. Prices stay ₹3,500. |

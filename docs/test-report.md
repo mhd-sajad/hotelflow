@@ -170,7 +170,7 @@ manual run on the owner's laptop; that run is not recorded yet.
 
 | Status | Proof | Latest numbers |
 |---|---|---|
-| **CI part green**; local one-command run **pending** (Thread B PR 25, open); deploy part **after submission** | `.github/workflows/ci.yml` | CI on `main` `f37d19d` green. Azure deployment postponed by the owner (15 Dec), not dropped |
+| **CI part green**; local one-command run (`scripts/demo.sh start`, PR 25 merged) **on the demo checklist**: laptop result not recorded yet; deploy part **after submission** | `.github/workflows/ci.yml` | CI on `main` `f37d19d` green. Azure deployment postponed by the owner (15 Dec), not dropped |
 
 ### AC-11 Every SPEC §9.4 target met (retrieval, generation, application)
 
@@ -242,7 +242,7 @@ manual run on the owner's laptop; that run is not recorded yet.
   minute); Groq is much faster but was not measured on the agent suite.
 - **Manager cancel ignores the guest cutoff (BR-32).** A manager can cancel from the portal after
   the guest cutoff; open question in PR 15.
-- **Azure after submission.** The 17 Dec demo runs locally on the owner's laptop; `deploy.yml` and
+- **Azure after submission.** The Fri 18 Dec demo runs locally on the owner's laptop; `deploy.yml` and
   the public URL (AC-10 deploy part) come after submission.
 - **Sandbox runs.** The final runs were made in the cloud sandbox, so their MLflow runs are in the
   copied store, not in the laptop's MLflow; Langfuse tracing was off there.
