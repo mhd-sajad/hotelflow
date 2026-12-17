@@ -158,19 +158,19 @@ manual run on the owner's laptop; that run is not recorded yet.
 
 | Status | Proof | Latest numbers |
 |---|---|---|
-| **demo checklist: timed run pending** | API part: `tests/integration/test_api_guest.py::test_ac08_signup_creates_unlisted_hotel_and_manager_and_logs_in` | The timed manual run on the laptop is not recorded yet |
+| **green (demo checklist)** | API part: `tests/integration/test_api_guest.py::test_ac08_signup_creates_unlisted_hotel_and_manager_and_logs_in`; timed manual run on the owner's laptop (17 Dec) | Sign-up to working chat took 3.9 minutes, with a PDF upload. The test answer named its source (Breakfast) |
 
 ### AC-09 Langfuse traces with prompt version; ≥ 3 MLflow experiments with eval metrics
 
 | Status | Proof | Latest numbers |
 |---|---|---|
-| **MLflow part green; Langfuse part on the demo checklist** | MLflow experiments `hotelflow-agents`, `hotelflow-rag`, `hotelflow-manager`, `hotelflow-guards` | 4 experiments with metrics, final runs tagged `final=true`. Langfuse was off in the sandbox (`LANGFUSE_TRACING_ENABLED=false`), so traces must be shown on the laptop |
+| **green (demo checklist)** | MLflow experiments `hotelflow-agents`, `hotelflow-rag`, `hotelflow-manager`, `hotelflow-guards`; Langfuse traces on the owner's laptop (17 Dec) | 4 experiments with metrics, final runs tagged `final=true`. Laptop run (17 Dec): Langfuse trace with prompt version seen: yes (manager v3, reservation_phrase v7). MLflow experiments seen: hotelflow-rag, hotelflow-agents, hotelflow-manager, hotelflow-guards |
 
 ### AC-10 CI on every push; one local command serves both demo hotels (Azure after submission)
 
 | Status | Proof | Latest numbers |
 |---|---|---|
-| **CI part green**; local one-command run (`scripts/demo.sh start`, PR 25 merged) **on the demo checklist**: laptop result not recorded yet; deploy part **after submission** | `.github/workflows/ci.yml` | CI on `main` `f37d19d` green. Azure deployment postponed by the owner (15 Dec), not dropped |
+| **CI part green**; local one-command run **green** (`scripts/demo.sh start`, PR 25 merged); deploy part **after submission** | `.github/workflows/ci.yml`; `scripts/demo.sh start` on the owner's laptop (17 Dec) | CI on `main` `f37d19d` green. Laptop run (17 Dec): `scripts/demo.sh start` worked: yes. Azure deployment postponed by the owner (15 Dec), not dropped |
 
 ### AC-11 Every SPEC §9.4 target met (retrieval, generation, application)
 
