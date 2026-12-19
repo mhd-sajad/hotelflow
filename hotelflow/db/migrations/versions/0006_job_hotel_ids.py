@@ -18,6 +18,8 @@ from collections.abc import Sequence
 
 from alembic import op
 
+from hotelflow.db.roles import give_to_role_sql
+
 revision: str = "0006_job_hotel_ids"
 down_revision: str | None = "0005_api_lookups"
 branch_labels: str | Sequence[str] | None = None
@@ -25,6 +27,10 @@ depends_on: str | Sequence[str] | None = None
 
 APP_ROLE = "hotelflow_app"
 LOOKUP_ROLE = "hotelflow_lookup"
+
+OWNER_SQL = f"ALTER FUNCTION public.hotelflow_hotel_ids() OWNER TO {LOOKUP_ROLE};"
+
+OWNER_SQL = f"ALTER FUNCTION public.hotelflow_hotel_ids() OWNER TO {LOOKUP_ROLE};"
 
 UPGRADE_SQL = f"""
 CREATE FUNCTION public.hotelflow_hotel_ids()
@@ -34,9 +40,10 @@ SET search_path = pg_catalog, pg_temp
 AS $fn$
     SELECT h.id FROM public.hotels h ORDER BY h.id
 $fn$;
-ALTER FUNCTION public.hotelflow_hotel_ids() OWNER TO {LOOKUP_ROLE};
+-- Grants first: after the owner changes, only the new owner (or a superuser) can change them.
 REVOKE ALL ON FUNCTION public.hotelflow_hotel_ids() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.hotelflow_hotel_ids() TO {APP_ROLE};
+{give_to_role_sql(LOOKUP_ROLE, OWNER_SQL)}
 """
 
 DOWNGRADE_SQL = "DROP FUNCTION IF EXISTS public.hotelflow_hotel_ids();"

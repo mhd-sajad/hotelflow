@@ -13,6 +13,8 @@ from collections.abc import Sequence
 
 from alembic import op
 
+from hotelflow.db.roles import ensure_safe_role_sql
+
 revision: str = "0001_p1_schema"
 down_revision: str | None = None
 branch_labels: str | Sequence[str] | None = None
@@ -266,7 +268,7 @@ BEGIN
 END
 $$;
 -- SEC-04: never superuser, never BYPASSRLS. LOGIN/password are set by migrations/env.py.
-ALTER ROLE {APP_ROLE} NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION;
+{ensure_safe_role_sql(APP_ROLE)}
 GRANT USAGE ON SCHEMA public TO {APP_ROLE};
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 """

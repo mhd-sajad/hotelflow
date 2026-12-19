@@ -15,9 +15,10 @@ from decimal import Decimal
 import pytest
 from psycopg import errors as pg_errors
 from sqlalchemy import Engine, create_engine, text
+from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError
 
-from hotelflow.db.config import APP_ROLE, app_database_url
+from hotelflow.db.config import APP_ROLE, app_database_url, owner_database_url
 from hotelflow.db.models import (
     Alert,
     AuditLog,
@@ -381,12 +382,16 @@ def test_br70_app_role_cannot_delete_extras(app_engine: Engine, two_hotels) -> N
         "ALTER TABLE bookings DISABLE ROW LEVEL SECURITY",
         "ALTER TABLE bookings NO FORCE ROW LEVEL SECURITY",
         "DROP POLICY tenant_isolation ON bookings",
-        "SET ROLE hotelflow",
+        "SET ROLE {owner}",  # the migration owner (hotelflow locally, the admin on Azure)
+        "SET ROLE hotelflow_lookup",
         "CREATE TABLE leak AS SELECT * FROM bookings",
         "CREATE FUNCTION leak() RETURNS int LANGUAGE sql SECURITY DEFINER AS 'SELECT 1'",
     ],
 )
 def test_ac05_app_role_cannot_switch_off_rls(app_engine: Engine, stmt: str) -> None:
+    owner = make_url(owner_database_url()).username or "hotelflow"
+    stmt = stmt.format(owner=owner)
+
     def run() -> None:
         with app_engine.connect() as c, c.begin():
             c.execute(text(stmt))

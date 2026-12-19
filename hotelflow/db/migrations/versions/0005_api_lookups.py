@@ -31,6 +31,8 @@ from collections.abc import Sequence
 
 from alembic import op
 
+from hotelflow.db.roles import ensure_safe_role_sql, give_to_role_sql
+
 revision: str = "0005_api_lookups"
 down_revision: str | None = "0004_sessions_idempotency"
 branch_labels: str | Sequence[str] | None = None
@@ -41,6 +43,12 @@ LOOKUP_ROLE = "hotelflow_lookup"
 LIVE_CHANNEL = "hotelflow_live"
 LIVE_TABLES = ("bookings", "alerts", "documents", "conversations")
 
+OWNER_SQL = f"""
+ALTER FUNCTION public.hotelflow_hotel_by_slug(text) OWNER TO {LOOKUP_ROLE};
+ALTER FUNCTION public.hotelflow_user_for_login(text) OWNER TO {LOOKUP_ROLE};
+ALTER FUNCTION public.hotelflow_listed_hotels() OWNER TO {LOOKUP_ROLE};
+"""
+
 UPGRADE_SQL = f"""
 DO $$
 BEGIN
@@ -49,7 +57,8 @@ BEGIN
     END IF;
 END
 $$;
-ALTER ROLE {LOOKUP_ROLE} NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION;
+ALTER ROLE {LOOKUP_ROLE} NOLOGIN;
+{ensure_safe_role_sql(LOOKUP_ROLE)}
 GRANT USAGE ON SCHEMA public TO {LOOKUP_ROLE};
 -- Only the columns the three functions return or match on.
 GRANT SELECT (id, slug, name, listed) ON public.hotels TO {LOOKUP_ROLE};
@@ -86,15 +95,14 @@ AS $fn$
     SELECT h.slug, h.name FROM public.hotels h WHERE h.listed ORDER BY h.name
 $fn$;
 
-ALTER FUNCTION public.hotelflow_hotel_by_slug(text) OWNER TO {LOOKUP_ROLE};
-ALTER FUNCTION public.hotelflow_user_for_login(text) OWNER TO {LOOKUP_ROLE};
-ALTER FUNCTION public.hotelflow_listed_hotels() OWNER TO {LOOKUP_ROLE};
+-- Grants first: after the owner changes, only the new owner (or a superuser) can change them.
 REVOKE ALL ON FUNCTION public.hotelflow_hotel_by_slug(text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.hotelflow_user_for_login(text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.hotelflow_listed_hotels() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.hotelflow_hotel_by_slug(text) TO {APP_ROLE};
 GRANT EXECUTE ON FUNCTION public.hotelflow_user_for_login(text) TO {APP_ROLE};
 GRANT EXECUTE ON FUNCTION public.hotelflow_listed_hotels() TO {APP_ROLE};
+{give_to_role_sql(LOOKUP_ROLE, OWNER_SQL)}
 
 -- Live notifications (ids only; the API re-reads the row under RLS).
 CREATE FUNCTION public.hotelflow_notify_live() RETURNS trigger
