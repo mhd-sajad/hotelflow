@@ -2,7 +2,7 @@
 
 Working rules for the coding agent. Read this first, every session.
 
-> v1.19, 16 Dec 2026. Matches SPEC.md v2.14. Submission is **Fri 18 Dec**.
+> v1.20, 19 Dec 2026. Matches SPEC.md v2.15. Submitted Fri 18 Dec; hosting session in progress (`docs/deployment.md`).
 
 ## 1. Source of truth
 
@@ -28,12 +28,12 @@ Working rules for the coding agent. Read this first, every session.
 | LLM | One OpenAI-compatible gateway `llm/gateway.py`; ordered `LLM_PROVIDERS` (Groq `gpt-oss-120b` → NIM Nemotron 3.5 Super on 429/quota only), throttled per provider; evals use one provider (`EVAL_*`, `JUDGE_*`), no fallback |
 | Embeddings | `intfloat/multilingual-e5-small` (384-d) via sentence-transformers; prefix `passage:` / `query:` |
 | DB | PostgreSQL 16 + pgvector + btree_gist, row-level security |
-| LLMOps | Langfuse (self-hosted; traces, prompt management, scores), MLflow (experiments) |
+| LLMOps | Langfuse (self-hosted locally, Langfuse Cloud EU in the Azure deployment; traces, prompt management, scores), MLflow (experiments, local) |
 | Evals | Ragas, pytest, code-checked agent cases (`evals/run_agent_evals.py`); DeepEval only in an isolated env (`uv run --no-project --with deepeval …`), never in `uv.lock` |
 | Guardrails | Rule-based guards in `hotelflow/guards/` + Pydantic; local prompt-injection classifier `guards/injection.py` (ProtectAI DeBERTa via `transformers`; monitor-only by default: flagged turns are traced and tagged, only the rules refuse; `INJECTION_MODE=block` to refuse). Guardrails AI is not used (needs `openai<3`) |
 | Scheduler | APScheduler |
 | Frontend | React + Vite + TypeScript, Tailwind, shadcn/ui |
-| Infra | Docker Compose (api, web, db, langfuse, mlflow), GitHub Actions; Azure **after submission** (owner, 15 Dec) |
+| Infra | Docker Compose (api, web, db, langfuse, mlflow), GitHub Actions; Azure after submission (owner, 19 Dec): Container Apps (consumption) + PostgreSQL Flexible Server B1MS + Blob, images on GHCR, Bicep in `infra/azure/`, OIDC deploy; keep inside the ₹1,000/month budget (see `docs/deployment.md`) |
 
 Pin exact versions in `pyproject.toml` / `package.json`. Before adding a dependency, check its current docs (APIs for LangGraph, Langfuse, Guardrails AI and Ragas change often). Don't add libraries outside this table without a decision-log entry.
 
@@ -153,7 +153,7 @@ Eval gates in CI: the targets in SPEC §9.4 (all three levels), plus coverage ju
 | 5 | Tue 15 Dec | Coordinator, responder, summaries, manager agent, API: AC-05 (API part), AC-07, AC-14, AC-11 (agent part) |
 | 6 | Wed 16 Dec | Web, signup wizard, experiments, CI gates, local demo (one command, seed, demo script, Groq switch); Docker images only if time is left: AC-08, AC-09, AC-10 (CI part), AC-12, AC-13 |
 | 7 | Thu 17 – Fri 18 Dec | Presentation-only web UI refinement (owner 16 Dec: UI base PR → 3 parallel page PRs → docs + final check on NIM); all P1 ACs green; test report, code map, demo backup; submission Fri 18 Dec |
-| After | after 18 Dec | Hosting session: Docker images, Azure deployment, public URL: AC-10 (deploy part) |
+| After | from 19 Dec | Hosting session, one PR each (owner, 19 Dec; step 1 approved before step 2): design `docs/deployment.md` → cloud-ready code → Bicep + what-if → `deploy.yml` (OIDC) → runbook + test report: AC-10 (deploy part) |
 
 Day 3 and Day 4 also carry the schema migrations and the code-comment updates listed under SPEC §17.2.
 
