@@ -56,7 +56,7 @@ def test_br42_summary_job_runs_once_without_torch_or_models(  # type: ignore[no-
         "LANGFUSE_PUBLIC_KEY": "",
         "LANGFUSE_SECRET_KEY": "",
     }
-    run = subprocess.run(
+    run = subprocess.run(  # noqa: S603 - our own fixed script
         [sys.executable, "-c", SCRIPT],
         cwd=ROOT,
         env=env,

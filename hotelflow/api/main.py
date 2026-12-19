@@ -14,6 +14,7 @@ from fastapi import FastAPI, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
+from starlette.concurrency import run_in_threadpool
 
 from hotelflow import __version__
 from hotelflow.api import errors, media
@@ -34,7 +35,12 @@ from hotelflow.api.settings import get_settings
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    """Start the live-update listener (``api/live.py``) unless ``LIVE_UPDATES=false``."""
+    """Load the two models first when ``PRELOAD_MODELS=true`` (the API image), then start the
+    live-update listener (``api/live.py``) unless ``LIVE_UPDATES=false``."""
+    if os.environ.get("PRELOAD_MODELS", "false").lower() in {"1", "true", "yes"}:
+        from hotelflow.model_files import preload
+
+        await run_in_threadpool(preload)
     hub = None
     if os.environ.get("LIVE_UPDATES", "true").lower() not in {"0", "false", "no"}:
         engine = app.dependency_overrides.get(get_engine, get_engine)()

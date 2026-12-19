@@ -1,15 +1,15 @@
 # syntax=docker/dockerfile:1.7
-# HotelFlow API image (FastAPI + uvicorn). For the hosting session after submission; the
-# 17 Dec demo runs from scripts/demo.sh, not from this image.
+# HotelFlow API image (FastAPI + uvicorn), deployed to Azure Container Apps (docs/deployment.md).
 #
 #   docker build -t hotelflow-api .
-#   docker run --env-file .env -p 8000:8000 -v hf-models:/models hotelflow-api
+#   docker run --env-file .env -p 8000:8000 hotelflow-api
 #
 # No .env and no keys are baked in: every setting comes from environment variables at run time.
-# The e5 embedder and the injection classifier are NOT in the image: the first start downloads
-# them into the /models volume (HF_HOME), later starts reuse it.
-# The same image runs the BR-42 job (`python -m hotelflow.jobs`) and migrations
-# (`alembic upgrade head`, with MIGRATION_DATABASE_URL) as a different command.
+# The e5 embedder and the injection classifier ARE in the image, at the pinned revisions of
+# hotelflow/model_files.py (owner, 19 Dec): the container runs with HF_HUB_OFFLINE=1 and never
+# reaches Hugging Face; the API loads both at start (PRELOAD_MODELS=true).
+# The same image runs the BR-42 job (`python -m hotelflow.jobs --once`, no models loaded) and
+# migrations (`alembic upgrade head`, with MIGRATION_DATABASE_URL) as a different command.
 
 ARG PYTHON_IMAGE=python:3.12-slim-bookworm
 
@@ -33,12 +33,25 @@ COPY prompts ./prompts
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev
 
+# ---------------------------------------------------------------- models: pinned, only the files the app loads
+FROM build AS models
+ENV HF_HOME=/models \
+    HF_HUB_DISABLE_TELEMETRY=1 \
+    HF_HUB_DISABLE_XET=1
+RUN /app/.venv/bin/python -m hotelflow.model_files download \
+ && rm -rf /models/xet /models/hub/.locks \
+ && chmod -R a+rX /models
+
 # ---------------------------------------------------------------- runtime
 FROM ${PYTHON_IMAGE} AS runtime
 ENV PATH=/app/.venv/bin:$PATH \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     HF_HOME=/models \
+    HF_HUB_OFFLINE=1 \
+    TRANSFORMERS_OFFLINE=1 \
+    HF_HUB_DISABLE_TELEMETRY=1 \
+    PRELOAD_MODELS=true \
     MEDIA_DIR=/data/media \
     PORT=8000
 RUN groupadd --system --gid 10001 hotelflow \
@@ -46,26 +59,21 @@ RUN groupadd --system --gid 10001 hotelflow \
  && mkdir -p /models /data/media \
  && chown hotelflow:hotelflow /models /data/media
 WORKDIR /app
+# Models first (~1.2 GB, changes only with a new pinned revision), so a code change reuses the
+# layer in the registry and on Container Apps nodes; read-only for the app user.
+COPY --from=models /models /models
 COPY --from=build --chown=hotelflow:hotelflow /app /app
 
-# Start: fetch the models into /models if they aren't there yet (a failure only warns: the
-# classifier fails open and the embedder retries on first use), then exec uvicorn.
+# Start: uvicorn loads both models in its startup (PRELOAD_MODELS) before it answers /health.
 COPY <<'SH' /usr/local/bin/hotelflow-start
 #!/bin/sh
 set -eu
-python -c "from hotelflow.rag.embed import default_embedder; default_embedder()" \
-  || echo "warning: e5 embedder not loaded yet; it will be fetched on first use" >&2
-case "$(printf %s "${INJECTION_CLASSIFIER:-on}" | tr A-Z a-z)" in
-  off|0|false|no) ;;
-  *) python -m hotelflow.guards.injection --check \
-       || echo "warning: injection classifier not loaded; the input guard runs on rules only" >&2 ;;
-esac
 exec uvicorn hotelflow.api.main:app --host 0.0.0.0 --port "${PORT}" --proxy-headers
 SH
 RUN chmod 0755 /usr/local/bin/hotelflow-start
 
 USER hotelflow
-VOLUME ["/models", "/data/media"]
+VOLUME ["/data/media"]
 EXPOSE 8000
 HEALTHCHECK --interval=15s --timeout=5s --start-period=180s --retries=5 \
   CMD python -c "import os, urllib.request; urllib.request.urlopen(f'http://127.0.0.1:{os.environ.get(\"PORT\", \"8000\")}/health', timeout=4)" || exit 1
