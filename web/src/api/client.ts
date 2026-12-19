@@ -118,11 +118,14 @@ export interface HotelFlowApi {
   /**
    * WS /api/{hotel}/live. Returns an unsubscribe function. `onExpired` runs when the server
    * closes the socket because the login expired or was refused (code 1008); no reconnect then.
+   * `onResync` runs after a reconnect (a dropped connection, or a tab back after 15 hidden
+   * minutes, `api/live.ts`): events in between were missed, so reload what is shown.
    */
   subscribeLive(
     slug: string,
     token: string,
     onEvent: (e: LiveEvent) => void,
     onExpired?: () => void,
+    onResync?: () => void,
   ): () => void
 }

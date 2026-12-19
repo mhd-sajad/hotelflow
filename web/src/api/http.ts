@@ -3,7 +3,8 @@
  * `VITE_API_MODE=http` (see `index.ts`); the Vite dev server proxies `/api` and `/media` to :8000.
  */
 import { ApiError, type HotelFlowApi } from './client'
-import type { ApiErrorBody, BookingFilter, LiveEvent } from './types'
+import { connectLive, documentVisibility, type SocketLike } from './live'
+import type { ApiErrorBody, BookingFilter } from './types'
 
 const BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? ''
 
@@ -116,31 +117,17 @@ export const httpApi: HotelFlowApi = {
 
   getHousekeepingToday: (slug, token) => request(`${h(slug)}/housekeeping/today`, { token }),
 
-  subscribeLive(slug, token, onEvent, onExpired) {
+  subscribeLive(slug, token, onEvent, onExpired, onResync) {
     // Browsers can't set headers on a WebSocket, so the JWT goes as a subprotocol value.
     const origin = BASE || window.location.origin
     const url = `${origin.replace(/^http/, 'ws')}${h(slug)}/live`
-    let ws: WebSocket | null = null
-    let closed = false
-    let retry: ReturnType<typeof setTimeout> | undefined
-    const connect = (delay: number) => {
-      ws = new WebSocket(url, ['bearer', token])
-      ws.onmessage = (m) => onEvent(JSON.parse(String(m.data)) as LiveEvent)
-      ws.onclose = (e) => {
-        if (e.code === 1008) {
-          // login expired or refused: reconnecting with the same token can't work
-          closed = true
-          onExpired?.()
-          return
-        }
-        if (!closed) retry = setTimeout(() => connect(Math.min(delay * 2, 30_000)), delay)
-      }
-    }
-    connect(1000)
-    return () => {
-      closed = true
-      clearTimeout(retry)
-      ws?.close()
-    }
+    return connectLive({
+      // A browser WebSocket has these members; its handler types are just narrower.
+      open: () => new WebSocket(url, ['bearer', token]) as unknown as SocketLike,
+      onEvent,
+      onExpired,
+      onResync,
+      visibility: documentVisibility(),
+    })
   },
 }

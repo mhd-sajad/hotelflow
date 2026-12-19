@@ -51,9 +51,15 @@ export function DocumentsPanel({
   useEffect(load, [slug, token]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(
     () =>
-      api.subscribeLive(slug, token, (e: LiveEvent) => {
-        if (e.type === 'document') load()
-      }),
+      api.subscribeLive(
+        slug,
+        token,
+        (e: LiveEvent) => {
+          if (e.type === 'document') load()
+        },
+        undefined,
+        load, // reconnected: documents may have changed meanwhile
+      ),
     [slug, token], // eslint-disable-line react-hooks/exhaustive-deps
   )
 

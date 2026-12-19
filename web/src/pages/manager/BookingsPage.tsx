@@ -29,7 +29,7 @@ export function BookingsPage() {
   const [actionError, setActionError] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
   const { data, error, loading, reload } = useManagerData((s, t) => api.listBookings(s, t, filter), [filter.q, filter.status, filter.from, filter.to])
-  useLive((e) => e.type === 'booking' && reload())
+  useLive((e) => (e.type === 'booking' || e.type === 'resync') && reload())
   const highlight = params.get('id')
 
   async function run() {
