@@ -41,7 +41,9 @@ def managed_db() -> Iterator[tuple[URL, URL]]:
     owner = _superuser_url()
     engine = create_engine(owner, isolation_level="AUTOCOMMIT")
     with engine.connect() as c:
-        if not c.execute(text("SELECT rolsuper FROM pg_roles WHERE rolname = current_user")).scalar():
+        if not c.execute(
+            text("SELECT rolsuper FROM pg_roles WHERE rolname = current_user")
+        ).scalar():
             pytest.skip("needs a superuser owner role to build the managed-server copy")
     password = secrets.token_hex(16)
 
@@ -59,7 +61,9 @@ def managed_db() -> Iterator[tuple[URL, URL]]:
         # What CREATEROLE gives on roles it created itself (PG 16 default: no INHERIT, no SET).
         for role in (APP_ROLE, LOOKUP_ROLE):
             if c.execute(text("SELECT 1 FROM pg_roles WHERE rolname = :r"), {"r": role}).scalar():
-                c.execute(text(f"GRANT {role} TO {ADMIN} WITH ADMIN TRUE, INHERIT FALSE, SET FALSE"))
+                c.execute(
+                    text(f"GRANT {role} TO {ADMIN} WITH ADMIN TRUE, INHERIT FALSE, SET FALSE")
+                )
         c.execute(text(f"CREATE DATABASE {DB} OWNER {ADMIN}"))
     # Azure: allow-listed extensions; here the superuser creates them, as the admin would.
     ext = create_engine(owner.set(database=DB), isolation_level="AUTOCOMMIT")

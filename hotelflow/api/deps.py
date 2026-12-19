@@ -70,6 +70,12 @@ GuestHotel = Annotated[HotelRef, Depends(guest_hotel)]
 
 def client_ip(request: Request, settings: ApiSettings) -> str:
     if settings.trusted_proxy:
+        # Our nginx (web image) sends the guest's IP in its own header, replacing any value the
+        # browser sent; behind two proxies (Azure: front proxy -> nginx -> internal ingress)
+        # the rightmost X-Forwarded-For entry would be nginx itself.
+        own = request.headers.get("x-hotelflow-client-ip", "").strip()
+        if own:
+            return own
         # The rightmost entry is the one our own proxy appended; the ones left of it are
         # whatever the client sent and could be rotated to dodge the limits.
         forwarded = request.headers.get("x-forwarded-for", "")
