@@ -1,6 +1,6 @@
 # Builds the API and web images (Dockerfile, web/Dockerfile) on every push and PR, so we know
-# they build. Nothing is pushed to a registry and nothing deploys: the images are for the
-# hosting session after submission (AC-10 deploy part); the 17 Dec demo uses scripts/demo.sh.
+# they build and run. Nothing is pushed and nothing deploys here: deploy.yml pushes to GHCR and
+# deploys to Azure (docs/deployment.md, AC-10 deploy part).
 name: docker
 
 on:
@@ -43,6 +43,10 @@ jobs:
             python -c "import hotelflow.api.main as m; m.create_app(); print('api ok')"
           docker image ls hotelflow-api:ci --format 'api image size: {{.Size}}'
 
+      - name: API image loads both baked-in models with no network (pinned, offline)
+        run: |
+          docker run --rm --network none hotelflow-api:ci python -m hotelflow.model_files check
+
       - name: Web image serves the app and fills in API_URL at start
         run: |
           docker run -d --name web -p 8080:8080 -e API_URL=http://127.0.0.1:9 hotelflow-web:ci
@@ -50,6 +54,13 @@ jobs:
           curl -fsS http://127.0.0.1:8080/ | grep -q '<div id="root">'
           curl -fsS http://127.0.0.1:8080/sunrise-inn | grep -q '<div id="root">'   # SPA route
           docker exec web grep -q 'proxy_pass http://127.0.0.1:9;' /etc/nginx/conf.d/default.conf
+          docker rm -f web
+          # Azure settings: Host for the internal ingress, client IP from the front proxy
+          docker run -d --name web -p 8080:8080 -e API_URL=http://127.0.0.1:9 \
+            -e API_HOST=ca-hotelflow-api -e REAL_IP_FROM_XFF=on hotelflow-web:ci
+          for i in $(seq 1 20); do curl -fsS -o /dev/null http://127.0.0.1:8080/ && break; sleep 1; done
+          docker exec web grep -q 'default "ca-hotelflow-api";' /etc/nginx/conf.d/default.conf
+          docker exec web grep -q 'map "on|$http_x_forwarded_for"' /etc/nginx/conf.d/default.conf
           test "$(docker exec web id -u)" != "0"
           docker image ls hotelflow-web:ci --format 'web image size: {{.Size}}'
 

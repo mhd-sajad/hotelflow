@@ -10,25 +10,37 @@ import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
+from starlette.concurrency import run_in_threadpool
 
 from hotelflow import __version__
-from hotelflow.api import errors
+from hotelflow.api import errors, media
 from hotelflow.api.bodylimit import UploadSizeLimit
 from hotelflow.api.deps import EngineDep, get_engine
 from hotelflow.api.errors import ApiError
 from hotelflow.api.live import LiveHub
-from hotelflow.api.media import URL_PREFIX, media_dir
+from hotelflow.api.media import (
+    CACHE_CONTROL,
+    PHOTO_NAME,
+    URL_PREFIX,
+    media_dir,
+    media_storage,
+)
 from hotelflow.api.routes import auth, chat, documents, housekeeping, live, manager, public
 from hotelflow.api.settings import get_settings
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    """Start the live-update listener (``api/live.py``) unless ``LIVE_UPDATES=false``."""
+    """Load the two models first when ``PRELOAD_MODELS=true`` (the API image), then start the
+    live-update listener (``api/live.py``) unless ``LIVE_UPDATES=false``."""
+    if os.environ.get("PRELOAD_MODELS", "false").lower() in {"1", "true", "yes"}:
+        from hotelflow.model_files import preload
+
+        await run_in_threadpool(preload)
     hub = None
     if os.environ.get("LIVE_UPDATES", "true").lower() not in {"0", "false", "no"}:
         engine = app.dependency_overrides.get(get_engine, get_engine)()
@@ -77,10 +89,21 @@ def create_app() -> FastAPI:
     app.include_router(documents.router)
     app.include_router(housekeeping.router)
     app.include_router(live.router)
-    # Room-type photos (MEDIA_STORAGE=local); public like the guest page that shows them.
-    folder = media_dir()
-    folder.mkdir(parents=True, exist_ok=True)
-    app.mount(URL_PREFIX, StaticFiles(directory=folder), name="media")
+    # Room-type photos; public like the guest page that shows them.
+    if media_storage() == "azure_blob":
+
+        @app.get(URL_PREFIX + "/rooms/{name}", include_in_schema=False)
+        def room_photo(name: str) -> Response:
+            """A photo from the private Blob container (docs/deployment.md §4)."""
+            data = media.blob_photos().read(name) if PHOTO_NAME.match(name) else None
+            if data is None:
+                raise ApiError(404, "not_found", "Photo not found.")
+            return Response(data, media_type="image/webp", headers={"Cache-Control": CACHE_CONTROL})
+
+    else:
+        folder = media_dir()
+        folder.mkdir(parents=True, exist_ok=True)
+        app.mount(URL_PREFIX, StaticFiles(directory=folder), name="media")
     return app
 
 

@@ -113,9 +113,11 @@ class DebertaClassifier:
         return p if out["label"] == "INJECTION" else 1.0 - p
 
 
+_LOAD_LOCK = threading.Lock()
+
+
 @lru_cache(maxsize=1)
-def default_classifier() -> Classifier | None:
-    """The process-wide classifier, or ``None`` when switched off or not loadable."""
+def _load_classifier() -> Classifier | None:
     if os.environ.get("INJECTION_CLASSIFIER", "on").lower() in ("off", "0", "false", "no"):
         return None
     try:
@@ -123,6 +125,20 @@ def default_classifier() -> Classifier | None:
     except Exception as exc:  # noqa: BLE001 - any load failure: rules still run (fail open)
         log.warning("prompt-injection classifier not loaded, rules only: %r", exc)
         return None
+
+
+def default_classifier() -> Classifier | None:
+    """The process-wide classifier, or ``None`` when switched off or not loadable.
+
+    Loaded once, under a lock: concurrent first chats used to import ``transformers`` from
+    several threads at once, which can fail half-way ("cannot import name 'pipeline'"), and
+    the cached ``None`` then left the classifier off for the life of the process.
+    """
+    with _LOAD_LOCK:
+        return _load_classifier()
+
+
+default_classifier.cache_clear = _load_classifier.cache_clear  # type: ignore[attr-defined]
 
 
 def classify(text: str, classifier: Classifier | None) -> Verdict:

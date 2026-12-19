@@ -1,6 +1,7 @@
 # Deployment on Azure (design)
 
-> Status: **design for owner review** (step 1 of 5, 19 Dec 2026). Nothing here is built yet.
+> Status: design approved by the owner (19 Dec 2026, PR 40). Step 2 (cloud-ready code) built;
+> steps 3–5 to follow. Measured numbers from step 2 are marked *(measured)*.
 > Implements SPEC §12 (Cloud), AC-10 (deploy part), closes SPEC §19 open questions 2 and 3.
 > Decisions behind it are rows dated 2026-12-19 at the bottom of `docs/decisions.md`.
 
@@ -17,12 +18,12 @@ budget alert is set and everything must fit inside it.
 | Step | PR | What | Proved by |
 |---|---|---|---|
 | 1 | this one | `docs/deployment.md`, SPEC v2.15 (§12, §14, §16 AC-10, §17.2, §19), decision rows | Owner review |
-| 2 | cloud-ready code | Blob photo storage, production settings (public URL, CORS, `sslmode=require`, pool for B1MS, nginx `Host` for internal ingress), role bootstrap without superuser, models baked into the API image, production seed, `demo.sh reset` guard | Unit + integration tests, `docker.yml` |
+| 2 | cloud-ready code | Blob photo storage, production settings (public URL, CORS, `sslmode=require`, pool for B1MS, nginx `Host` for internal ingress), migrations that run without superuser, models baked into the API image, production seed, `demo.sh reset` guard | Unit + integration tests, `docker.yml` |
 | 3 | infrastructure as code | Bicep in `infra/azure/` + parameters, `az deployment group what-if` output in the PR | what-if output |
 | 4 | CI/CD | `.github/workflows/deploy.yml` (tests → images → migrate → deploy → smoke) with OIDC | First green run |
 | 5 | runbook + report | `docs/runbook.md`, `docs/test-report.md` AC-10 deploy part | Recorded deploy + public-URL check |
 
-Step 1 waits for the owner's OK before step 2 starts.
+Step 1 was approved by the owner on 19 Dec; each later step is its own PR.
 
 ## 2. Architecture
 
@@ -34,7 +35,7 @@ flowchart LR
       web["Container App web<br/>nginx + React build<br/>public ingress, 0..1"]
       api["Container App api<br/>FastAPI + LangGraph + models<br/>internal ingress, 0..1"]
       sum["Job summary<br/>cron every 15 min<br/>python -m hotelflow.jobs --once"]
-      mig["Job migrate<br/>manual trigger, per deploy<br/>bootstrap + alembic + seed"]
+      mig["Job migrate<br/>manual trigger, per deploy<br/>alembic + seed + PDFs"]
     end
     pg[("PostgreSQL Flexible Server<br/>B1MS, PG16, 32 GB<br/>vector + btree_gist, SSL")]
     blob[("Storage account<br/>Standard LRS, private<br/>container media")]
@@ -62,9 +63,11 @@ live WebSocket) and `/media` to `API_URL=http://ca-hotelflow-api`, the API's int
 the same environment. The API has **internal ingress only**, so it is not reachable from the
 internet except through the web app. Because the browser only ever talks to one origin, CORS is not
 needed for the app itself; `CORS_ORIGINS` is still set to the public URL. Container Apps route
-internal traffic by the `Host` header, so nginx must send the API's own host name instead of the
-public one (today it forwards `$host`); step 2 adds an `API_HOST` template variable for that and
-keeps the original host in `X-Forwarded-Host`.
+internal traffic by the `Host` header, so nginx sends the API's own name instead (web image env
+`API_HOST=ca-hotelflow-api`; the public host goes in `X-Forwarded-Host`). Behind two proxies the
+rightmost `X-Forwarded-For` entry would be nginx itself, so nginx passes the guest's IP for the
+SEC-07 rate limits in `X-HotelFlow-Client-IP` (`REAL_IP_FROM_XFF=on`: the last entry the
+platform's front proxy added), and the API trusts it with `TRUSTED_PROXY=true`.
 
 **Why these pieces.** The API image already runs migrations, the seed and the BR-42 job as other
 commands (PR 28), so the two jobs reuse the API image with a different command. Nothing runs all
@@ -80,7 +83,7 @@ from `uniqueString(resourceGroup().id)` (shown as `<sfx>`).
 |---|---|---|---|---|
 | Container Apps environment | `cae-hotelflow-prod` | Workload-profiles environment, **Consumption** profile only | No VNet, no dedicated profile | ₹0 (no charge for the environment) |
 | Container App `web` | `ca-hotelflow-web` | 0.25 vCPU, 0.5 GiB | min 0, max 1, public ingress | inside free grant |
-| Container App `api` | `ca-hotelflow-api` | 1 vCPU, 2 GiB (torch + two models need ~1.5 GiB) | **min 0**, max 1, internal ingress | inside free grant (see below) |
+| Container App `api` | `ca-hotelflow-api` | **1.5 vCPU, 3 GiB** *(measured: peak 1.65 GiB and rising under load, see below)* | **min 0**, max 1, internal ingress | inside free grant (see below) |
 | Container Apps Job `summary` | `caj-hotelflow-summary` | 0.25 vCPU, 0.5 GiB | cron `*/15 * * * *`, timeout 300 s, retry 0, parallelism 1 | inside free grant |
 | Container Apps Job `migrate` | `caj-hotelflow-migrate` | 0.5 vCPU, 1 GiB | manual trigger, timeout 1800 s, retry 0 | ≈ ₹0 |
 | PostgreSQL Flexible Server | `psql-hotelflow-<sfx>` | **Burstable B1MS**, PG 16, 32 GB P4 storage, 7-day backup, HA off, geo-backup off, storage autogrow off | Public access + firewall, SSL required | ₹0 for 12 months (free tier: 750 h B1MS + 32 GB storage + 32 GB backup) |
@@ -90,33 +93,42 @@ from `uniqueString(resourceGroup().id)` (shown as `<sfx>`).
 | Langfuse Cloud (EU) | project `hotelflow` | Hobby | 50k units/month, 30 days of data | ₹0 |
 | Egress | — | — | First 100 GB/month free | ₹0 |
 | Key Vault | not created (see §5) | — | — | ₹0 |
-| **Total (first 12 months)** | | | | **≈ ₹0–300 / month**, well under the ₹1,000 alert |
+| **Total (first 12 months)** | | | | **≈ ₹0–400 / month**, well under the ₹1,000 alert |
 
 **Container Apps free grant** (per subscription per month, always free): 180,000 vCPU-seconds,
 360,000 GiB-seconds and 2 million requests. A replica that is running is billed at the *active*
 rate unless it is at a non-zero minimum and idle; scaled-to-zero apps cost nothing; jobs are billed
 only while an execution runs.
 
-Rough usage per month (assumes 30 hours of visitor/demo time):
+Rough usage per month (assumes 20 hours of visitor/demo time):
 
 | Consumer | vCPU-s | GiB-s |
 |---|---|---|
 | `summary` job: 96 runs/day × 30 days × ~60 s (start + run) × 0.25 vCPU / 0.5 GiB | 43,200 | 86,400 |
 | `migrate` job: ~20 deploys × ~120 s × 0.5 vCPU / 1 GiB | 1,200 | 2,400 |
-| `api`: 30 h awake × 1 vCPU / 2 GiB (a replica stays up ~5 min after the last request) | 108,000 | 216,000 |
-| `web`: 30 h awake × 0.25 vCPU / 0.5 GiB | 27,000 | 54,000 |
-| **Total** | **179,400** (grant 180,000) | **358,800** (grant 360,000) |
+| `api`: 20 h awake × 1.5 vCPU / 3 GiB (a replica stays up ~5 min after the last request) | 108,000 | 216,000 |
+| `web`: 20 h awake × 0.25 vCPU / 0.5 GiB | 18,000 | 36,000 |
+| **Total** | **170,400** (grant 180,000) | **340,800** (grant 360,000) |
 
-So about 30 awake hours a month are free. Past the grant, at list prices (US$ 0.000024 per active
+So about 21 awake hours a month are free. Past the grant, at list prices (US$ 0.000024 per active
 vCPU-s, US$ 0.000003 per GiB-s, converted at ₹90 per US$; check the Azure pricing calculator for
-Central India), **one extra hour with the API and web awake costs about ₹12**. The ₹1,000 alert is
-roughly 80 extra awake hours.
+Central India), **one extra hour with the API and web awake costs about ₹17**. The ₹1,000 alert is
+roughly 60 extra awake hours.
 
-**The one thing that can blow the budget: `api` min replicas left at 1.** An always-on 1 vCPU /
-2 GiB replica costs about ₹2,000/month even at the idle rate. The runbook (step 5) sets min
+**API size *(measured, 19 Dec)*.** Locally on NIM with both models loaded at start: 1.31 GiB after
+start; 1.52 GiB after 8 chats and one PDF ingestion; **1.65 GiB peak** with 16 chats in parallel and
+two PDF ingestions, and the resident size was still rising (1.50 → 1.72 GiB). That leaves only
+~17 % under 2 GiB, so by the owner's rule the API gets **1.5 vCPU / 3 GiB** (Bicep parameters
+`apiCpu`, `apiMemory`). Re-check on Azure after a week (Container App → Metrics → Memory working
+set); if it stays well under 2 GiB, 1 vCPU / 2 GiB saves about a third.
+
+**The one thing that can blow the budget: `api` min replicas left at 1.** An always-on 1.5 vCPU /
+3 GiB replica costs about ₹3,200/month even at the idle rate. The runbook (step 5) sets min
 replicas to 1 only for a demo and back to 0 afterwards, and `deploy.yml` always deploys with 0
-(the Bicep parameter `apiMinReplicas` defaults to 0). An open manager portal tab keeps its
-WebSocket open, which keeps the API replica awake (and billed) until the tab is closed.
+(the Bicep parameter `apiMinReplicas` defaults to 0). An open WebSocket keeps the API replica
+awake, so the manager portal closes its live connection after **15 minutes in a hidden tab** and
+reconnects (and reloads) when the tab is visible again (`web/src/api/live.ts`); a visible portal
+tab still keeps the API awake until it is closed.
 
 **After the free year** (Dec 2027): PostgreSQL B1MS + 32 GB costs about ₹1,500/month and Blob a
 few rupees, which is over the alert. Before then: stop or delete the server, or move to a paid
@@ -142,6 +154,8 @@ plan on purpose.
 | `JWT_SECRET` | 48+ random bytes | GitHub secret |
 | `STAFF_PASSWORD` | demo staff password for production (new, step 2) | GitHub secret; the seed refuses `demo-password` in production |
 | `TRUSTED_PROXY` | `true` (behind Container Apps' Envoy and nginx) | Bicep |
+| `PRELOAD_MODELS`, `HF_HUB_OFFLINE` | `true`, `1` | API image |
+| web: `API_URL`, `API_HOST`, `REAL_IP_FROM_XFF` | `http://ca-hotelflow-api`, `ca-hotelflow-api`, `on` | Bicep |
 | `INJECTION_MODE` | `monitor` (unchanged) | Bicep |
 | `LIVE_UPDATES` | `on` | Bicep |
 | `MLFLOW_TRACKING_URI` | not set (MLflow stays local) | — |
@@ -159,20 +173,28 @@ passwords; the app role has no `BYPASSRLS` and owns nothing (SEC-04), unchanged.
 **Extensions.** Bicep sets the server parameter `azure.extensions = VECTOR,BTREE_GIST`; the admin
 login (member of `azure_pg_admin`) can then `CREATE EXTENSION` both.
 
-**Roles without superuser (step 2).** Azure's admin login has `CREATEROLE` but is not a superuser.
-Migration 0001 currently runs `ALTER ROLE hotelflow_app NOSUPERUSER NOBYPASSRLS …`; in PG 16 only a
-superuser may name the `SUPERUSER`/`BYPASSRLS` attributes, so that statement fails on Azure. Step 2
-adds a bootstrap that runs before Alembic as the admin: create the extensions, then create
-`hotelflow_app` with `LOGIN PASSWORD … NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE` only if it
-doesn't exist (a role created by a non-superuser can't have those attributes anyway), and makes
-0001 skip the `ALTER ROLE` when the current user isn't a superuser. A test checks after migration
-that `hotelflow_app` has `rolbypassrls = false`, `rolsuper = false` and owns no table. The admin
-login is the table owner (as `hotelflow` is locally), so `FORCE ROW LEVEL SECURITY` keeps RLS on
-for it too.
+**Roles without superuser (built in step 2).** Azure's admin login has `CREATEROLE` but is not a
+superuser. In PG 16 only a superuser may name the `SUPERUSER`/`BYPASSRLS` attributes, and giving a
+function to another role needs `SET ROLE` rights on it plus `CREATE` on the schema for that role;
+migrations 0001, 0005 and 0006 failed on such an admin. They now use two helpers in
+`hotelflow/db/roles.py`: as a superuser the attributes are set as before; otherwise they are
+checked (the migration stops if `hotelflow_app` or `hotelflow_lookup` has any of them), and the
+owner change grants the admin `SET`-only membership (`INHERIT FALSE`) and lends `CREATE` on
+`public` just for that statement. The grants on the lookup functions now come before the owner
+change. `tests/security/test_managed_server_migration.py` runs `alembic upgrade head` as a
+non-superuser admin on a throw-away database and checks that both roles have no `rolsuper` /
+`rolbypassrls`, the app role owns nothing, RLS is forced and only the app role may run the
+lookups. The admin login is the table owner (as `hotelflow` is locally), so
+`FORCE ROW LEVEL SECURITY` keeps RLS on for it too. No separate bootstrap script is needed.
 
-**AI models baked in (step 2).** The API image downloads `intfloat/multilingual-e5-small` and the
-ProtectAI DeBERTa classifier at **pinned revisions** in a build stage, and runs with
-`HF_HUB_OFFLINE=1` so the container never reaches Hugging Face. This replaces PR 28's "download on
+**AI models baked in (built in step 2).** The API image downloads `intfloat/multilingual-e5-small`
+and the ProtectAI DeBERTa classifier at **pinned revisions** in a build stage
+(`python -m hotelflow.model_files download`: only the safetensors weights, configs and tokenizers,
+~1.2 GB), and runs with `HF_HUB_OFFLINE=1` so the container never reaches Hugging Face. The API
+loads both in its startup (`PRELOAD_MODELS=true`), before `/health` answers, so the startup probe
+covers the wait instead of the first guest; `docker.yml` checks they load with `--network none`.
+While measuring, concurrent first chats loaded the models in parallel and could leave the
+injection classifier off for the life of the process; both now load once under a lock. This replaces PR 28's "download on
 first start into a volume" (Container Apps have no cheap persistent volume, and a download on every
 cold start would add a minute and depend on Hugging Face). Image size grows by about 1 GB.
 
@@ -182,15 +204,17 @@ validated and resized as today) as blobs in the private container `media`. The A
 immutable` (names never change). URLs stay `/media/...`, so the web app and the database rows don't
 change. The storage account has anonymous access off.
 
-**Production seed (step 2).** The migrate job runs `python -m hotelflow.db.seed` without `--reset`
-(creates the two demo hotels only if they are missing) and `python -m hotelflow.rag.ingest --demo`
+**Production seed (built in step 2).** The migrate job runs `python -m hotelflow.db.seed` without
+`--reset` (creates the two demo hotels only if they are missing, and sets `STAFF_PASSWORD` on their
+staff logins, so changing the secret and re-deploying rotates it) and `python -m hotelflow.rag.ingest --demo`
 (an identical PDF is skipped, AC-17). Visitors can chat with both demo hotels. Staff logins use
-`STAFF_PASSWORD` from a secret; with `HOTELFLOW_ENV=production` the seed refuses a missing password
-or `demo-password`. `scripts/demo.sh reset` and `seed --reset` refuse to run when
+`STAFF_PASSWORD` from a secret; with `HOTELFLOW_ENV=production` the seed refuses a missing password,
+`demo-password` or one shorter than 12 characters. `scripts/demo.sh reset` and `seed --reset` refuse to run when
 `HOTELFLOW_ENV=production` or the database host is not local.
 
-**Summary job (BR-42).** `python -m hotelflow.jobs --once` already exists; the scheduled job calls
-it every 15 minutes (instead of every minute in the local demo) to stay inside the free grant. A
+**Summary job (BR-42).** `python -m hotelflow.jobs --once` already exists; it never imports torch,
+transformers or the models (`tests/integration/test_summary_job_imports.py`), so 0.25 vCPU /
+0.5 GiB is enough. The scheduled job calls it every 15 minutes (instead of every minute in the local demo) to stay inside the free grant. A
 conversation still ends after 30 idle minutes (BR-42), but its summary can appear up to 15 minutes
 later than locally. Before a demo the owner can run it at once (runbook:
 `az containerapp job start -n caj-hotelflow-summary -g rg-hotelflow-prod`).
@@ -241,7 +265,7 @@ env vars with secretRef in each container  →  the app reads os.environ, as tod
 4. **Infrastructure**, only when `infra/azure/**` changed (or on manual dispatch with
    `infra=true`): `what-if`, then `az deployment group create` with `apiMinReplicas=0`.
 5. **Migrate**: point `caj-hotelflow-migrate` at the new API image, start an execution, wait for it
-   (bootstrap → `alembic upgrade head` → seed if missing → demo PDFs → prompt sync). A failed
+   (`alembic upgrade head` → seed → demo PDFs → prompt sync). A failed
    migration stops the deploy; the old revisions keep serving.
 6. **Deploy**: update `ca-hotelflow-api`, `caj-hotelflow-summary` and `ca-hotelflow-web` to the
    new image tags (single revision mode; revision suffix = short SHA). Container Apps start the new
@@ -285,7 +309,7 @@ How the app copes:
 - The guest chat's existing "Connection problem" line can show if the wait is longer than nginx's
   timeout; resending the message works once the API is up.
 - **Before a demo**: set API min replicas to 1 about 10 minutes before and back to 0 afterwards
-  (runbook). At the idle rate this costs about ₹3 per hour.
+  (runbook). At the idle rate this costs about ₹4 per hour (₹17 per hour while chatting).
 
 ## 8. One-time owner steps (browser)
 

@@ -65,3 +65,30 @@ def test_demo_logins_open_their_own_hotel(seeded: Engine, api: Any, slug: str, r
     assert api.get(f"/api/{slug}/dashboard", headers=hdr).status_code == (
         200 if role == "manager" else 403
     )
+
+
+def test_sec06_production_seed_sets_the_secret_password_and_rotates_it(
+    seeded: Engine, api: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Production logins use STAFF_PASSWORD, never demo-password; a new value replaces the old
+    one on the next seed run (the migrate job runs the seed on every deploy)."""
+    slug = SLUGS[0]
+    email = f"manager@{slug}.demo"
+
+    def login(password: str) -> int:
+        return api.post("/api/login", json={"email": email, "password": password}).status_code
+
+    monkeypatch.setenv("HOTELFLOW_ENV", "production")
+    try:
+        for secret in ("First-Secret-Pw-2026", "Second-Secret-Pw-2026"):
+            monkeypatch.setenv("STAFF_PASSWORD", secret)
+            seed_mod.seed(engine=seeded, now=datetime(2027, 1, 4, 4, 30, tzinfo=UTC))
+            assert login(secret) == 200
+            assert login(seed_mod.STAFF_PASSWORD) == 401
+        assert login("First-Secret-Pw-2026") == 401
+    finally:  # the shared test database keeps the local demo password
+        monkeypatch.delenv("HOTELFLOW_ENV")
+        monkeypatch.delenv("STAFF_PASSWORD")
+        for spec in seed_mod.HOTELS:
+            seed_mod.seed_staff(seeded, spec)
+    assert login(seed_mod.STAFF_PASSWORD) == 200

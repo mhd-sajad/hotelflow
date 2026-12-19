@@ -15,12 +15,15 @@ from functools import lru_cache
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.orm import Session
 
-from hotelflow.db.config import APP_ROLE, app_database_url
+from hotelflow.db.config import APP_ROLE, app_database_url, pool_settings
 
 
 @lru_cache(maxsize=1)
 def app_engine() -> Engine:
-    return create_engine(app_database_url(), pool_pre_ping=True, pool_size=10, max_overflow=20)
+    size, overflow = pool_settings()
+    return create_engine(
+        app_database_url(), pool_pre_ping=True, pool_size=size, max_overflow=overflow
+    )
 
 
 class NotAppRoleError(RuntimeError):

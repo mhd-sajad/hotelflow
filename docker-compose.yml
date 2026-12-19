@@ -165,8 +165,6 @@ services:
     build: { context: ., dockerfile: Dockerfile }
     image: hotelflow-api:local
     command: ["sh", "-c", "alembic upgrade head && python -m hotelflow.db.seed && python -m hotelflow.rag.ingest --demo"]
-    volumes:
-      - hf_models:/models
     env_file: [{ path: .env, required: false }]
     environment: &app-env
       DATABASE_URL: postgresql+psycopg://hotelflow_app:hotelflow_app@db:5432/${POSTGRES_DB:-hotelflow}
@@ -186,7 +184,6 @@ services:
     environment: *app-env
     env_file: [{ path: .env, required: false }]
     volumes:
-      - hf_models:/models
       - app_media:/data/media
     depends_on:
       setup: { condition: service_completed_successfully }
@@ -195,11 +192,9 @@ services:
   jobs:
     profiles: ["app"]
     image: hotelflow-api:local
-    command: ["python", "-m", "hotelflow.jobs"]
+    command: ["python", "-m", "hotelflow.jobs"]  # every SUMMARY_JOB_INTERVAL_SECONDS; Azure: --once on a schedule
     environment: *app-env
     env_file: [{ path: .env, required: false }]
-    volumes:
-      - hf_models:/models
     healthcheck: { disable: true }
     depends_on:
       setup: { condition: service_completed_successfully }
@@ -224,5 +219,4 @@ volumes:
   redis_data:
   minio_data:
   mlflow_data:
-  hf_models:
   app_media:

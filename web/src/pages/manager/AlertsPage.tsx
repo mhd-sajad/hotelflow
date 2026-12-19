@@ -25,7 +25,7 @@ export function AlertsPage() {
   const [tab, setTab] = useState<AlertStatus>('open')
   const [actionError, setActionError] = useState<unknown>(null)
   const { data, error, loading, reload, setData } = useManagerData((s, t) => api.listAlerts(s, t))
-  useLive((e) => e.type === 'alert' && reload())
+  useLive((e) => (e.type === 'alert' || e.type === 'resync') && reload())
 
   async function move(a: Alert, status: AlertStatus) {
     setActionError(null)
