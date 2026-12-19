@@ -24,6 +24,7 @@ The policy PDFs in this folder are ingested by the RAG pipeline (Day 2), not her
 
 from __future__ import annotations
 
+import os
 import random
 import uuid
 from dataclasses import dataclass, field
@@ -31,11 +32,13 @@ from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 
 from sqlalchemy import Engine, create_engine, delete, select
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
 from hotelflow.db.config import owner_database_url
 from hotelflow.db.models import Booking, BookingExtra, Extra, Hotel, Room, RoomType, User
 from hotelflow.db.session import tenant_session
+from hotelflow.runtime import is_production
 from hotelflow.tools import booking_rules as rules
 
 _NS = uuid.UUID("6f1d3c2e-0b7a-4c39-9a51-2f0e6c1b8d47")
@@ -303,6 +306,38 @@ def seed_extras(engine: Engine, spec: HotelSeed) -> dict[str, Extra]:
 
 STAFF_PASSWORD = "demo-password"  # noqa: S105 - public demo login, local demo only
 STAFF_ROLES = ("manager", "housekeeping")
+MIN_PRODUCTION_PASSWORD = 12
+LOCAL_DB_HOSTS = {"localhost", "127.0.0.1", "::1", "db", ""}  # "db" = the compose service
+
+
+def staff_password() -> str:
+    """The demo staff password: ``STAFF_PASSWORD`` if set, else ``demo-password`` locally.
+
+    In production (``HOTELFLOW_ENV=production``, docs/deployment.md §4) it must be set, differ
+    from ``demo-password`` and have 12+ characters: visitors may chat with the demo hotels, but
+    their manager portals are not public (SEC-06).
+    """
+    value = os.environ.get("STAFF_PASSWORD", "")
+    if is_production():
+        if not value or value == STAFF_PASSWORD or len(value) < MIN_PRODUCTION_PASSWORD:
+            raise RuntimeError(
+                "production seed needs STAFF_PASSWORD: 12+ characters, not the demo password"
+            )
+        return value
+    return value or STAFF_PASSWORD
+
+
+def ensure_local_reset(database_url: str) -> None:
+    """Refuse to delete or recreate data in production or on a database that isn't local.
+
+    ``seed --reset`` and ``scripts/demo.sh reset`` (``seed.demo reset``) delete every hotel's
+    conversations and every non-demo hotel; that must never reach the Azure database."""
+    host = make_url(database_url).host or ""
+    if is_production() or host not in LOCAL_DB_HOSTS:
+        raise RuntimeError(
+            f"refusing to reset demo data on {host or 'this database'}: resets are for the "
+            "local demo only (HOTELFLOW_ENV=local and a local database host)"
+        )
 
 
 def staff_email(slug: str, role: str) -> str:
@@ -310,24 +345,34 @@ def staff_email(slug: str, role: str) -> str:
 
 
 def seed_staff(engine: Engine, spec: HotelSeed) -> list[str]:
-    """Add the demo manager and housekeeping logins that are missing; returns their emails."""
-    from hotelflow.api.security import hash_password  # same argon2id settings as sign-up
+    """Add the demo manager and housekeeping logins that are missing and set the current
+    ``staff_password()`` on existing ones; returns the emails that were added."""
+    from hotelflow.api.security import (
+        hash_password,  # same argon2id settings as sign-up
+        verify_password,
+    )
 
+    password = staff_password()
     hotel_id = demo_hotel_id(spec.slug)
     added: list[str] = []
     with tenant_session(hotel_id, engine, allow_owner=True) as s:
         for role in STAFF_ROLES:
             email = staff_email(spec.slug, role)
-            if s.scalar(select(User.id).where(User.email == email)) is None:
+            user = s.scalar(select(User).where(User.email == email))
+            if user is None:
                 s.add(
                     User(
                         hotel_id=hotel_id,
                         email=email,
-                        password_hash=hash_password(STAFF_PASSWORD),
+                        password_hash=hash_password(password),
                         role=role,
                     )
                 )
                 added.append(email)
+            elif not verify_password(password, user.password_hash):
+                # STAFF_PASSWORD changed (rotation, or a first production seed over a copy
+                # made with the demo password): the next seed run sets the new one.
+                user.password_hash = hash_password(password)
     return added
 
 
@@ -455,11 +500,15 @@ def seed_hotel(engine: Engine, spec: HotelSeed, *, today_utc: datetime, reset: b
 
 def seed(*, reset: bool = False, engine: Engine | None = None, now: datetime | None = None) -> None:
     engine = engine or _owner_engine()
+    if reset:
+        ensure_local_reset(engine.url.render_as_string(hide_password=True))
+    staff_password()  # fail before writing anything when production has no proper password
     now = now or datetime.now(UTC)
     for spec in HOTELS:
         if not seed_hotel(engine, spec, today_utc=now, reset=reset):
             print(f"{spec.slug} already exists; use --reset to recreate it")
-        else:
-            seed_staff(engine, spec)
+        seed_staff(engine, spec)
         logins = ", ".join(staff_email(spec.slug, r) for r in STAFF_ROLES)
-        print(f"{spec.slug} staff logins: {logins} (password {STAFF_PASSWORD})")
+        # Never print a real password (CLAUDE.md §5.8); the local demo one is public.
+        shown = "from STAFF_PASSWORD" if os.environ.get("STAFF_PASSWORD") else STAFF_PASSWORD
+        print(f"{spec.slug} staff logins: {logins} (password {shown})")
