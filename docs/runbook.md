@@ -75,7 +75,17 @@ about 15–20 minutes with the tests and image builds; run #4, without them, too
 Secrets and variables (`SEED_DEMO_HOTELS`, `CUSTOM_DOMAIN`, `OWNER_IP`) reach Azure only through the
 Bicep step, which a normal push skips when `infra/azure/` didn't change. So after changing one:
 
-1. GitHub → Settings → Environments → `production` → change the secret or variable.
+1. Change the secret or variable where it is stored. Secrets can be in two places, and `deploy.yml`
+   reads both:
+   - **Repository secrets**: Settings → Secrets and variables → Actions → *Repository secrets*. The
+     eight app secrets (`PG_ADMIN_PASSWORD`, `PG_APP_PASSWORD`, `JWT_SECRET`, `STAFF_PASSWORD`,
+     `GROQ_API_KEY`, `NVIDIA_API_KEY`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`) are here
+     today (22 Dec).
+   - **Environment secrets**: Settings → Environments → `production` → *Environment secrets*.
+
+   If a secret with the same name is in both, the **environment** one wins, so changing the
+   repository copy then has no effect. Check both lists before changing one. Variables
+   (`SEED_DEMO_HOTELS`, `CUSTOM_DOMAIN`, …) work the same way.
 2. Actions → **deploy** → **Run workflow** on `main`, tick **infra**, leave `image_tag` empty (or set
    it to the running SHA to skip the tests and builds).
 3. Check the run is green. The apps get a new revision with the new values.
@@ -186,15 +196,19 @@ working set** (max). If it stays well under 2 GiB, the API can shrink to 1 vCPU 
 
 ## Reminders
 
-- **Dec 2027: the free year ends.** The PostgreSQL free tier (750 hours of B1MS, 32 GB) and the
-  5 GB of free Blob storage last 12 months from when the subscription started them. After that the
-  database alone costs about ₹1,500 a month, over the budget. Set a calendar reminder for
-  **1 Dec 2027** to decide: stop the server (`az postgres flexible-server stop`; Azure restarts a
-  stopped server after 7 days), delete the resource group, or move to a paid plan on purpose.
+- **The free year ends 12 months after the subscription started.** The PostgreSQL free tier
+  (750 hours of B1MS, 32 GB) and the 5 GB of free Blob storage last 12 months from the start of the
+  Azure for Students subscription, which was before December 2026, so the end comes earlier than
+  Dec 2027. Find the start date under Portal → **Subscriptions** → *Azure for Students* →
+  Overview (the Education hub in the portal also lists the free services), and
+  set a calendar reminder a month before 12 months after it. After that the database alone costs
+  about ₹1,500 a month, over the budget. Then decide: stop the server
+  (`az postgres flexible-server stop`; Azure restarts a stopped server after 7 days), delete the
+  resource group, or move to a paid plan on purpose.
 - **Azure for Students credit** renews yearly; check its end date under Subscriptions →
   *Azure for Students* → Overview.
 - **Groq and NIM keys** are personal keys in GitHub secrets. When one is rotated, update the secret
-  and deploy with `infra=true`.
+  (in whichever of the two places it is, see "After changing a secret") and deploy with `infra=true`.
 
 ## Custom domain (optional)
 

@@ -132,7 +132,7 @@ awake, so the manager portal closes its live connection after **15 minutes in a 
 reconnects (and reloads) when the tab is visible again (`web/src/api/live.ts`); a visible portal
 tab still keeps the API awake until it is closed.
 
-**After the free year** (Dec 2027): PostgreSQL B1MS + 32 GB costs about ₹1,500/month and Blob a
+**After the free year** (12 months after the Azure for Students subscription started, which was before Dec 2026; check Portal → Subscriptions): PostgreSQL B1MS + 32 GB costs about ₹1,500/month and Blob a
 few rupees, which is over the alert. Before then: stop or delete the server, or move to a paid
 plan on purpose.
 
@@ -398,7 +398,7 @@ Do these once, in this order. Steps marked *(after step 3/4)* wait for those PRs
 8. **Environment.** Environments → New environment `production` → Deployment branches and tags:
    *Selected branches* → add `main`. (Optional: add yourself as a required reviewer if you want to
    approve each deploy; then merge alone no longer deploys.)
-9. **Environment secrets** (in `production`), generating passwords with a password manager
+9. **Environment secrets** (in `production`; repository secrets work too, but a secret in both places takes the environment value, see `docs/runbook.md`), generating passwords with a password manager
    (32+ characters, letters and digits only, to avoid URL-escaping problems):
 
    | Secret | Value |
