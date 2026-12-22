@@ -253,7 +253,7 @@ certificate exists. Before the first deploy, create two DNS records at your regi
 and `TXT asuid.<sub>.<domain> → <customDomainVerificationId output>`. For an apex domain set
 `CUSTOM_DOMAIN_VALIDATION=HTTP` and use an A record to the environment's static IP instead of the
 CNAME. With a custom domain, `PUBLIC_BASE_URL` (hotel links, QR codes) uses it; the default URL keeps
-working.
+working. **Live since 22 Dec: `hotelflow.mhdsajad.me`** (runs #7 and #8; `docs/runbook.md` "Custom domain").
 
 ## 5. How secrets flow
 

@@ -26,6 +26,18 @@ started by the owner by hand on `main` with image `49c4780` and `infra=true`, **
 Public URL: https://ca-hotelflow-web.orangeplant-cf218372.centralindia.azurecontainerapps.io
 (serves both demo hotels).
 
+**Later runs (22 Dec):**
+
+| Run | Started by | What it proved |
+|---|---|---|
+| #5 (`f2dc0da`) | merge of PR 46 (push) | First deploy started by a merge: tests, images, jobs moved, migrate `Succeeded`, smoke test 8/8, in 11 minutes; infrastructure skipped as designed |
+| #6 (`4924563`) | merge of PR 47 (push) | green |
+| #7 (`4924563`) | owner, `infra=true`, `CUSTOM_DOMAIN=hotelflow.mhdsajad.me` | Hostname added unbound, managed certificate requested; default URL smoke test 8/8 |
+| #8 (`4924563`) | owner | `certificate ready: true` → Bicep bound the certificate; smoke test 8/8 on the default URL **and** 8/8 on **https://hotelflow.mhdsajad.me** |
+
+Custom domain: **https://hotelflow.mhdsajad.me** (Namecheap via the GitHub Student Pack, renews
+about Dec 2027; `docs/runbook.md` "Custom domain").
+
 The three runs before it failed, each on a one-time setup problem, not on the app: the OIDC subject
 format and private GHCR packages (run #1), an Express-mode Container Apps environment and
 PostgreSQL `ServerIsBusy` (run #1, fixed in PR 45), one Azure internal server error while creating
@@ -202,7 +214,7 @@ manual run on the owner's laptop; that run is not recorded yet.
 
 | Status | Proof | Latest numbers |
 |---|---|---|
-| **Green**: CI part, local one-command run (`scripts/demo.sh start`, PR 25) and **deploy part (22 Dec)** | `.github/workflows/ci.yml`; `scripts/demo.sh start` on the owner's laptop (17 Dec); `.github/workflows/deploy.yml` run #4 + public-URL smoke test | CI on `main` `f37d19d` green. Laptop run (17 Dec): worked. Deploy run #4 (22 Dec, image `49c4780`): migrate job `Succeeded`, smoke test 8/8 on https://ca-hotelflow-web.orangeplant-cf218372.centralindia.azurecontainerapps.io (section "Azure deployment" above) |
+| **Green**: CI part, local one-command run (`scripts/demo.sh start`, PR 25) and **deploy part (22 Dec)** | `.github/workflows/ci.yml`; `scripts/demo.sh start` on the owner's laptop (17 Dec); `.github/workflows/deploy.yml` run #4 + public-URL smoke test | CI on `main` `f37d19d` green. Laptop run (17 Dec): worked. Deploy run #4 (22 Dec, image `49c4780`): migrate job `Succeeded`, smoke test 8/8 on https://ca-hotelflow-web.orangeplant-cf218372.centralindia.azurecontainerapps.io; run #5: first deploy started by a merge, green; run #8: 8/8 on the custom domain https://hotelflow.mhdsajad.me (section "Azure deployment" above) |
 
 ### AC-11 Every SPEC §9.4 target met (retrieval, generation, application)
 
