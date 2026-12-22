@@ -5,7 +5,8 @@ the steps. Everything is in resource group `rg-hotelflow-prod`, Central India.
 
 | What | Name |
 |---|---|
-| Public URL | https://ca-hotelflow-web.orangeplant-cf218372.centralindia.azurecontainerapps.io |
+| Public URL | **https://hotelflow.mhdsajad.me** (custom domain, since 22 Dec; hotel links and QR codes use it) |
+| Default URL (keeps working) | https://ca-hotelflow-web.orangeplant-cf218372.centralindia.azurecontainerapps.io |
 | Web app (public, nginx) | `ca-hotelflow-web` |
 | API (internal, min 0, max 1) | `ca-hotelflow-api` |
 | Jobs | `caj-hotelflow-migrate` (each deploy), `caj-hotelflow-summary` (every 15 min), `caj-hotelflow-demo-data` (by hand) |
@@ -207,13 +208,29 @@ working set** (max). If it stays well under 2 GiB, the API can shrink to 1 vCPU 
   resource group, or move to a paid plan on purpose.
 - **Azure for Students credit** renews yearly; check its end date under Subscriptions →
   *Azure for Students* → Overview.
+- **Domain renewal, about Dec 2027.** `mhdsajad.me` is registered at Namecheap through the GitHub
+  Student Pack, free for the first year (until about Dec 2027; the exact date is under Namecheap →
+  Domain List → `mhdsajad.me`). Set a reminder a month before. If it may lapse, first delete the
+  `CUSTOM_DOMAIN` variable and deploy with `infra=true`, so hotel links and QR codes go back to the
+  default URL; otherwise printed QR codes would point at a dead domain.
 - **Groq and NIM keys** are personal keys in GitHub secrets. When one is rotated, update the secret
   (in whichever of the two places it is, see "After changing a secret") and deploy with `infra=true`.
 
-## Custom domain (optional)
+## Custom domain
 
-The web app can also answer on your own domain, with a free certificate that Azure renews
-(`docs/deployment.md` §4). Nothing is set by default.
+The web app also answers on your own domain, with a free certificate that Azure renews
+(`docs/deployment.md` §4). The parameter is empty by default.
+
+**Live since 22 Dec: `https://hotelflow.mhdsajad.me`** (owner).
+
+| What | Value |
+|---|---|
+| Registrar | Namecheap (GitHub Student Pack), domain `mhdsajad.me`, renews about Dec 2027 ("Reminders") |
+| DNS | `CNAME hotelflow → ca-hotelflow-web.orangeplant-cf218372.centralindia.azurecontainerapps.io`; `TXT asuid.hotelflow → <environment verification ID>` |
+| GitHub | `CUSTOM_DOMAIN` = `hotelflow.mhdsajad.me`, a **repository** variable (not a `production` environment variable); `CUSTOM_DOMAIN_VALIDATION` not set (CNAME) |
+| Deploys | run #7 (`infra=true`) added the hostname and requested the certificate; run #8 found it (`certificate ready: true`), bound it and smoke-tested both URLs, 8/8 each |
+
+For a new or different domain, the steps are:
 
 1. **Get the two values** (Cloud Shell):
 
@@ -233,8 +250,9 @@ The web app can also answer on your own domain, with a free certificate that Azu
    (`az containerapp env show … --query properties.staticIp`) and a TXT record `asuid`, and also set
    the GitHub variable `CUSTOM_DOMAIN_VALIDATION` = `HTTP`.
 3. Wait until the records resolve (`nslookup -type=TXT asuid.hotels.example.com`), usually minutes.
-4. GitHub → Settings → Environments → `production` → Variables → add `CUSTOM_DOMAIN` =
-   `hotels.example.com`.
+4. GitHub → Settings → Secrets and variables → Actions → **Variables** → add `CUSTOM_DOMAIN` =
+   `hotels.example.com` (a repository variable, as today; a `production` environment variable
+   works too and wins if both exist).
 5. Run **deploy** with `infra=true`. This first run adds the hostname and asks Azure for the
    certificate (a few minutes). The next deploy sees the certificate and binds it on its own (it
    runs Bicep while the domain isn't bound yet), so run **deploy** once more after about
