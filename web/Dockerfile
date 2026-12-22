@@ -4,6 +4,7 @@
 #
 #   docker build -f web/Dockerfile -t hotelflow-web .
 #   docker run -p 8080:8080 -e API_URL=http://api:8000 hotelflow-web
+#   (Azure: -e API_URL=http://ca-hotelflow-api -e API_HOST=ca-hotelflow-api -e REAL_IP_FROM_XFF=on)
 #
 # The app calls the API on its own origin (/api, /media, WebSocket /api/<slug>/live), so the
 # API address is not compiled in: nginx proxies those paths to API_URL, set at run time
@@ -23,7 +24,9 @@ RUN pnpm build
 
 # ---------------------------------------------------------------- runtime (non-root nginx on :8080)
 FROM nginxinc/nginx-unprivileged:1.29-alpine AS runtime
-ENV API_URL=http://api:8000
+ENV API_URL=http://api:8000 \
+    API_HOST= \
+    REAL_IP_FROM_XFF=off
 COPY <<'NGINX' /etc/nginx/templates/default.conf.template
 # nginx site for the web image (web/Dockerfile). ${API_URL} is filled in at container start
 # by the nginx image's envsubst step; nginx's own $variables are left alone.
@@ -31,6 +34,29 @@ COPY <<'NGINX' /etc/nginx/templates/default.conf.template
 map $http_upgrade $connection_upgrade {
     default upgrade;
     ''      close;
+}
+
+# Host header for the API. Empty API_HOST = keep the browser's host (Docker Compose). Azure
+# Container Apps route internal traffic by Host, so there API_HOST is the API app's name
+# (docs/deployment.md §2); the public host still reaches the API as X-Forwarded-Host.
+map "${API_HOST}" $api_host {
+    ""      $host;
+    default "${API_HOST}";
+}
+
+# The guest's IP for the API's rate limits (SEC-07), sent as X-HotelFlow-Client-IP (any value
+# the browser sent is replaced). REAL_IP_FROM_XFF=on (Azure: the platform's front proxy is the
+# only way in and appends the real peer) takes the last X-Forwarded-For entry; off (default)
+# takes the TCP peer, since a client could write X-Forwarded-For itself.
+map "${REAL_IP_FROM_XFF}|$http_x_forwarded_for" $client_ip {
+    "~^on\|(?:.*,)?\s*(?<last>[^,\s]+)\s*$" $last;
+    default $remote_addr;
+}
+
+# Keep https when a front proxy terminated TLS (Azure), else the scheme nginx saw.
+map $http_x_forwarded_proto $forwarded_proto {
+    ""      $scheme;
+    default $http_x_forwarded_proto;
 }
 
 server {
@@ -46,15 +72,21 @@ server {
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;          # WebSocket /api/<slug>/live
         proxy_set_header Connection $connection_upgrade;
-        proxy_set_header Host $host;
+        proxy_set_header Host $api_host;
+        proxy_set_header X-Forwarded-Host $host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_read_timeout 120s;                         # a guest turn can take a while
+        proxy_set_header X-Forwarded-Proto $forwarded_proto;
+        proxy_set_header X-HotelFlow-Client-IP $client_ip;
+        # A guest turn can take a while, and on Azure the first request after idle waits for
+        # the API to start (cold start, docs/deployment.md §7).
+        proxy_read_timeout 180s;
     }
 
     location /media/ {
         proxy_pass ${API_URL};
-        proxy_set_header Host $host;
+        proxy_set_header Host $api_host;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_read_timeout 180s;
     }
 
     # Hashed build assets can be cached for a long time.

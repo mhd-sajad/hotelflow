@@ -401,6 +401,8 @@ export type LiveEvent =
   | { type: 'alert'; alert: Alert }
   | { type: 'conversation'; conversation: ConversationSummary }
   | { type: 'document'; document: HotelDocument }
+  /** Made by the web app, never sent by the server: the live feed reconnected, reload. */
+  | { type: 'resync' }
 
 /** Error body. Tool errors use the closed code list of SPEC §5.9. */
 export interface ApiErrorBody {

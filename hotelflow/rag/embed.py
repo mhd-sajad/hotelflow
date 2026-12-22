@@ -15,6 +15,10 @@ from typing import Protocol
 from hotelflow.db.models import EMBEDDING_DIM
 
 DEFAULT_MODEL = "intfloat/multilingual-e5-small"
+# Pinned like the injection classifier, so the Docker image (which bakes the files in,
+# hotelflow/model_files.py) and every run use the same weights. Used only for DEFAULT_MODEL;
+# EMBEDDING_REVISION overrides it (e.g. for another EMBEDDING_MODEL).
+DEFAULT_REVISION = "614241f622f53c4eeff9890bdc4f31cfecc418b3"
 
 
 class Embedder(Protocol):
@@ -36,7 +40,10 @@ class E5Embedder:
         from sentence_transformers import SentenceTransformer  # heavy import, load lazily
 
         self.name = model_name or os.environ.get("EMBEDDING_MODEL", DEFAULT_MODEL)
-        self._model = SentenceTransformer(self.name, device=device)
+        revision = os.environ.get("EMBEDDING_REVISION", "").strip() or (
+            DEFAULT_REVISION if self.name == DEFAULT_MODEL else None
+        )
+        self._model = SentenceTransformer(self.name, device=device, revision=revision)
         self.dim = int(self._model.get_embedding_dimension() or 0)
         if self.dim != EMBEDDING_DIM:
             raise ValueError(f"{self.name} gives {self.dim}-d vectors; doc_chunks needs 384")
@@ -56,6 +63,19 @@ class E5Embedder:
         return self._encode([f"query: {text}"])[0]
 
 
+_LOAD_LOCK = threading.Lock()
+
+
 @lru_cache(maxsize=1)
-def default_embedder() -> E5Embedder:
+def _load_embedder() -> E5Embedder:
     return E5Embedder()
+
+
+def default_embedder() -> E5Embedder:
+    """The process-wide e5 model, loaded once under a lock (first requests can arrive together;
+    importing ``sentence_transformers`` from several threads at once is not safe)."""
+    with _LOAD_LOCK:
+        return _load_embedder()
+
+
+default_embedder.cache_clear = _load_embedder.cache_clear  # type: ignore[attr-defined]

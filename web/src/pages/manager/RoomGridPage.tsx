@@ -44,6 +44,7 @@ export function RoomGridPage() {
   const { data, error, loading, reload } = useManagerData((s, t) => api.getRoomGrid(s, t, date), [date])
 
   useLive((e) => {
+    if (e.type === 'resync') reload()
     if (e.type === 'booking') {
       reload()
       setFlash(e.booking.room_id)

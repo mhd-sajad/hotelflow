@@ -2,7 +2,7 @@
 
 Working rules for the coding agent. Read this first, every session.
 
-> v1.20, 19 Dec 2026. Matches SPEC.md v2.15. Submitted Fri 18 Dec; hosting session in progress (`docs/deployment.md`).
+> v1.21, 19 Dec 2026. Matches SPEC.md v2.16. Submitted Fri 18 Dec; hosting session in progress (`docs/deployment.md`).
 
 ## 1. Source of truth
 
@@ -167,6 +167,7 @@ uv run alembic upgrade head               # hotelflow/db/migrations
 uv run python -m hotelflow.db.seed                  # 2 demo hotels
 uv run python -m hotelflow.rag.ingest --demo        # embed both demo PDFs
 uv run python -m hotelflow.guards.injection --check # download + test the injection classifier
+uv run python -m hotelflow.model_files download|check  # both models at pinned revisions (baked into the API image)
 uv run python -m hotelflow.llm.prompts sync         # prompts/ → Langfuse prompt management
 uv run uvicorn hotelflow.api.main:app --reload      # API on :8000, docs at /docs
 uv run ruff check . && uv run ruff format --check .

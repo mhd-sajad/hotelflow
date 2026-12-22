@@ -88,7 +88,12 @@ function Portal({ slug, token, email, signOut }: { slug: string; token: string; 
       if (e.type === 'booking' && e.booking.channel === 'chat' && e.booking.status === 'confirmed') {
         toast({ title: 'New chat booking', description: `${e.booking.reference}, room ${e.booking.room_number}`, tone: 'success' })
       }
-    }, signOut) // the server closes the feed when the login expires: sign in again
+    // signOut: the server closes the feed when the login expires, so sign in again.
+    // Last argument: reconnected after a drop or a long-hidden tab, so every tab reloads.
+    }, signOut, () => {
+      void refreshAlerts()
+      for (const l of listeners.current) l({ type: 'resync' })
+    })
     return off
   }, [slug, token, signOut])
 

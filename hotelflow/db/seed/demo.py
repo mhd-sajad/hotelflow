@@ -33,7 +33,7 @@ from sqlalchemy.orm import Session
 
 from hotelflow.agents.dates import weekend
 from hotelflow.db.models import Booking, Hotel, Room, RoomType
-from hotelflow.db.seed import HOTELS, _owner_engine, demo_hotel_id, seed
+from hotelflow.db.seed import HOTELS, _owner_engine, demo_hotel_id, ensure_local_reset, seed
 from hotelflow.db.session import app_engine, tenant_session
 from hotelflow.tools.booking_rules import ACTIVE_STATUSES, HotelRules, hotel_today, stay_range
 
@@ -200,6 +200,8 @@ def make_room(engine: Engine, *, now: datetime | None = None, spare: int = 1) ->
 
 def reset(engine: Engine | None = None, *, now: datetime | None = None) -> None:
     engine = engine or _owner_engine()
+    # Deletes every non-demo hotel: local demo only, never production (docs/deployment.md §4).
+    ensure_local_reset(engine.url.render_as_string(hide_password=True))
     for hotel_id in _all_hotel_ids():
         with tenant_session(hotel_id, engine, allow_owner=True) as s:
             hotel = s.get(Hotel, hotel_id)

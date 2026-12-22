@@ -21,6 +21,10 @@ export function ConversationsPage() {
   const list = useManagerData((s, t) => api.listConversations(s, t))
   const detail = useManagerData((s, t) => (selectedId ? api.getConversation(s, t, selectedId) : Promise.resolve(null)), [selectedId])
   useLive((e) => {
+    if (e.type === 'resync') {
+      list.reload()
+      detail.reload()
+    }
     if (e.type === 'conversation') {
       list.reload()
       if (e.conversation.id === selectedId) detail.reload()

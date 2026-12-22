@@ -90,6 +90,8 @@ def test_sec04_other_roles_cannot_call_the_lookups(owner_engine) -> None:  # typ
         c.execute(text("DROP ROLE IF EXISTS hf_test_nobody"))
         c.execute(text("CREATE ROLE hf_test_nobody NOLOGIN"))
         c.execute(text("GRANT USAGE ON SCHEMA public TO hf_test_nobody"))
+        # A managed server's admin isn't superuser: it needs SET membership to switch roles.
+        c.execute(text("GRANT hf_test_nobody TO CURRENT_USER WITH INHERIT FALSE, SET TRUE"))
         c.execute(text("SET LOCAL ROLE hf_test_nobody"))
         with pytest.raises(DBAPIError):
             with c.begin_nested():

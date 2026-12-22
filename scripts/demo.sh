@@ -135,6 +135,18 @@ check_tools() {
   fi
 }
 
+# Resets delete data: only ever on the local demo (docs/deployment.md §4). The Python side
+# (seed.demo reset) refuses too; this stops earlier with a clear message.
+refuse_production() {
+  local env_value="${HOTELFLOW_ENV:-}"
+  if [[ -z "$env_value" && -f "$ENV_FILE" ]]; then
+    env_value="$(sed -n 's/^HOTELFLOW_ENV=//p' "$ENV_FILE" | tail -n 1 | tr -d '"'"'"' ')"
+  fi
+  if [[ "$(printf %s "$env_value" | tr '[:upper:]' '[:lower:]')" == production ]]; then
+    die "HOTELFLOW_ENV=production: demo.sh $1 is for the local demo only and never touches production data"
+  fi
+}
+
 check_env() {
   if [[ ! -f "$ENV_FILE" ]]; then
     cp "$ROOT/.env.example" "$ENV_FILE"
@@ -307,6 +319,7 @@ case "${1:-}" in
     summary
     ;;
   reset)
+    refuse_production reset
     check_tools
     check_env
     infra_up
