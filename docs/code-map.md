@@ -329,6 +329,9 @@ flowchart TD
 | `infra/azure/web.bicep` | The public web app (nginx image, `API_URL`/`API_HOST`/`REAL_IP_FROM_XFF`, scale 0..1) with the custom hostname unbound or bound to its managed certificate. | — | `main.bicep` |
 | `infra/azure/main.bicepparam` | Parameter values. Secrets, images (`API_IMAGE`, `WEB_IMAGE`, `JOB_IMAGE`) and switches (`SEED_DEMO_HOTELS`, `CUSTOM_DOMAIN`, `CUSTOM_DOMAIN_VALIDATION`, `CUSTOM_DOMAIN_BOUND`, `OWNER_IP`) come from environment variables. | `main.bicep` | `deploy.yml`, `what-if.sh` |
 | `infra/azure/what-if.sh` | `az deployment group what-if` on `rg-hotelflow-prod` with placeholder secrets; for Cloud Shell. Changes nothing. | `main.bicep`, `main.bicepparam` | the owner |
+| `.github/workflows/deploy.yml` | Step 4 (AC-10 deploy part). On push to `main`: backend + web tests → images to GHCR (SHA + `main` tags, baked models checked offline) → `deploy to Azure` (environment `production`, OIDC): images pullable anonymously → decide (first deploy / `infra/azure` changed / custom domain not bound / `infra=true`) → Bicep what-if + create with the apps' current images and the new job image, or `job update` → migrate job → apps to the new image (min 0) → smoke test. Manual: `image_tag` (rollback, no tests/build), `skip_migrate`, `infra`. | `infra/azure/main.bicep`, `main.bicepparam`, `run-job.sh`, `smoke.sh`, `Dockerfile`, `web/Dockerfile` | — |
+| `infra/azure/run-job.sh` | Start one Container Apps Job execution, poll it (10 s, `JOB_TIMEOUT_SECONDS`), print its logs, exit 1 unless `Succeeded`. | `az containerapp job` | `deploy.yml` (migrate), by hand |
+| `infra/azure/smoke.sh` | Public-URL smoke test with cold-start retries: SPA, `/api/hotels` with both demo slugs, `/api/<slug>/public`, guest pages; no chat message (no LLM quota). | `curl` | `deploy.yml`, by hand |
 
 ## Web app (`web/`)
 

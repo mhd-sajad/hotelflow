@@ -1,0 +1,270 @@
+# Deploy to Azure on every merge to main (AC-10 deploy part; docs/deployment.md §6, docs/runbook.md).
+#
+#   tests -> images to GHCR (tag = git SHA) -> Azure login (OIDC) -> infrastructure (Bicep, only
+#   when needed) -> migrate job on the new image -> apps and jobs to the new image -> smoke test of
+#   the public URL.
+#
+# Manual run (workflow_dispatch): `image_tag` re-deploys an image already on GHCR (rollback; no
+# tests, no build), `skip_migrate` skips the migrate job, `infra` forces the Bicep deployment
+# (needed after a secret or a GitHub variable changes).
+#
+# Environment `production` (main only) holds the 11 secrets and the optional variables
+# SEED_DEMO_HOTELS, CUSTOM_DOMAIN, CUSTOM_DOMAIN_VALIDATION and OWNER_IP. No Azure password is
+# stored: azure/login exchanges GitHub's OIDC token through the federated credential.
+name: deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Deploy this existing image tag (a full git SHA) instead of building. Empty = build this commit."
+        type: string
+        default: ""
+      skip_migrate:
+        description: "Skip the migrate job (rollback to an image whose schema is already in place)"
+        type: boolean
+        default: false
+      infra:
+        description: "Run the Bicep deployment even if infra/azure did not change (after changing a secret or variable)"
+        type: boolean
+        default: false
+
+# One deploy at a time, in order, never cancelled half way.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  RESOURCE_GROUP: rg-hotelflow-prod
+  REGISTRY: ghcr.io/mhd-sajad
+
+jobs:
+  backend:
+    name: tests (backend)
+    if: inputs.image_tag == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      db:
+        image: pgvector/pgvector:0.8.2-pg16
+        env:
+          POSTGRES_USER: hotelflow
+          POSTGRES_PASSWORD: hotelflow
+          POSTGRES_DB: hotelflow
+          TZ: UTC
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U hotelflow -d hotelflow"
+          --health-interval 3s --health-timeout 3s --health-retries 20
+    env:
+      # Throw-away credentials for the service container above (same as ci.yml).
+      MIGRATION_DATABASE_URL: postgresql+psycopg://hotelflow:hotelflow@localhost:5432/hotelflow
+      DATABASE_URL: postgresql+psycopg://hotelflow_app:hotelflow_app@localhost:5432/hotelflow
+      LANGFUSE_TRACING_ENABLED: "false"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - run: uv run ruff check . && uv run ruff format --check .
+      - run: uv run alembic upgrade head
+      - run: uv run python -m hotelflow.db.seed
+      - name: pytest (unit, concurrency, security, integration; LLM mocked)
+        run: uv run pytest tests/unit tests/concurrency tests/security tests/integration
+
+  web:
+    name: tests (web)
+    if: inputs.image_tag == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm test
+      - run: pnpm build
+
+  images:
+    name: images to GHCR
+    needs: [backend, web]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Log in to GHCR with the workflow token
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - name: Build and push hotelflow-api (models baked in) and hotelflow-web
+        run: |
+          set -euo pipefail
+          docker build --progress=plain -t "$REGISTRY/hotelflow-api:$GITHUB_SHA" -t "$REGISTRY/hotelflow-api:main" .
+          docker run --rm --network none "$REGISTRY/hotelflow-api:$GITHUB_SHA" python -m hotelflow.model_files check
+          docker build --progress=plain -f web/Dockerfile -t "$REGISTRY/hotelflow-web:$GITHUB_SHA" -t "$REGISTRY/hotelflow-web:main" .
+          for image in hotelflow-api hotelflow-web; do
+            docker push "$REGISTRY/$image:$GITHUB_SHA"
+            docker push "$REGISTRY/$image:main"
+          done
+
+  deploy:
+    name: deploy to Azure
+    needs: [images]
+    # Runs after a successful build, or straight away for a manual image_tag (rollback).
+    if: always() && (needs.images.result == 'success' || (inputs.image_tag != '' && needs.images.result == 'skipped'))
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 75 # the very first deploy creates the PostgreSQL server (10-20 min)
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TAG: ${{ inputs.image_tag || github.sha }}
+      SEED_DEMO_HOTELS: ${{ vars.SEED_DEMO_HOTELS || 'true' }}
+      CUSTOM_DOMAIN: ${{ vars.CUSTOM_DOMAIN }}
+      CUSTOM_DOMAIN_VALIDATION: ${{ vars.CUSTOM_DOMAIN_VALIDATION || 'CNAME' }}
+      OWNER_IP: ${{ vars.OWNER_IP }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Images exist and are public (Container Apps pull them without credentials)
+        run: |
+          set -euo pipefail
+          for image in hotelflow-api hotelflow-web; do
+            if ! docker manifest inspect "$REGISTRY/$image:$TAG" > /dev/null 2>&1; then
+              echo "::error::$REGISTRY/$image:$TAG can't be pulled anonymously. First deploy: make the package public (github.com/mhd-sajad?tab=packages -> $image -> Package settings -> Change visibility -> Public), then re-run this job. Rollback: check the tag."
+              exit 1
+            fi
+          done
+          echo "NEW_API=$REGISTRY/hotelflow-api:$TAG" >> "$GITHUB_ENV"
+          echo "NEW_WEB=$REGISTRY/hotelflow-web:$TAG" >> "$GITHUB_ENV"
+
+      - uses: azure/login@v3.1.1
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Decide what this deploy does
+        env:
+          FORCE_INFRA: ${{ inputs.infra || false }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          az config set extension.use_dynamic_install=yes_without_prompt --only-show-errors
+          infra=false; why=""
+          api=$(az containerapp show -g "$RESOURCE_GROUP" -n ca-hotelflow-api \
+            --query 'properties.template.containers[0].image' -o tsv 2>/dev/null || true)
+          web=$(az containerapp show -g "$RESOURCE_GROUP" -n ca-hotelflow-web \
+            --query 'properties.template.containers[0].image' -o tsv 2>/dev/null || true)
+          if [ -z "$api" ] || [ -z "$web" ]; then
+            infra=true; why="first deploy"
+            api="$NEW_API"; web="$NEW_WEB"   # nothing is running yet
+          elif [ "$FORCE_INFRA" = "true" ]; then
+            infra=true; why="manual infra=true"
+          elif [ -n "$BEFORE" ] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null \
+               && grep -q '^infra/azure/' <<< "$(git diff --name-only "$BEFORE" "$GITHUB_SHA")"; then
+            infra=true; why="infra/azure changed"
+          fi
+          # Custom domain (docs/deployment.md "Custom domain"): bind once the free certificate exists.
+          bound=false
+          if [ -n "$CUSTOM_DOMAIN" ]; then
+            cert=$(az containerapp env certificate list -g "$RESOURCE_GROUP" -n cae-hotelflow-prod \
+              --managed-certificates-only --only-show-errors \
+              --query "[?properties.subjectName=='$CUSTOM_DOMAIN' && properties.provisioningState=='Succeeded'] | length(@)" \
+              -o tsv 2>/dev/null || echo 0)
+            binding=$(az containerapp hostname list -g "$RESOURCE_GROUP" -n ca-hotelflow-web \
+              --query "[?name=='$CUSTOM_DOMAIN'].bindingType | [0]" -o tsv 2>/dev/null || true)
+            [ "${cert:-0}" -gt 0 ] && bound=true
+            if [ "$binding" != "SniEnabled" ] && [ "$infra" = "false" ]; then
+              infra=true; why="custom domain $CUSTOM_DOMAIN not bound yet (certificate ready: $bound)"
+            fi
+          fi
+          {
+            echo "INFRA=$infra"
+            echo "CURRENT_API=$api"
+            echo "CURRENT_WEB=$web"
+            echo "CUSTOM_DOMAIN_BOUND=$bound"
+          } >> "$GITHUB_ENV"
+          echo "### Deploy $TAG" >> "$GITHUB_STEP_SUMMARY"
+          echo "- infrastructure: $infra ${why:+($why)}" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "- running now: $api, $web" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Infrastructure (Bicep what-if, then deployment)
+        if: env.INFRA == 'true'
+        env:
+          # Apps keep their current images here; only the jobs get the new one (migrate first).
+          API_IMAGE: ${{ env.CURRENT_API }}
+          WEB_IMAGE: ${{ env.CURRENT_WEB }}
+          JOB_IMAGE: ${{ env.NEW_API }}
+          PG_ADMIN_PASSWORD: ${{ secrets.PG_ADMIN_PASSWORD }}
+          PG_APP_PASSWORD: ${{ secrets.PG_APP_PASSWORD }}
+          JWT_SECRET: ${{ secrets.JWT_SECRET }}
+          STAFF_PASSWORD: ${{ secrets.STAFF_PASSWORD }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          LANGFUSE_PUBLIC_KEY: ${{ secrets.LANGFUSE_PUBLIC_KEY }}
+          LANGFUSE_SECRET_KEY: ${{ secrets.LANGFUSE_SECRET_KEY }}
+        run: |
+          set -euo pipefail
+          args=(-g "$RESOURCE_GROUP" -f infra/azure/main.bicep -p infra/azure/main.bicepparam --only-show-errors)
+          az deployment group what-if "${args[@]}"
+          az deployment group create "${args[@]}" -n "deploy-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}" -o none
+
+      - name: Jobs to the new image
+        if: env.INFRA != 'true'
+        run: |
+          set -euo pipefail
+          for job in caj-hotelflow-migrate caj-hotelflow-summary caj-hotelflow-demo-data; do
+            az containerapp job update -g "$RESOURCE_GROUP" -n "$job" --image "$NEW_API" -o none --only-show-errors
+          done
+          # The seed switch is a GitHub variable: keep the migrate job in step without a Bicep run.
+          az containerapp job update -g "$RESOURCE_GROUP" -n caj-hotelflow-migrate -o none --only-show-errors \
+            --set-env-vars "SEED_DEMO_HOTELS=$SEED_DEMO_HOTELS"
+
+      - name: Migrate (alembic, seed, demo PDFs, prompt sync)
+        if: ${{ !inputs.skip_migrate }}
+        run: bash infra/azure/run-job.sh caj-hotelflow-migrate
+
+      - name: Apps to the new image (min replicas 0)
+        run: |
+          set -euo pipefail
+          suffix="r${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}-${TAG:0:7}"
+          az containerapp update -g "$RESOURCE_GROUP" -n ca-hotelflow-api --image "$NEW_API" \
+            --min-replicas 0 --max-replicas 1 --revision-suffix "$suffix" -o none --only-show-errors
+          az containerapp update -g "$RESOURCE_GROUP" -n ca-hotelflow-web --image "$NEW_WEB" \
+            --revision-suffix "$suffix" -o none --only-show-errors
+          fqdn=$(az containerapp show -g "$RESOURCE_GROUP" -n ca-hotelflow-web \
+            --query properties.configuration.ingress.fqdn -o tsv)
+          echo "PUBLIC=https://$fqdn" >> "$GITHUB_ENV"
+          echo "- deployed: $NEW_API, $NEW_WEB" >> "$GITHUB_STEP_SUMMARY"
+          echo "- URL: https://$fqdn" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Smoke test the public URL (cold start allowed)
+        run: bash infra/azure/smoke.sh "$PUBLIC"
+
+      - name: Smoke test the custom domain
+        if: env.CUSTOM_DOMAIN != '' && env.CUSTOM_DOMAIN_BOUND == 'true'
+        run: bash infra/azure/smoke.sh "https://$CUSTOM_DOMAIN"
