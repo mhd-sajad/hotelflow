@@ -85,11 +85,12 @@ from `uniqueString(resourceGroup().id)` (shown as `<sfx>`).
 | Container App `web` | `ca-hotelflow-web` | 0.25 vCPU, 0.5 GiB | min 0, max 1, public ingress | inside free grant |
 | Container App `api` | `ca-hotelflow-api` | **1.5 vCPU, 3 GiB** *(measured: peak 1.65 GiB and rising under load, see below)* | **min 0**, max 1, internal ingress | inside free grant (see below) |
 | Container Apps Job `summary` | `caj-hotelflow-summary` | 0.25 vCPU, 0.5 GiB | cron `*/15 * * * *`, timeout 300 s, retry 0, parallelism 1 | inside free grant |
-| Container Apps Job `migrate` | `caj-hotelflow-migrate` | 0.5 vCPU, 1 GiB | manual trigger, timeout 1800 s, retry 0 | ≈ ₹0 |
+| Container Apps Job `migrate` | `caj-hotelflow-migrate` | **1 vCPU, 2 GiB** *(step 3: the demo PDF ingestion loads e5)* | manual trigger, timeout 1800 s, retry 0 | ≈ ₹0 |
 | Container Apps Job `demo-data` | `caj-hotelflow-demo-data` | 0.5 vCPU, 1 GiB | manual trigger only (`demo-data.yml`), timeout 900 s, retry 0 | ≈ ₹0 |
 | PostgreSQL Flexible Server | `psql-hotelflow-<sfx>` | **Burstable B1MS**, PG 16, 32 GB P4 storage, 7-day backup, HA off, geo-backup off, storage autogrow off | Public access + firewall, SSL required | ₹0 for 12 months (free tier: 750 h B1MS + 32 GB storage + 32 GB backup) |
 | Storage account | `sthotelflow<sfx>` | StorageV2, **Standard LRS**, Hot, private | Anonymous access off, one container `media` | ₹0 for 12 months (5 GB LRS hot free); photos are a few MB |
 | Log Analytics workspace | `log-hotelflow-prod` | PerGB2018 | Retention **30 days**, daily cap **0.15 GB** | ₹0 (first 5 GB/month free; the cap keeps it under 4.5 GB) |
+| Managed certificate | only with a custom domain (step 3) | Container Apps managed certificate | Renewed by Azure | ₹0 (free) |
 | Images | `ghcr.io/mhd-sajad/hotelflow-api`, `…/hotelflow-web` | GHCR, **public** packages | Tagged by git SHA | ₹0 (public packages are free) |
 | Langfuse Cloud (EU) | project `hotelflow` | Hobby | 50k units/month, 30 days of data | ₹0 |
 | Egress | — | — | First 100 GB/month free | ₹0 |
@@ -106,10 +107,10 @@ Rough usage per month (assumes 20 hours of visitor/demo time):
 | Consumer | vCPU-s | GiB-s |
 |---|---|---|
 | `summary` job: 96 runs/day × 30 days × ~60 s (start + run) × 0.25 vCPU / 0.5 GiB | 43,200 | 86,400 |
-| `migrate` job: ~20 deploys × ~120 s × 0.5 vCPU / 1 GiB | 1,200 | 2,400 |
+| `migrate` job: ~20 deploys × ~120 s × 1 vCPU / 2 GiB | 2,400 | 4,800 |
 | `api`: 20 h awake × 1.5 vCPU / 3 GiB (a replica stays up ~5 min after the last request) | 108,000 | 216,000 |
 | `web`: 20 h awake × 0.25 vCPU / 0.5 GiB | 18,000 | 36,000 |
-| **Total** | **170,400** (grant 180,000) | **340,800** (grant 360,000) |
+| **Total** | **171,600** (grant 180,000) | **343,200** (grant 360,000) |
 
 So about 21 awake hours a month are free. Past the grant, at list prices (US$ 0.000024 per active
 vCPU-s, US$ 0.000003 per GiB-s, converted at ₹90 per US$; check the Azure pricing calculator for
@@ -233,6 +234,27 @@ later than locally. Before a demo the owner can run it at once (runbook:
 present, so Langfuse Cloud holds the `production` label of every prompt; the git fallback in
 `prompts/` still works if Langfuse is unreachable.
 
+**Bicep (step 3).** `infra/azure/` holds `main.bicep` (every resource in the table above),
+`web.bicep` (the web app as a module, so the custom-domain binding lives in one place),
+`main.bicepparam` (sizes and switches; every secret, image and per-deploy switch is read from an
+environment variable with `readEnvironmentVariable`, so nothing secret is in the file) and
+`what-if.sh` (preview with placeholder secrets, for Cloud Shell). `docker.yml` builds both files on
+every push and fails on any linter warning. Images are parameters: `apiImage`, `webImage` and
+`jobImage` (migrate, summary and demo-data jobs; defaults to `apiImage`), so a deploy can move the
+jobs to the new image, run the migration, and only then move the apps (§6).
+
+**Custom domain (optional, step 3).** Parameter `customDomain` (empty by default; GitHub variable
+`CUSTOM_DOMAIN`). The web app gets the hostname and a **free managed certificate** that Azure renews.
+Azure issues the certificate only for a hostname that is already on the app, so a new domain takes
+two deploys: the first adds the hostname unbound and creates the certificate (`customDomainBound`
+false), the second binds it (true); `deploy.yml` (step 4) sets `customDomainBound` itself once the
+certificate exists. Before the first deploy, create two DNS records at your registrar: `CNAME
+<sub>.<domain> → ca-hotelflow-web.<env default domain>` (the `defaultUrl` output without `https://`)
+and `TXT asuid.<sub>.<domain> → <customDomainVerificationId output>`. For an apex domain set
+`CUSTOM_DOMAIN_VALIDATION=HTTP` and use an A record to the environment's static IP instead of the
+CNAME. With a custom domain, `PUBLIC_BASE_URL` (hotel links, QR codes) uses it; the default URL keeps
+working.
+
 ## 5. How secrets flow
 
 ```
@@ -273,7 +295,9 @@ env vars with secretRef in each container  →  the app reads os.environ, as tod
    (and `main`), using `GITHUB_TOKEN` (`packages: write`).
 3. **Azure login** (OIDC).
 4. **Infrastructure**, only when `infra/azure/**` changed (or on manual dispatch with
-   `infra=true`): `what-if`, then `az deployment group create` with `apiMinReplicas=0`.
+   `infra=true`): `what-if`, then `az deployment group create` with `apiMinReplicas=0`, the apps'
+   current images (`apiImage`, `webImage`) and the new image for the jobs (`jobImage`), so no app
+   runs new code before step 5.
 5. **Migrate**: point `caj-hotelflow-migrate` at the new API image, start an execution, wait for it
    (`alembic upgrade head` → seed → demo PDFs → prompt sync). A failed
    migration stops the deploy; the old revisions keep serving.
