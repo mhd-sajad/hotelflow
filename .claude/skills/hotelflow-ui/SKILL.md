@@ -81,6 +81,9 @@ failure). `brass` is decorative and never carries meaning.
 
 - **Monogram** (`components/Monogram.tsx`): hotel initials in a double `primary` ring. It is the
   receptionist's avatar, the nav logo and the key-card mark. No robot, bot or sparkle icons anywhere.
+- **Browser-tab icon** (`web/public/favicon.svg`): HotelFlow's own brass serif H on a deep-green
+  rounded square, drawn as shapes on a 4-unit grid so every edge is a whole pixel at 16 px.
+  `apple-touch-icon.png` (180×180) is the same H on a full square; phones round the corners.
 - **Key card** (`ChatCards.tsx` `ConfirmationCard`): stripe band, hotel name + monogram, "Your
   reference" with the HF reference in 4xl Spectral, guest, dashed tear line, stay details; the
   price lines sit in a separate panel below. Cancellations get a plain error-soft card.
