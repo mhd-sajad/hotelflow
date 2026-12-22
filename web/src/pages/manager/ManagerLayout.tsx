@@ -18,6 +18,7 @@ import {
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link, Navigate, NavLink, Outlet, useParams } from 'react-router'
 import { api, API_MODE, ApiError, type LiveEvent } from '@/api'
+import { LogoLink } from '@/components/Logo'
 import { MockBanner } from '@/components/MockBanner'
 import { Monogram } from '@/components/Monogram'
 import { ThemeToggle } from '@/components/ThemeToggle'
@@ -129,10 +130,11 @@ function Portal({ slug, token, email, signOut }: { slug: string; token: string; 
           {/* Wide screens: a fixed sidebar. */}
           <aside className="hidden w-60 shrink-0 border-r border-line bg-surface lg:block">
             <div className="sticky top-0 flex h-dvh flex-col">
-            <div className="flex items-center justify-between gap-2 px-4 py-3">
-              {brand}
+            <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-2">
+              <LogoLink size="sm" />
               <ThemeToggle />
             </div>
+            <div className="px-4 py-3">{brand}</div>
             <nav aria-label="Manager portal" className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
               <NavItems openAlerts={openAlerts} />
             </nav>
@@ -183,6 +185,7 @@ function Portal({ slug, token, email, signOut }: { slug: string; token: string; 
           <nav aria-label="Manager portal" className="-mx-2">
             <NavItems openAlerts={openAlerts} onNavigate={() => setMenuOpen(false)} large />
           </nav>
+          <LogoLink size="sm" className="mt-6 px-1" />
         </Sheet>
       </div>
     </ManagerContext.Provider>

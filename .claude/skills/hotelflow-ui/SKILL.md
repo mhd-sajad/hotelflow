@@ -38,7 +38,8 @@ small decorations and accent text, never large areas.
 | `success` / `on-success` / `success-ink` / `success-soft` | #3F6B4F / #FFF / #3F6B4F / #E2EBE2 | #8FC3A0 / #0D1614 / #8FC3A0 / #1B3327 | confirmed, free |
 | `error` / `on-error` / `error-ink` / `error-soft` | #B03A30 / #FFF / #A0392E / #F6E0DD | #F08A7E / #0D1614 / #F08A7E / #3C2424 | booked, alerts, errors |
 | `focus` | #7A5C22 | #D4B47C | focus ring |
-| `brass` | #C5A46D | #C5A46D | decoration only (rack rail, hooks) |
+| `brass` | #C5A46D | #C5A46D | decoration only (rack rail, hooks, the logo's H) |
+| `logo` | #183B35 | #183B35 | ground of the HotelFlow logo |
 | `stripe` | #183B35 | #070D0B | key-card magnetic stripe |
 | `backdrop` | #183B35 | #070D0B | dialog backdrop, used at 60% (`backdrop:bg-backdrop/60`) |
 
@@ -100,9 +101,16 @@ failure). `brass` is decorative and never carries meaning.
   today's numbers) are rows in one bordered list or a `<dl>`, not a grid of identical cards.
   Exception (owner, 16 Dec): the **homepage hotels are cards** (two columns from 640 px; the whole
   card opens the guest chat, the "Manager portal" link sits above it; hover from `cardInteractive`).
-- **Homepage**: the hero is still the live guest chat (`ChatPanel persist={false}`), not feature
-  cards; below it "What the desk does" (the `rooms/suite.jpg` photo with its credit shown under it,
-  plus three points that each describe a feature that exists), then the hotel cards.
+- **Logo** (`components/Logo.tsx`): HotelFlow's own mark, the same shapes as the tab icon, always on
+  the `logo` token (#183B35 in both themes; `primary` is brass in dark). `LogoLink` = logo +
+  "HotelFlow". Monogram = a hotel, Logo = the product; never swap them.
+- **Homepage** (`pages/Home.tsx`, `pages/home/*`, all text in `content/home.ts`): one page. The hero
+  is still the live guest chat (`ChatPanel persist={false}`), not feature cards; then "What the desk
+  does" (the `rooms/suite.jpg` photo with its credit, three points that each describe a feature that
+  exists), the hotel cards, and nine sections on how it is built. Each section: heading, one plain
+  sentence in `ink`, then the detail in `muted`. Forms vary with the content: key tags on a brass rail
+  (how it works), SVG diagram, rows (agents, stack), numbered steps for real sequences, a table with
+  targets (evals). No number that isn't in the repo.
 - **Guest chat**: typing dots only while a reply is pending (static with reduced motion); new
   messages `fadeUp`, messages restored from localStorage static; guest message states Sending
   (dimmed) and failed + Retry (same `client_message_id`); the connection line comes from
@@ -154,9 +162,9 @@ Use these instead of writing your own; only the UI base PR changes this folder, 
 - On-load entrances (homepage hero, signup steps) are CSS:
   `motion-safe:animate-[hf-pop-in_var(--dur-slow)_var(--ease-out)_both]` (keyframes with only a
   `from`, so content stays visible if it never runs). Scroll reveal fails open (`useReveal`,
-  local to `Home.tsx`): a section is hidden only after mount, only when it starts below the fold
-  and motion is allowed, and a 6 s timeout shows it anyway. Move it to `components/ui/` if another
-  page needs it.
+  in `pages/home/reveal.ts`; the build sections use it only for the step rail and the diagram): a
+  section is hidden only after mount, only when it starts below the fold and motion is allowed, and
+  a 6 s timeout shows it anyway. Move it to `components/ui/` if another page needs it.
 - The reduced-motion rule in index.css cuts every CSS transition/animation; Motion follows the
   system setting through `MotionConfig`.
 - Theme switch: `lib/theme.ts` adds `.theme-switching` to `<html>` for 300 ms (colours cross-fade);

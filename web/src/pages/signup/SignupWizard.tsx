@@ -13,6 +13,7 @@ import { DocumentsPanel } from '@/components/forms/DocumentsPanel'
 import { ExtraForm, RoomTypeForm } from '@/components/forms/inventory'
 import { expandRoomNumbers, UNIT_LABEL } from '@/lib/inventory'
 import { SettingsForm } from '@/components/forms/SettingsForm'
+import { LogoLink } from '@/components/Logo'
 import { MockBanner } from '@/components/MockBanner'
 import { ThemeToggle } from '@/components/ThemeToggle'
 import { QrCode } from '@/components/QrCode'
@@ -53,9 +54,7 @@ export function SignupWizard() {
     <div className="min-h-dvh bg-bg">
       <MockBanner />
       <StickyHeader className="mx-auto flex max-w-4xl items-center justify-between gap-3 px-4 py-3">
-        <Link to="/" className="font-display text-xl font-semibold">
-          HotelFlow
-        </Link>
+        <LogoLink />
         <div className="flex items-center gap-3">
           {session && (
             <Link to={`/${session.hotel_slug}/manager`} className="text-sm text-accent-ink hover:underline">

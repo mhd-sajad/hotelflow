@@ -1,5 +1,6 @@
 /**
- * Homepage `/` (SPEC §11): product intro, listed hotels, "Create your hotel".
+ * Homepage `/` (SPEC §11), all on one page: hero with the live demo chat, what the desk does, the
+ * listed hotels, then how it is built (`home/sections.tsx`). All text is in `content/home.ts`.
  * The hero is the real guest chat of the first demo hotel (not persisted), so a visitor can try
  * the receptionist before signing up.
  *
@@ -10,9 +11,10 @@
  * is allowed, and shows it when it scrolls in.
  */
 import { BellRing, CalendarCheck, FileText, MessagesSquare } from 'lucide-react'
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type TransitionEvent } from 'react'
+import { useEffect, type CSSProperties, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { api } from '@/api'
+import { LogoLink } from '@/components/Logo'
 import { MockBanner } from '@/components/MockBanner'
 import { Monogram } from '@/components/Monogram'
 import { ThemeToggle } from '@/components/ThemeToggle'
@@ -21,15 +23,16 @@ import { cardInteractive } from '@/components/ui/card-variants'
 import { ErrorBox } from '@/components/ui/feedback'
 import { Skeleton, SkeletonText } from '@/components/ui/skeleton'
 import { StickyHeader } from '@/components/ui/sticky-header'
+import { DESK, HERO, HOTELS } from '@/content/home'
 import { useAsync } from '@/lib/useAsync'
 import { cn } from '@/lib/utils'
 import { ChatPanel } from '@/pages/guest/ChatPanel'
+import { clearDelay, delay, ENTER, reveal, useReveal } from './home/reveal'
+import { SectionNav } from './home/SectionNav'
+import { BuildSections } from './home/sections'
+import { SiteFooter } from './home/SiteFooter'
 
 const DEMO_SLUG = 'sunrise-inn'
-
-/** CSS entrance for content on screen at load (index.css `hf-pop-in`, 250 ms; off with reduced motion). */
-const ENTER = 'motion-safe:animate-[hf-pop-in_var(--dur-slow)_var(--ease-out)_both]'
-const delay = (ms: number): CSSProperties => ({ animationDelay: `${ms}ms` })
 
 /** Photo credit for the section photo (web/public/rooms/LICENSES.md). */
 const PHOTO = {
@@ -41,114 +44,50 @@ const PHOTO = {
   licenceUrl: 'https://creativecommons.org/licenses/by-sa/2.0',
 }
 
-const FEATURES = [
-  {
-    icon: CalendarCheck,
-    title: 'Books, changes and cancels rooms',
-    text: 'Prices and free rooms come from your own room list. Every booking is read back with exact dates and the total, and saved only after the guest says yes.',
-  },
-  {
-    icon: FileText,
-    title: 'Answers from your policy document',
-    text: 'Upload your house rules PDF. Answers name the section they come from, and anything the document does not cover goes to your team.',
-  },
-  {
-    icon: BellRing,
-    title: 'Calls your team when a person is needed',
-    text: 'A guest who asks for a person, a request the desk cannot handle or a late cancellation becomes an alert in your manager portal.',
-  },
-]
-
-type RevealState = 'shown' | 'waiting'
-
-/**
- * Scroll reveal that fails open: the element renders visible; after mount, if it starts below
- * the fold and motion is allowed, it waits (faded) until it scrolls into view.
- */
-function useReveal<T extends HTMLElement>() {
-  const ref = useRef<T>(null)
-  const [state, setState] = useState<RevealState>('shown')
-  const [waited, setWaited] = useState(false)
-  useEffect(() => {
-    const el = ref.current
-    if (!el || typeof IntersectionObserver === 'undefined') return
-    if (!window.matchMedia('(prefers-reduced-motion: no-preference)').matches) return
-    if (el.getBoundingClientRect().top < window.innerHeight * 0.9) return
-    setState('waiting')
-    setWaited(true)
-    const io = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((e) => e.isIntersecting)) {
-          setState('shown')
-          io.disconnect()
-        }
-      },
-      { rootMargin: '0px 0px -10% 0px' },
-    )
-    io.observe(el)
-    // Never leave content hidden if the observer does not fire (e.g. printing, odd browsers).
-    const t = window.setTimeout(() => setState('shown'), 6000)
-    return () => {
-      io.disconnect()
-      window.clearTimeout(t)
-    }
-  }, [])
-  const waiting = state === 'waiting'
-  /** Stagger delay for child `i`, only while the reveal plays (hovers stay instant). */
-  const delayFor = (i: number, base = 80): CSSProperties | undefined =>
-    waited && !waiting ? { transitionDelay: `${base + i * 60}ms` } : undefined
-  return { ref, waiting, delayFor }
-}
-
-/** Drop a stagger delay once the reveal has played, so later hovers start at once. */
-const clearDelay = (e: TransitionEvent<HTMLElement>) => {
-  if (e.target === e.currentTarget) e.currentTarget.style.transitionDelay = ''
-}
-
-/** Classes for a revealed block: 250 ms fade + 12 px rise. */
-const reveal = (waiting: boolean) =>
-  cn('transition-[opacity,translate,scale,box-shadow,border-color] duration-[250ms] ease-out', waiting && 'translate-y-3 opacity-0')
+/** Icons for `DESK.features`, in the same order. */
+const FEATURE_ICONS = [CalendarCheck, FileText, BellRing]
 
 export function Home() {
   const { data: hotels, error, loading } = useAsync(() => api.listHotels(), [])
   const demo = useAsync(() => api.getHotelPublic(DEMO_SLUG), [])
+  // Opened with an anchor (`/#agents`): this page loads on demand, so the browser found nothing to scroll to.
+  useEffect(() => {
+    const id = window.location.hash.slice(1)
+    if (id) document.getElementById(id)?.scrollIntoView()
+  }, [])
   return (
     <div className="min-h-dvh bg-bg">
       <MockBanner />
       <StickyHeader className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3">
-        <Link to="/" className="font-display text-xl font-semibold">
-          HotelFlow
-        </Link>
+        <LogoLink />
         <div className="flex items-center gap-2">
           <ThemeToggle />
           <Link to="/signup" className={buttonVariants({ variant: 'outline', size: 'sm' })}>
-            Create your hotel
+            {HERO.create}
           </Link>
         </div>
       </StickyHeader>
 
-      <main className="mx-auto max-w-6xl px-4 pb-20">
-        <section className="grid items-center gap-10 py-8 lg:grid-cols-[1fr_minmax(0,460px)] lg:gap-14 lg:py-16">
+      <main>
+        <section className="mx-auto grid max-w-6xl items-center gap-10 px-4 py-8 lg:grid-cols-[1fr_minmax(0,460px)] lg:gap-14 lg:py-16">
           <div className="min-w-0">
             <span aria-hidden="true" className={cn('mb-5 block h-0.5 w-12 rounded-full bg-brass', ENTER)} />
             <h1 className={cn('text-4xl leading-[1.08] font-semibold text-balance sm:text-5xl lg:text-6xl', ENTER)} style={delay(40)}>
-              A front desk that never closes.
+              {HERO.title}
             </h1>
             <p className={cn('mt-5 max-w-xl text-lg text-muted text-pretty', ENTER)} style={delay(100)}>
-              Your guests chat with a receptionist that books, changes and cancels rooms, answers from your own policy
-              document, and calls your team when a person is needed. It reads every booking back and saves it only after
-              the guest says yes.
+              {HERO.intro}
             </p>
             <p className={cn('mt-3 max-w-xl text-muted', ENTER)} style={delay(140)}>
-              Set up your hotel in under ten minutes. <span className="hidden lg:inline">Try the desk on the right first.</span>
-              <span className="lg:hidden">Try the desk below first.</span>
+              {HERO.setup} <span className="hidden lg:inline">{HERO.tryWide}</span>
+              <span className="lg:hidden">{HERO.tryNarrow}</span>
             </p>
             <div className={cn('mt-7 flex flex-wrap items-center gap-3', ENTER)} style={delay(180)}>
               <Link to="/signup" className={buttonVariants({ size: 'lg' })}>
-                Create your hotel
+                {HERO.create}
               </Link>
               <Link to={`/${DEMO_SLUG}`} className={buttonVariants({ variant: 'ghost', size: 'lg' })}>
-                <MessagesSquare /> Open the full guest page
+                <MessagesSquare /> {HERO.openGuest}
               </Link>
             </div>
           </div>
@@ -166,15 +105,20 @@ export function Home() {
               <ChatSkeleton />
             )}
             <figcaption className="border-t border-line bg-surface-2 px-4 py-2 text-xs text-muted">
-              Live demo with Sunrise Inn. Try “Book a room for this weekend”.
+              {HERO.demoCaption}
             </figcaption>
           </figure>
         </section>
 
-        <HowItWorks />
+        <SectionNav />
 
-        <Hotels hotels={hotels} loading={loading} error={error} />
+        <div className="mx-auto max-w-6xl px-4 pb-20">
+          <WhatTheDeskDoes />
+          <Hotels hotels={hotels} loading={loading} error={error} />
+          <BuildSections />
+        </div>
       </main>
+      <SiteFooter />
     </div>
   )
 }
@@ -195,10 +139,10 @@ function ChatSkeleton() {
   )
 }
 
-function HowItWorks() {
+function WhatTheDeskDoes() {
   const { ref, waiting, delayFor } = useReveal<HTMLElement>()
   return (
-    <section ref={ref} aria-labelledby="how-title" className="mt-10 grid items-center gap-8 border-t border-line pt-12 lg:mt-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:gap-14 lg:pt-16">
+    <section ref={ref} id="desk" aria-labelledby="desk-title" className="grid scroll-mt-20 items-center gap-8 pt-12 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:gap-14 lg:pt-16">
       <figure className="min-w-0">
         <div className="overflow-hidden rounded-2xl border border-line bg-surface-2 shadow-card">
           <img
@@ -227,15 +171,18 @@ function HowItWorks() {
       </figure>
 
       <div className={cn('min-w-0', reveal(waiting))}>
-        <h2 id="how-title" className="text-3xl font-semibold sm:text-4xl">
-          What the desk does for you
+        <h2 id="desk-title" className="text-3xl font-semibold sm:text-4xl">
+          {DESK.title}
         </h2>
         <ul className="mt-6 flex flex-col gap-6">
-          {FEATURES.map((f, i) => (
-            <Item key={f.title} icon={<f.icon className="size-5" />} title={f.title} waiting={waiting} style={delayFor(i)}>
-              {f.text}
-            </Item>
-          ))}
+          {DESK.features.map((f, i) => {
+            const Icon = FEATURE_ICONS[i]
+            return (
+              <Item key={f.title} icon={<Icon className="size-5" />} title={f.title} waiting={waiting} style={delayFor(i)}>
+                {f.text}
+              </Item>
+            )
+          })}
         </ul>
       </div>
     </section>
@@ -261,12 +208,12 @@ type HotelsProps = { hotels: Awaited<ReturnType<typeof api.listHotels>> | undefi
 function Hotels({ hotels, loading, error }: HotelsProps) {
   const { ref, waiting, delayFor } = useReveal<HTMLElement>()
   return (
-    <section ref={ref} aria-labelledby="hotels-title" className="mt-16 border-t border-line pt-12 lg:mt-20 lg:pt-16">
+    <section ref={ref} id="hotels" aria-labelledby="hotels-title" className="mt-16 scroll-mt-20 border-t border-line pt-12 lg:mt-20 lg:pt-16">
       <div className={reveal(waiting)}>
         <h2 id="hotels-title" className="text-3xl font-semibold sm:text-4xl">
-          Hotels at the desk
+          {HOTELS.title}
         </h2>
-        <p className="mt-2 text-muted">Chat with reception as a guest, or open the hotel's manager portal.</p>
+        <p className="mt-2 text-muted">{HOTELS.lead}</p>
       </div>
       <ErrorBox error={error} className="mt-6" />
       {loading && (

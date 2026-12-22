@@ -1,18 +1,17 @@
 /**
  * Routes (SPEC §2, §11). Static paths rank above `/:hotel`, so "signup" is never read as a
- * hotel slug; the API also refuses reserved slugs at signup. The manager portal and the signup
- * wizard load on demand, so the guest page (often on a phone) downloads only what it needs.
+ * hotel slug; the API also refuses reserved slugs at signup. The homepage, the
+ * manager portal and the signup wizard load on demand, so the guest page (often on a phone) downloads only what it needs.
  */
 import { createBrowserRouter } from 'react-router'
 import { GuestPage } from '@/pages/guest/GuestPage'
-import { Home } from '@/pages/Home'
 import { Loading } from '@/components/ui/feedback'
 import { NotFound } from '@/pages/NotFound'
 
 const page = <M,>(load: () => Promise<M>, pick: (m: M) => React.ComponentType) => async () => ({ Component: pick(await load()) })
 
 export const router = createBrowserRouter([
-  { path: '/', element: <Home /> },
+  { path: '/', hydrateFallbackElement: <Loading />, lazy: page(() => import('@/pages/Home'), (m) => m.Home) },
   { path: '/signup', hydrateFallbackElement: <Loading />, lazy: page(() => import('@/pages/signup/SignupWizard'), (m) => m.SignupWizard) },
   { path: '/:hotel', element: <GuestPage /> },
   {
