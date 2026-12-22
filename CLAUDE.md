@@ -2,7 +2,7 @@
 
 Working rules for the coding agent. Read this first, every session.
 
-> v1.24, 22 Dec 2026. Matches SPEC.md v2.18. Submitted Fri 18 Dec; hosted on Azure since 22 Dec (`docs/deployment.md`, operations in `docs/runbook.md`).
+> v1.25, 22 Dec 2026. Matches SPEC.md v2.19. Submitted Fri 18 Dec; hosted on Azure since 22 Dec (`docs/deployment.md`, operations in `docs/runbook.md`).
 
 ## 1. Source of truth
 
