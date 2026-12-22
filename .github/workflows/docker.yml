@@ -1,6 +1,6 @@
 # Builds the API and web images (Dockerfile, web/Dockerfile) on every push and PR, so we know
 # they build and run. Nothing is pushed and nothing deploys here: deploy.yml pushes to GHCR and
-# deploys to Azure (docs/deployment.md, AC-10 deploy part).
+# deploys to Azure (docs/deployment.md, AC-10 deploy part). The `bicep` job checks infra/azure builds.
 name: docker
 
 on:
@@ -67,3 +67,31 @@ jobs:
       - name: Web container log
         if: always()
         run: docker logs web || true
+
+  bicep:
+    name: bicep builds (infra/azure)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build main.bicep and main.bicepparam (placeholder values, nothing deployed)
+        env:
+          API_IMAGE: ghcr.io/mhd-sajad/hotelflow-api:ci
+          WEB_IMAGE: ghcr.io/mhd-sajad/hotelflow-web:ci
+          PG_ADMIN_PASSWORD: placeholder
+          PG_APP_PASSWORD: placeholder
+          JWT_SECRET: placeholder
+          STAFF_PASSWORD: placeholder
+          GROQ_API_KEY: placeholder
+          NVIDIA_API_KEY: placeholder
+          LANGFUSE_PUBLIC_KEY: placeholder
+          LANGFUSE_SECRET_KEY: placeholder
+        run: |
+          az bicep install
+          bicep="$HOME/.azure/bin/bicep"
+          # Linter warnings fail the step too (e.g. a secret in an output).
+          "$bicep" build infra/azure/main.bicep --stdout 2> bicep.log > /dev/null
+          "$bicep" build-params infra/azure/main.bicepparam --stdout 2>> bicep.log > /dev/null
+          cat bicep.log
+          if grep -qE "\) : (Warning|Error)" bicep.log; then exit 1; fi
+          bash -n infra/azure/what-if.sh
