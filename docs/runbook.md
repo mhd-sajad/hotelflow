@@ -1,12 +1,25 @@
 # HotelFlow on Azure — runbook
 
-How to operate the hosted copy (`docs/deployment.md` has the design). Resource group
-`rg-hotelflow-prod`, Central India. The full runbook (first deploy, rollback, demo day, cost
-check, reminders) is added in deployment step 5; this first version has the demo data section.
+How to operate the hosted copy. `docs/deployment.md` has the design and the reasons; this file has
+the steps. Everything is in resource group `rg-hotelflow-prod`, Central India.
 
-## First deploy: one-time fixes (22 Dec)
+| What | Name |
+|---|---|
+| Public URL | https://ca-hotelflow-web.orangeplant-cf218372.centralindia.azurecontainerapps.io |
+| Web app (public, nginx) | `ca-hotelflow-web` |
+| API (internal, min 0, max 1) | `ca-hotelflow-api` |
+| Jobs | `caj-hotelflow-migrate` (each deploy), `caj-hotelflow-summary` (every 15 min), `caj-hotelflow-demo-data` (by hand) |
+| Database | PostgreSQL Flexible Server `psql-hotelflow-<sfx>` (B1MS, free for 12 months) |
+| Photos | storage account `sthotelflow<sfx>`, container `media` |
+| Workflows | `deploy` (every push to `main`, or by hand), `demo-data` (by hand) |
 
-What the first run (`deploy` run 51052130566) ran into, so a rebuild doesn't hit it again:
+`<sfx>` is the six-character suffix Azure shows in the resource names. The CLI commands below run
+in Azure Cloud Shell (portal → the `>_` icon), which is already logged in.
+
+## First deploy (22 Dec 2026)
+
+The first successful deploy was run #4 (manual, image `49c4780`, `infra=true`). The three runs
+before it failed. What went wrong, so a rebuild doesn't hit it again:
 
 - **Azure login `AADSTS700213`**: GitHub presents the immutable-ID subject
   `repo:mhd-sajad@218607823/hotelflow@1489949335:environment:production`. The identity
@@ -15,9 +28,9 @@ What the first run (`deploy` run 51052130566) ran into, so a rebuild doesn't hit
 - **GHCR packages private**: the deploy job stops at "Images exist and are public"; make both
   packages public, then *Re-run failed jobs* (done 22 Dec).
 - **Express environment**: without `environmentMode`, Azure created `cae-hotelflow-prod` as an
-  Express environment (no jobs, no `allowInsecure`). `main.bicep` now pins `WorkloadProfiles`.
-  The mode can't change in place, so an environment in another mode is deleted once, by hand,
-  before the next deploy (`deploy.yml` stops with these commands if it finds one):
+  Express environment (no jobs, no `allowInsecure`). `main.bicep` now pins `WorkloadProfiles`
+  (PR 45). The mode can't change in place, so an environment in another mode is deleted once, by
+  hand, before the next deploy (`deploy.yml` stops with these commands if it finds one):
 
   ```bash
   az containerapp delete     -g rg-hotelflow-prod -n ca-hotelflow-web  --yes
@@ -28,7 +41,194 @@ What the first run (`deploy` run 51052130566) ran into, so a rebuild doesn't hit
   Then re-run the deploy workflow (Actions → deploy → Run workflow on `main`). The database and
   storage account are not touched.
 - **PostgreSQL `ServerIsBusy`**: the server's configurations, firewall rules and database now
-  deploy one after another (`dependsOn` chain in `main.bicep`).
+  deploy one after another (`dependsOn` chain in `main.bicep`, PR 45).
+- **Azure internal server error on the web app**: one Bicep run failed with an `InternalServerError`
+  from Azure while creating `ca-hotelflow-web`. Nothing was wrong with the template; **Re-run failed
+  jobs** went through. If it happens again, re-run once before looking further.
+- **Langfuse `UnauthorizedError` (401) in the migrate job**: the last migrate step, prompt sync,
+  failed because the `LANGFUSE_PUBLIC_KEY` secret held the Langfuse **project ID**, not the public
+  key. The keys are under Langfuse Cloud → project `hotelflow` → Settings → API keys: the public key
+  starts with `pk-lf-`, the secret key with `sk-lf-`. The host is the EU one
+  (`https://cloud.langfuse.com`, set in `main.bicep`); keys from a US project are refused there too.
+  After fixing the secret, the deploy has to run with **`infra=true`** (next section).
+
+In a healthy first sync the migrate log shows `Prompt '<name>-label:production' not found during
+refresh, evicting from cache` for each prompt, then `updated: concierge, coordinator, …`. Those
+warnings only mean the prompts didn't exist in Langfuse yet. When no prompt changed, a later sync
+prints `updated: nothing (all up to date)`.
+
+## Every deploy
+
+Merging a PR into `main` deploys it (`deploy.yml`, `docs/deployment.md` §6): tests → images →
+infrastructure (only when needed) → migrate job → apps → smoke test of the public URL. It takes
+about 15–20 minutes with the tests and image builds; run #4, without them, took 8 minutes (Bicep
+4 min, migrate 2 min, apps 30 s, smoke test 50 s including a 45 s cold start).
+
+- **Watch it**: Actions → deploy → the run. The migrate job's log is printed in the "Migrate" step;
+  the smoke test prints `ok` for every URL it checked.
+- **If it fails before "Apps to the new image"**, the site still runs the previous version: the
+  apps are only moved after a successful migration.
+- **Only one deploy runs at a time**; a second merge waits for the first (never cancelled).
+
+### After changing a secret or a GitHub variable
+
+Secrets and variables (`SEED_DEMO_HOTELS`, `CUSTOM_DOMAIN`, `OWNER_IP`) reach Azure only through the
+Bicep step, which a normal push skips when `infra/azure/` didn't change. So after changing one:
+
+1. GitHub → Settings → Environments → `production` → change the secret or variable.
+2. Actions → **deploy** → **Run workflow** on `main`, tick **infra**, leave `image_tag` empty (or set
+   it to the running SHA to skip the tests and builds).
+3. Check the run is green. The apps get a new revision with the new values.
+
+## Demo day
+
+The API sleeps when nobody uses it (min replicas 0), so the first chat after a quiet spell waits
+**30–90 seconds** (up to about 3 minutes if Azure has to pull the image again). Before a demo, keep
+it awake:
+
+1. **About 10 minutes before**, in Cloud Shell:
+
+   ```bash
+   az containerapp update -g rg-hotelflow-prod -n ca-hotelflow-api --min-replicas 1 -o none
+   ```
+
+   (Portal: `ca-hotelflow-api` → Application → Scale → Min replicas `1` → Save.) Then open the public
+   URL and one hotel's chat page so the web app is awake too, and send one message.
+2. **Right after the demo**, put it back:
+
+   ```bash
+   az containerapp update -g rg-hotelflow-prod -n ca-hotelflow-api --min-replicas 0 -o none
+   ```
+
+   Forgetting this is the one thing that can break the budget: an always-on API costs about
+   ₹3,200 a month (≈ ₹4 per idle hour, ≈ ₹17 per busy hour). The next deploy also sets it back to
+   0, but don't rely on that.
+3. Optional: run **demo-data** → `clean-demo-activity` before the demo for an empty alerts list and
+   fresh bookings (see "Demo data" below).
+
+Other things to know during a demo:
+
+- **Summaries can take up to 15 minutes.** In the cloud the summary job (BR-42) runs every
+  15 minutes, not every minute as on the laptop. A conversation ends 30 minutes after its last
+  message, so its summary appears in the manager portal up to 15 minutes after that. To show one
+  sooner: portal → `caj-hotelflow-summary` → **Run now**, or
+  `az containerapp job start -g rg-hotelflow-prod -n caj-hotelflow-summary`.
+- **The manager portal keeps the API awake** while its tab is visible (live updates). A hidden tab
+  closes the connection after 15 minutes. Close the portal tab after the demo.
+- **Staff logins** are `manager@sunrise-inn.demo` and `manager@lakeview-retreat.demo` (also
+  `housekeeping@…`), with the `STAFF_PASSWORD` secret, not the laptop's `demo-password`.
+- **Model**: Groq `gpt-oss-120b` first, NIM Nemotron when Groq's daily quota (100 requests per
+  model) runs out. Many rehearsal chats on the same day can use up Groq before the demo.
+
+## Rollback
+
+**Bad code** (the new version misbehaves, the database is fine):
+
+1. Find the last good SHA: Actions → deploy → the last green run before the bad one → its commit.
+2. Actions → **deploy** → **Run workflow** on `main` with `image_tag` = that full SHA and
+   **`skip_migrate` ticked**. It skips the tests and builds, moves the apps and jobs back to the old
+   images and runs the smoke test. Always tick `skip_migrate`: the old image doesn't know a newer
+   schema, and migrations are backward compatible, so old code runs on the new schema.
+3. Fastest manual path (if GitHub Actions is down):
+
+   ```bash
+   az containerapp update -g rg-hotelflow-prod -n ca-hotelflow-api --image ghcr.io/mhd-sajad/hotelflow-api:<sha> -o none
+   az containerapp update -g rg-hotelflow-prod -n ca-hotelflow-web --image ghcr.io/mhd-sajad/hotelflow-web:<sha> -o none
+   ```
+
+4. Revert the bad PR on GitHub, so the next merge doesn't deploy it again.
+
+**Bad migration** (data or schema is wrong):
+
+1. Prefer a fix-forward: a new migration in a PR that repairs the schema or data. Alembic
+   `downgrade` only if that migration has a tested downgrade.
+2. Last resort, **point-in-time restore** (backups are kept 7 days). It restores into a **new**
+   server; data written after the restore time is lost there.
+
+   ```bash
+   az postgres flexible-server restore -g rg-hotelflow-prod \
+     --name psql-hotelflow-<sfx>-restore --source-server psql-hotelflow-<sfx> \
+     --restore-time "2026-12-22T10:00:00+05:30"
+   ```
+
+   The server name is fixed in `main.bicep`, so pointing the apps at the restored server needs a
+   small Bicep change (a server-name parameter) and a deploy with `infra=true`; ask for that PR
+   before restoring. A second server also costs money (the free tier covers one B1MS), so delete
+   whichever one you don't keep.
+
+**Bad infrastructure change**: revert the PR. The next deploy runs Bicep again (because
+`infra/azure/` changed) and puts the old settings back. Resources that the bad change added stay
+until they're deleted by hand (Bicep deploys in incremental mode).
+
+## Costs
+
+The budget is ₹1,000 a month. In the first 12 months the database and storage are free, and the
+apps stay inside the Container Apps free grant at about 21 awake hours a month (`docs/deployment.md`
+§3).
+
+**A day after the first deploy (23 Dec), and then once a month:**
+
+1. Portal → **Cost Management** → **Cost analysis**, scope `rg-hotelflow-prod`, this month, group
+   by **Service name** (then by **Resource**).
+2. Expected: **Azure Database for PostgreSQL ₹0** (free tier). If it shows a charge, the server
+   isn't on the free offer: check its compute is *Burstable B1ms* and storage 32 GB, and ask before
+   changing anything. Container Apps, Storage and Log Analytics should be ₹0 or a few rupees.
+   Costs show up with a delay of up to a day.
+3. Portal → Cost Management → **Budgets**: check there is a ₹1,000 monthly budget on the
+   subscription with an e-mail alert (create one if not: Add → monthly, ₹1,000, alerts at 50 %, 80 %
+   and 100 %).
+4. If Container Apps cost more than expected: `ca-hotelflow-api` → Application → Scale must say
+   **min replicas 0**, and Metrics → Replica count should drop to 0 when nobody uses the site.
+
+**A week after the first deploy (29 Dec)**: `ca-hotelflow-api` → Monitoring → Metrics → **Memory
+working set** (max). If it stays well under 2 GiB, the API can shrink to 1 vCPU / 2 GiB
+(`apiCpu`/`apiMemory` in `main.bicepparam`), which saves about a third of its cost.
+
+## Reminders
+
+- **Dec 2027: the free year ends.** The PostgreSQL free tier (750 hours of B1MS, 32 GB) and the
+  5 GB of free Blob storage last 12 months from when the subscription started them. After that the
+  database alone costs about ₹1,500 a month, over the budget. Set a calendar reminder for
+  **1 Dec 2027** to decide: stop the server (`az postgres flexible-server stop`; Azure restarts a
+  stopped server after 7 days), delete the resource group, or move to a paid plan on purpose.
+- **Azure for Students credit** renews yearly; check its end date under Subscriptions →
+  *Azure for Students* → Overview.
+- **Groq and NIM keys** are personal keys in GitHub secrets. When one is rotated, update the secret
+  and deploy with `infra=true`.
+
+## Custom domain (optional)
+
+The web app can also answer on your own domain, with a free certificate that Azure renews
+(`docs/deployment.md` §4). Nothing is set by default.
+
+1. **Get the two values** (Cloud Shell):
+
+   ```bash
+   az containerapp env show -g rg-hotelflow-prod -n cae-hotelflow-prod \
+     --query "{domain: properties.defaultDomain, verificationId: properties.customDomainConfiguration.customDomainVerificationId}" -o table
+   ```
+
+2. **Create the DNS records** at your registrar, for a subdomain such as `hotels.example.com`:
+
+   | Type | Name | Value |
+   |---|---|---|
+   | CNAME | `hotels` | `ca-hotelflow-web.<domain from step 1>` |
+   | TXT | `asuid.hotels` | `<verificationId from step 1>` |
+
+   For an apex domain (`example.com`) use an **A** record to the environment's static IP
+   (`az containerapp env show … --query properties.staticIp`) and a TXT record `asuid`, and also set
+   the GitHub variable `CUSTOM_DOMAIN_VALIDATION` = `HTTP`.
+3. Wait until the records resolve (`nslookup -type=TXT asuid.hotels.example.com`), usually minutes.
+4. GitHub → Settings → Environments → `production` → Variables → add `CUSTOM_DOMAIN` =
+   `hotels.example.com`.
+5. Run **deploy** with `infra=true`. This first run adds the hostname and asks Azure for the
+   certificate (a few minutes). The next deploy sees the certificate and binds it on its own (it
+   runs Bicep while the domain isn't bound yet), so run **deploy** once more after about
+   10 minutes. That run also smoke-tests `https://hotels.example.com`.
+6. Hotel links and QR codes now use the custom domain; the default URL keeps working.
+
+To remove it: delete the `CUSTOM_DOMAIN` variable and deploy with `infra=true` (the hostname is
+removed from the app; delete the certificate under the environment → Certificates if you want).
 
 ## Demo data
 

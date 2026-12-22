@@ -17,13 +17,13 @@ budget alert is set and everything must fit inside it.
 
 | Step | PR | What | Proved by |
 |---|---|---|---|
-| 1 | this one | `docs/deployment.md`, SPEC v2.15 (§12, §14, §16 AC-10, §17.2, §19), decision rows | Owner review |
-| 2 | cloud-ready code | Blob photo storage, production settings (public URL, CORS, `sslmode=require`, pool for B1MS, nginx `Host` for internal ingress), migrations that run without superuser, models baked into the API image, production seed, `demo.sh reset` guard | Unit + integration tests, `docker.yml` |
-| 3 | infrastructure as code | Bicep in `infra/azure/` + parameters, `az deployment group what-if` output in the PR | what-if output |
-| 4 | CI/CD | `.github/workflows/deploy.yml` (tests → images → migrate → deploy → smoke) with OIDC | First green run |
-| 5 | runbook + report | `docs/runbook.md`, `docs/test-report.md` AC-10 deploy part | Recorded deploy + public-URL check |
+| 1 | PR 40 | `docs/deployment.md`, SPEC v2.15 (§12, §14, §16 AC-10, §17.2, §19), decision rows | Owner review |
+| 2 | PR 41 | Blob photo storage, production settings (public URL, CORS, `sslmode=require`, pool for B1MS, nginx `Host` for internal ingress), migrations that run without superuser, models baked into the API image, production seed, `demo.sh reset` guard | Unit + integration tests, `docker.yml` |
+| 3 | PR 43 | Bicep in `infra/azure/` + parameters, `az deployment group what-if` output in the PR | what-if output |
+| 4 | PR 44 (+ PR 45 first-deploy fixes) | `.github/workflows/deploy.yml` (tests → images → migrate → deploy → smoke) with OIDC | First green run |
+| 5 | this one | `docs/runbook.md`, `docs/test-report.md` AC-10 deploy part | Recorded deploy + public-URL check |
 
-Step 1 was approved by the owner on 19 Dec; each later step is its own PR.
+Step 1 was approved by the owner on 19 Dec; each later step is its own PR. First green deploy: run #4, 22 Dec (`docs/test-report.md`). Operating steps: `docs/runbook.md`.
 
 ## 2. Architecture
 
@@ -125,7 +125,7 @@ two PDF ingestions, and the resident size was still rising (1.50 → 1.72 GiB). 
 set); if it stays well under 2 GiB, 1 vCPU / 2 GiB saves about a third.
 
 **The one thing that can blow the budget: `api` min replicas left at 1.** An always-on 1.5 vCPU /
-3 GiB replica costs about ₹3,200/month even at the idle rate. The runbook (step 5) sets min
+3 GiB replica costs about ₹3,200/month even at the idle rate. The runbook ("Demo day") sets min
 replicas to 1 only for a demo and back to 0 afterwards, and `deploy.yml` always deploys with 0
 (the Bicep parameter `apiMinReplicas` defaults to 0). An open WebSocket keeps the API replica
 awake, so the manager portal closes its live connection after **15 minutes in a hidden tab** and
@@ -330,7 +330,7 @@ on the new schema.
   and runs the smoke test (always set `skip_migrate`: the old image doesn't know a newer schema). Fastest manual path: `az containerapp update -n ca-hotelflow-api -g rg-hotelflow-prod
   --image ghcr.io/mhd-sajad/hotelflow-api:<sha>` (same for web).
 - *Bad migration*: Alembic `downgrade` only if the migration has a tested downgrade; otherwise a
-  point-in-time restore (7-day backup) to a new server and re-point the URLs (runbook, step 5). Data
+  point-in-time restore (7-day backup) to a new server and re-point the URLs (`docs/runbook.md` "Rollback"; re-pointing needs a server-name parameter in `main.bicep` first). Data
   written after the restore point is lost, so this is the last resort.
 - *Bad infrastructure change*: revert the PR; the next deploy re-applies the old Bicep.
 
