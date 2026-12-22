@@ -88,6 +88,33 @@ class BlobPhotos:
         except ResourceNotFoundError:
             return None
 
+    def delete(self, name: str) -> bool:
+        """Delete one photo; False if it was already gone."""
+        from azure.core.exceptions import ResourceNotFoundError
+
+        try:
+            self._container.delete_blob(f"rooms/{name}")
+        except ResourceNotFoundError:
+            return False
+        return True
+
+
+def delete_room_photo(url: str) -> bool:
+    """Delete the stored photo behind an ``image_url`` this module wrote (``/media/rooms/<id>
+    .webp``), from Blob or ``MEDIA_DIR``. Any other URL (the seeded ``/rooms/...`` photos that
+    ship with the web app) is not ours and is left alone: returns False."""
+    prefix = f"{URL_PREFIX}/rooms/"
+    name = url[len(prefix) :] if url.startswith(prefix) else ""
+    if not PHOTO_NAME.match(name):
+        return False
+    if media_storage() == "azure_blob":
+        return blob_photos().delete(name)
+    path = media_dir() / "rooms" / name
+    if not path.is_file():
+        return False
+    path.unlink()
+    return True
+
 
 @lru_cache(maxsize=1)
 def blob_photos() -> BlobPhotos:

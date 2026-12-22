@@ -86,6 +86,7 @@ from `uniqueString(resourceGroup().id)` (shown as `<sfx>`).
 | Container App `api` | `ca-hotelflow-api` | **1.5 vCPU, 3 GiB** *(measured: peak 1.65 GiB and rising under load, see below)* | **min 0**, max 1, internal ingress | inside free grant (see below) |
 | Container Apps Job `summary` | `caj-hotelflow-summary` | 0.25 vCPU, 0.5 GiB | cron `*/15 * * * *`, timeout 300 s, retry 0, parallelism 1 | inside free grant |
 | Container Apps Job `migrate` | `caj-hotelflow-migrate` | 0.5 vCPU, 1 GiB | manual trigger, timeout 1800 s, retry 0 | ≈ ₹0 |
+| Container Apps Job `demo-data` | `caj-hotelflow-demo-data` | 0.5 vCPU, 1 GiB | manual trigger only (`demo-data.yml`), timeout 900 s, retry 0 | ≈ ₹0 |
 | PostgreSQL Flexible Server | `psql-hotelflow-<sfx>` | **Burstable B1MS**, PG 16, 32 GB P4 storage, 7-day backup, HA off, geo-backup off, storage autogrow off | Public access + firewall, SSL required | ₹0 for 12 months (free tier: 750 h B1MS + 32 GB storage + 32 GB backup) |
 | Storage account | `sthotelflow<sfx>` | StorageV2, **Standard LRS**, Hot, private | Anonymous access off, one container `media` | ₹0 for 12 months (5 GB LRS hot free); photos are a few MB |
 | Log Analytics workspace | `log-hotelflow-prod` | PerGB2018 | Retention **30 days**, daily cap **0.15 GB** | ₹0 (first 5 GB/month free; the cap keeps it under 4.5 GB) |
@@ -211,6 +212,15 @@ staff logins, so changing the secret and re-deploying rotates it) and `python -m
 `STAFF_PASSWORD` from a secret; with `HOTELFLOW_ENV=production` the seed refuses a missing password,
 `demo-password` or one shorter than 12 characters. `scripts/demo.sh reset` and `seed --reset` refuse to run when
 `HOTELFLOW_ENV=production` or the database host is not local.
+
+**Demo data on the hosted copy (owner, 22 Dec).** Two production-safe commands in
+`hotelflow/db/seed/demo_data.py`, run by hand from `.github/workflows/demo-data.yml` as an execution
+of the job `caj-hotelflow-demo-data` (migrate job's image and secrets, plus the Blob settings):
+`clean-demo-activity` (typed `CLEAN DEMO`) and `remove-demo-hotels` (typed `REMOVE DEMO`). They
+only touch the two demo hotels; how to run them is in `docs/runbook.md`. No nightly clean (owner,
+22 Dec). Because the migrate job seeds on every deploy, removed demo hotels stay removed only with
+`SEED_DEMO_HOTELS=false` (a GitHub variable in the `production` environment that `deploy.yml` passes
+to the migrate job).
 
 **Summary job (BR-42).** `python -m hotelflow.jobs --once` already exists; it never imports torch,
 transformers or the models (`tests/integration/test_summary_job_imports.py`), so 0.25 vCPU /

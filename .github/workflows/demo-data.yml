@@ -1,0 +1,107 @@
+# Demo data commands on the hosted copy (owner, 22 Dec; docs/runbook.md "Demo data").
+# Manual only, environment `production`. Runs `python -m hotelflow.db.seed.demo_data` (action
+# from DEMO_DATA_ACTION) as one execution of the Container Apps Job `caj-hotelflow-demo-data` (infra/azure/), which
+# has the same image, database secrets and Blob settings as the migrate job. Only the two demo
+# hotels are touched (hotelflow/db/seed/demo_data.py). No schedule: the owner chose no nightly
+# clean (22 Dec).
+name: demo-data
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "clean-demo-activity: empty bookings, chats, alerts of the demo hotels. remove-demo-hotels: delete both demo hotels and their photos."
+        type: choice
+        options: [clean-demo-activity, remove-demo-hotels]
+        required: true
+      confirm:
+        description: 'Type CLEAN DEMO (clean) or REMOVE DEMO (remove)'
+        type: string
+        required: true
+
+concurrency:
+  group: demo-data  # never two at once, and never cancelled half way
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write  # OIDC login to Azure, no stored password
+
+env:
+  RESOURCE_GROUP: rg-hotelflow-prod
+  JOB: caj-hotelflow-demo-data
+
+jobs:
+  run:
+    name: ${{ inputs.action }}
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 20
+    steps:
+      - name: Check the typed confirmation
+        env:
+          ACTION: ${{ inputs.action }}
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          case "$ACTION" in
+            clean-demo-activity) want="CLEAN DEMO" ;;
+            remove-demo-hotels)  want="REMOVE DEMO" ;;
+            *) echo "::error::unknown action"; exit 1 ;;
+          esac
+          if [ "$CONFIRM" != "$want" ]; then
+            echo "::error::$ACTION needs the confirmation '$want' exactly. Nothing was run."
+            exit 1
+          fi
+          echo "WANT=$want" >> "$GITHUB_ENV"
+
+      - uses: azure/login@v3.1.1
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Run it as a job execution
+        env:
+          ACTION: ${{ inputs.action }}
+        run: |
+          set -euo pipefail
+          az config set extension.use_dynamic_install=yes_without_prompt --only-show-errors
+          # The job's command is `python -m hotelflow.db.seed.demo_data` with no arguments: it
+          # reads the action from these two variables, set only for this run (the last step
+          # removes them, so a stray manual start just prints usage).
+          az containerapp job update -g "$RESOURCE_GROUP" -n "$JOB" --only-show-errors -o none \
+            --set-env-vars "DEMO_DATA_ACTION=$ACTION" "DEMO_DATA_CONFIRM=$WANT"
+          name=$(az containerapp job start -g "$RESOURCE_GROUP" -n "$JOB" --query name -o tsv)
+          echo "execution: $name"
+          echo "EXECUTION=$name" >> "$GITHUB_ENV"
+          for _ in $(seq 1 90); do  # up to 15 minutes
+            status=$(az containerapp job execution show -g "$RESOURCE_GROUP" -n "$JOB" \
+              --job-execution-name "$name" --query properties.status -o tsv)
+            echo "status: $status"
+            case "$status" in
+              Succeeded) exit 0 ;;
+              Failed|Stopped|Degraded) echo "::error::execution $name $status"; exit 1 ;;
+            esac
+            sleep 10
+          done
+          echo "::error::execution $name still running after 15 minutes"
+          exit 1
+
+      - name: Execution logs
+        if: always() && env.EXECUTION != ''
+        run: |
+          az containerapp job logs show -g "$RESOURCE_GROUP" -n "$JOB" \
+            --execution "$EXECUTION" --container "$JOB" --format text --only-show-errors \
+            || echo "Logs not available yet: see Log Analytics (docs/runbook.md)."
+
+      - name: Remove the action from the job
+        if: always() && env.WANT != ''
+        run: |
+          az containerapp job update -g "$RESOURCE_GROUP" -n "$JOB" --only-show-errors -o none \
+            --remove-env-vars DEMO_DATA_ACTION DEMO_DATA_CONFIRM \
+            || echo "::warning::could not remove DEMO_DATA_ACTION from $JOB: remove it in the portal"
+
+      - name: Reminder after removing
+        if: success() && inputs.action == 'remove-demo-hotels'
+        run: |
+          echo "::notice::Demo hotels removed. Set the GitHub variable SEED_DEMO_HOTELS=false in the production environment, or the next deploy seeds them again."
