@@ -286,25 +286,32 @@ env vars with secretRef in each container  →  the app reads os.environ, as tod
 
 ## 6. Deploy and rollback
 
-**On every merge to `main`** (`deploy.yml`, GitHub environment `production`, concurrency group
-`deploy-production`, never cancelled):
+**On every merge to `main`** (`.github/workflows/deploy.yml`, built in step 4; GitHub environment
+`production` for the Azure job only, concurrency group `deploy-production`, never cancelled):
 
 1. **Tests**: ruff, unit, security, concurrency, integration (same as the `backend` job in `ci.yml`,
    LLM mocked) and the web lint/test/build. A failure stops the deploy.
 2. **Images**: build `hotelflow-api` and `hotelflow-web`, push to GHCR tagged with the full git SHA
    (and `main`), using `GITHUB_TOKEN` (`packages: write`).
 3. **Azure login** (OIDC).
-4. **Infrastructure**, only when `infra/azure/**` changed (or on manual dispatch with
-   `infra=true`): `what-if`, then `az deployment group create` with `apiMinReplicas=0`, the apps'
-   current images (`apiImage`, `webImage`) and the new image for the jobs (`jobImage`), so no app
-   runs new code before step 5.
-5. **Migrate**: point `caj-hotelflow-migrate` at the new API image, start an execution, wait for it
-   (`alembic upgrade head` → seed → demo PDFs → prompt sync). A failed
-   migration stops the deploy; the old revisions keep serving.
-6. **Deploy**: update `ca-hotelflow-api`, `caj-hotelflow-summary` and `ca-hotelflow-web` to the
-   new image tags (single revision mode; revision suffix = short SHA). Container Apps start the new
-   revision and move traffic once it passes its probes.
-7. **Smoke test** on the public URL (retries for up to 5 minutes for a cold start): `GET /` is the
+4. **Infrastructure** (Bicep), only on the **first deploy** (no apps yet), when `infra/azure/**`
+   changed since the previous push, when a custom domain is set but not bound yet, or on a manual
+   run with `infra=true` (needed after changing a secret or a GitHub variable): `what-if` in the
+   log, then `az deployment group create` with `apiMinReplicas=0`, the apps' current images
+   (`apiImage`, `webImage`) and the new image for the jobs (`jobImage`), so no app runs new code
+   before step 5. Without a Bicep run the three jobs are moved to the new image with
+   `az containerapp job update` (and the migrate job gets the current `SEED_DEMO_HOTELS`).
+   Before any of this, the job checks that both images can be pulled anonymously from GHCR.
+5. **Migrate**: start an execution of `caj-hotelflow-migrate` (already on the new image) and wait
+   for it (`infra/azure/run-job.sh`: `alembic upgrade head` → seed → demo PDFs → prompt sync; its
+   log is printed in the run). A failed migration stops the deploy; the old revisions keep serving.
+6. **Deploy**: update `ca-hotelflow-api` (with min replicas 0, max 1) and `ca-hotelflow-web` to the
+   new image tags (single revision mode; revision suffix `r<run>-<attempt>-<short SHA>`, unique
+   even when an old image is re-deployed). Container Apps start the new revision and move traffic
+   once it passes its probes.
+7. **Smoke test** on the public URL (`infra/azure/smoke.sh`, retries for up to 5 minutes for a
+   cold start; with `SEED_DEMO_HOTELS=false` only the SPA and the hotel list; with a bound custom
+   domain, both URLs): `GET /` is the
    SPA, `GET /api/hotels` lists both demo hotels, `GET /api/sunrise-inn/public` and
    `/api/lakeview-retreat/public` answer, and the guest pages `/sunrise-inn` and
    `/lakeview-retreat` load. (`/health` and `/ready` are checked by the Container Apps probes inside
@@ -317,8 +324,8 @@ on the new schema.
 
 **Rollback.**
 - *Bad code*: run `deploy.yml` by hand (`workflow_dispatch`) with `image_tag=<previous SHA>` and
-  `skip_migrate=true`. It re-points the apps and the summary job at the old images and runs the
-  smoke test. Fastest manual path: `az containerapp update -n ca-hotelflow-api -g rg-hotelflow-prod
+  `skip_migrate=true`. It skips tests and builds, re-points the apps and the jobs at the old images
+  and runs the smoke test (always set `skip_migrate`: the old image doesn't know a newer schema). Fastest manual path: `az containerapp update -n ca-hotelflow-api -g rg-hotelflow-prod
   --image ghcr.io/mhd-sajad/hotelflow-api:<sha>` (same for web).
 - *Bad migration*: Alembic `downgrade` only if the migration has a tested downgrade; otherwise a
   point-in-time restore (7-day backup) to a new server and re-point the URLs (runbook, step 5). Data
@@ -401,15 +408,15 @@ Do these once, in this order. Steps marked *(after step 3/4)* wait for those PRs
 
 10. *(after the first `deploy.yml` run pushes images)* **Make the images public.** Your profile →
     Packages → `hotelflow-api` → Package settings → Change visibility → Public; same for
-    `hotelflow-web`. Then re-run the failed deploy (the first run fails at the Azure pull until
-    this is done; the runbook says so).
+    `hotelflow-web`. Then re-run the failed `deploy to Azure` job (Actions → the run → Re-run
+    failed jobs). Until then the first run stops at its first deploy step, "Images exist and are
+    public", before it changes anything in Azure, with this instruction in the error.
 
 **After that**, merging to `main` deploys. Nothing else needs a browser, except the optional
 "min replicas 1 before a demo" (one CLI command or Container App → Scale → Min replicas).
 
 ## 9. What is not in scope
 
-- Custom domain and managed certificate (the `*.azurecontainerapps.io` URL has HTTPS already).
 - VNet / private endpoint for PostgreSQL (needs a VNet-integrated environment and a private DNS
   zone, about ₹45/month and much more setup); revisit if the project outlives the course.
 - MLflow in Azure (stays local, owner 19 Dec).
