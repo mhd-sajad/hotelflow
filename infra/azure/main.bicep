@@ -107,11 +107,16 @@ resource logs 'Microsoft.OperationalInsights/workspaces@2023-09-01' = {
 }
 
 // ------------------------------------------------------------------ Container Apps environment
-resource env 'Microsoft.App/managedEnvironments@2025-01-01' = {
+// environmentMode pinned (first deploy, 22 Dec): left out, Azure created an *Express*
+// environment, which allows no jobs and no allowInsecure ingress. The mode can't change in
+// place: an environment in another mode must be deleted first (docs/runbook.md, deploy.yml
+// stops with the commands). 2026-07-01 is the first API version whose Bicep types have it.
+resource env 'Microsoft.App/managedEnvironments@2026-07-01' = {
   name: names.env
   location: location
   tags: tags
   properties: {
+    environmentMode: 'WorkloadProfiles'
     appLogsConfiguration: {
       destination: 'log-analytics'
       logAnalyticsConfiguration: {
@@ -144,12 +149,8 @@ resource pg 'Microsoft.DBforPostgreSQL/flexibleServers@2024-08-01' = {
   }
 }
 
-resource pgDb 'Microsoft.DBforPostgreSQL/flexibleServers/databases@2024-08-01' = {
-  parent: pg
-  name: dbName
-  properties: { charset: 'UTF8', collation: 'en_US.utf8' }
-}
-
+// The server's child resources go one after another (configurations -> firewall rules ->
+// database): run in parallel, Azure answers ServerIsBusy (first deploy, 22 Dec).
 // pgvector + btree_gist for the schema (SPEC §6); TLS is required by default, kept explicit.
 resource pgExtensions 'Microsoft.DBforPostgreSQL/flexibleServers/configurations@2024-08-01' = {
   parent: pg
@@ -161,7 +162,7 @@ resource pgTls 'Microsoft.DBforPostgreSQL/flexibleServers/configurations@2024-08
   parent: pg
   name: 'require_secure_transport'
   properties: { value: 'ON', source: 'user-override' }
-  dependsOn: [ pgExtensions ] // the server accepts one configuration change at a time
+  dependsOn: [ pgExtensions ]
 }
 
 // Consumption Container Apps have no fixed outbound IP: allow Azure services (docs/deployment.md §4).
@@ -169,12 +170,21 @@ resource pgAzure 'Microsoft.DBforPostgreSQL/flexibleServers/firewallRules@2024-0
   parent: pg
   name: 'AllowAllAzureServicesAndResourcesWithinAzureIps'
   properties: { startIpAddress: '0.0.0.0', endIpAddress: '0.0.0.0' }
+  dependsOn: [ pgTls ]
 }
 
 resource pgOwner 'Microsoft.DBforPostgreSQL/flexibleServers/firewallRules@2024-08-01' = if (!empty(ownerIp)) {
   parent: pg
   name: 'owner'
   properties: { startIpAddress: ownerIp, endIpAddress: ownerIp }
+  dependsOn: [ pgAzure ]
+}
+
+resource pgDb 'Microsoft.DBforPostgreSQL/flexibleServers/databases@2024-08-01' = {
+  parent: pg
+  name: dbName
+  properties: { charset: 'UTF8', collation: 'en_US.utf8' }
+  dependsOn: [ pgAzure, pgOwner ] // last child of the server
 }
 
 // ------------------------------------------------------------------ Blob storage for room photos (private)
@@ -334,7 +344,7 @@ module web 'web.bicep' = {
   }
 }
 
-resource certificate 'Microsoft.App/managedEnvironments/managedCertificates@2025-01-01' = if (!empty(customDomain)) {
+resource certificate 'Microsoft.App/managedEnvironments/managedCertificates@2026-07-01' = if (!empty(customDomain)) {
   parent: env
   name: certificateName
   location: location

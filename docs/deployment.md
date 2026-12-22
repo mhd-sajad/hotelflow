@@ -81,7 +81,7 @@ from `uniqueString(resourceGroup().id)` (shown as `<sfx>`).
 
 | Resource | Name | SKU / size | Settings that keep cost down | Est. cost / month |
 |---|---|---|---|---|
-| Container Apps environment | `cae-hotelflow-prod` | Workload-profiles environment, **Consumption** profile only | No VNet, no dedicated profile | ₹0 (no charge for the environment) |
+| Container Apps environment | `cae-hotelflow-prod` | Workload-profiles environment (`environmentMode: WorkloadProfiles`, pinned), **Consumption** profile only | No VNet, no dedicated profile | ₹0 (no charge for the environment) |
 | Container App `web` | `ca-hotelflow-web` | 0.25 vCPU, 0.5 GiB | min 0, max 1, public ingress | inside free grant |
 | Container App `api` | `ca-hotelflow-api` | **1.5 vCPU, 3 GiB** *(measured: peak 1.65 GiB and rising under load, see below)* | **min 0**, max 1, internal ingress | inside free grant (see below) |
 | Container Apps Job `summary` | `caj-hotelflow-summary` | 0.25 vCPU, 0.5 GiB | cron `*/15 * * * *`, timeout 300 s, retry 0, parallelism 1 | inside free grant |
@@ -279,7 +279,9 @@ env vars with secretRef in each container  →  the app reads os.environ, as tod
   rights. Container Apps secrets are encrypted at rest and meet SEC-06 ("environment variables /
   Key Vault"). Rotation = change the GitHub secret and re-run `deploy.yml`.
 - **Azure login uses OIDC**: GitHub's token is exchanged for an Azure token through a federated
-  credential bound to `repo:mhd-sajad/hotelflow:environment:production`; no Azure password or
+  credential bound to `repo:mhd-sajad/hotelflow:environment:production` (and its immutable-ID form
+  `repo:mhd-sajad@218607823/hotelflow@1489949335:environment:production`, which GitHub presents
+  today, §8 step 5); no Azure password or
   client secret is stored anywhere.
 - **GHCR**: the repo is public, so the two image packages are made public and Container Apps pull
   them without credentials. Images contain no secrets (`.dockerignore`, PR 28 smoke checks).
@@ -379,6 +381,12 @@ Do these once, in this order. Steps marked *(after step 3/4)* wait for those PRs
    (Subject becomes `repo:mhd-sajad/hotelflow:environment:production`; audience
    `api://AzureADTokenExchange`.) On an app registration it is under Certificates & secrets →
    Federated credentials, same values.
+   **Also add the immutable-ID subject** (first deploy, 22 Dec): GitHub now presents this repo's
+   OIDC subject with the account and repository ids,
+   `repo:mhd-sajad@218607823/hotelflow@1489949335:environment:production`, and Azure matches the
+   subject exactly (`AADSTS700213` otherwise). Add a second credential `github-production-ids`
+   (scenario *Other issuer*: issuer `https://token.actions.githubusercontent.com`, that subject,
+   audience `api://AzureADTokenExchange`). Keeping both does no harm. *(Done by the owner, 22 Dec.)*
 6. **Give it access.** `rg-hotelflow-prod` → Access control (IAM) → Add role assignment →
    **Contributor** → Members: *Managed identity* `id-hotelflow-deploy` (or the app registration) →
    Review + assign. Scope is the resource group only.

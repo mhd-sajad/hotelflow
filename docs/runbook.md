@@ -4,6 +4,32 @@ How to operate the hosted copy (`docs/deployment.md` has the design). Resource g
 `rg-hotelflow-prod`, Central India. The full runbook (first deploy, rollback, demo day, cost
 check, reminders) is added in deployment step 5; this first version has the demo data section.
 
+## First deploy: one-time fixes (22 Dec)
+
+What the first run (`deploy` run 51052130566) ran into, so a rebuild doesn't hit it again:
+
+- **Azure login `AADSTS700213`**: GitHub presents the immutable-ID subject
+  `repo:mhd-sajad@218607823/hotelflow@1489949335:environment:production`. The identity
+  `id-hotelflow-deploy` needs a federated credential with exactly that subject
+  (`github-production-ids`, added 22 Dec) next to the classic one (`docs/deployment.md` §8 step 5).
+- **GHCR packages private**: the deploy job stops at "Images exist and are public"; make both
+  packages public, then *Re-run failed jobs* (done 22 Dec).
+- **Express environment**: without `environmentMode`, Azure created `cae-hotelflow-prod` as an
+  Express environment (no jobs, no `allowInsecure`). `main.bicep` now pins `WorkloadProfiles`.
+  The mode can't change in place, so an environment in another mode is deleted once, by hand,
+  before the next deploy (`deploy.yml` stops with these commands if it finds one):
+
+  ```bash
+  az containerapp delete     -g rg-hotelflow-prod -n ca-hotelflow-web  --yes
+  az containerapp delete     -g rg-hotelflow-prod -n ca-hotelflow-api  --yes   # if it exists
+  az containerapp env delete -g rg-hotelflow-prod -n cae-hotelflow-prod --yes
+  ```
+
+  Then re-run the deploy workflow (Actions → deploy → Run workflow on `main`). The database and
+  storage account are not touched.
+- **PostgreSQL `ServerIsBusy`**: the server's configurations, firewall rules and database now
+  deploy one after another (`dependsOn` chain in `main.bicep`).
+
 ## Demo data
 
 The hosted copy has the two demo hotels (Sunrise Inn, Lakeview Retreat) for visitors, next to any
