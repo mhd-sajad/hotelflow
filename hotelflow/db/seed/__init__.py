@@ -376,6 +376,85 @@ def seed_staff(engine: Engine, spec: HotelSeed) -> list[str]:
     return added
 
 
+def seed_bookings(
+    s: Session, hotel_id: uuid.UUID, spec: HotelSeed, today: date, extras: dict[str, Extra]
+) -> date:
+    """Generate the demo bookings, relative to ``today`` (hotel date), for a hotel whose room
+    types and rooms already exist (seed, and ``demo_data clean-demo-activity``). Same random
+    pattern every time for the same ``today``. Returns the "hotel full" check-in date."""
+    hotel_rules = rules.HotelRules(
+        timezone=spec.timezone,
+        checkin_time=spec.checkin_time,
+        checkout_time=spec.checkout_time,
+        max_advance_days=spec.max_advance_days,
+        cancel_cutoff_h=spec.cancel_cutoff_h,
+    )
+    rng = random.Random(f"hotelflow-seed-{spec.slug}")  # noqa: S311 - demo data, not security
+    breakfast = extras.get("breakfast")
+    # Separate RNG so adding extras doesn't change the Day 1 booking pattern.
+    xrng = random.Random(f"hotelflow-seed-extras-{spec.slug}")  # noqa: S311 - demo data
+    rooms = {
+        (rt_name, room.number): room
+        for room, rt_name in s.execute(
+            select(Room, RoomType.name)
+            .join(RoomType, RoomType.id == Room.room_type_id)
+            .where(Room.hotel_id == hotel_id)
+        )
+    }
+    refs: set[str] = set()
+    full_ci = today + timedelta(days=spec.full_offset_days)
+    full_range = (full_ci, full_ci + timedelta(days=2))
+    for rt_spec in spec.room_types:
+        for number, _floor in rt_spec.rooms:
+            room = rooms.get((rt_spec.name, number))
+            if room is None or room.status == "out_of_service":
+                continue
+            blocked = [full_range] if rt_spec.name == spec.full_type else []
+            for ci, co in _plan_room(rng, today, blocked):
+                forced_full = (ci, co) == full_range and bool(blocked)
+                booking_status = "confirmed" if forced_full else _status(rng, today, ci, co)
+                start_at, end_at = rules.stay_range(ci, co, hotel_rules)
+                ref = rules.new_reference()
+                while ref in refs:
+                    ref = rules.new_reference()
+                refs.add(ref)
+                adults = rng.randint(1, rt_spec.capacity_adults)
+                booking = Booking(
+                    hotel_id=hotel_id,
+                    reference=ref,
+                    room_id=room.id,
+                    guest_name=rng.choice(GUESTS),
+                    phone=f"+9198{rng.randint(10_000_000, 99_999_999)}",
+                    start_at=start_at,
+                    end_at=end_at,
+                    adults=adults,
+                    children=rng.randint(0, rt_spec.capacity_children),
+                    status=booking_status,
+                    price_total=rules.price_total(rt_spec.nightly_price, (co - ci).days),
+                    channel=rng.choice(["chat", "chat", "manager"]),
+                )
+                s.add(booking)
+                if breakfast is not None and xrng.random() < 0.33:
+                    s.flush()
+                    units = rules.extra_units(
+                        "per_guest_per_night", booking.adults + booking.children, (co - ci).days
+                    )
+                    total = rules.extra_total(breakfast.price, units)
+                    s.add(
+                        BookingExtra(
+                            hotel_id=hotel_id,
+                            booking_id=booking.id,
+                            extra_id=breakfast.id,
+                            quantity=units,
+                            unit_price=breakfast.price,
+                            total_price=total,
+                        )
+                    )
+                    booking.price_total += total  # stored total = room + extras (AC-16)
+    s.flush()
+    return full_ci
+
+
 def seed_hotel(engine: Engine, spec: HotelSeed, *, today_utc: datetime, reset: bool) -> bool:
     """Create one demo hotel. Returns False if it already existed and ``reset`` is off."""
     hotel_id = demo_hotel_id(spec.slug)
@@ -398,8 +477,6 @@ def seed_hotel(engine: Engine, spec: HotelSeed, *, today_utc: datetime, reset: b
         cancel_cutoff_h=spec.cancel_cutoff_h,
     )
     today = rules.hotel_today(today_utc, hotel_rules)
-    rng = random.Random(f"hotelflow-seed-{spec.slug}")  # noqa: S311 - demo data, not security
-
     with tenant_session(hotel_id, engine, allow_owner=True) as s:
         s.add(
             Hotel(
@@ -416,12 +493,6 @@ def seed_hotel(engine: Engine, spec: HotelSeed, *, today_utc: datetime, reset: b
         )
         s.flush()
         extras = _add_missing_extras(s, hotel_id, spec)
-        breakfast = extras.get("breakfast")
-        # Separate RNG so adding extras doesn't change the Day 1 booking pattern.
-        xrng = random.Random(f"hotelflow-seed-extras-{spec.slug}")  # noqa: S311 - demo data
-        refs: set[str] = set()
-        full_ci = today + timedelta(days=spec.full_offset_days)
-        full_range = (full_ci, full_ci + timedelta(days=2))
         for rt_spec in spec.room_types:
             rt = RoomType(
                 hotel_id=hotel_id,
@@ -436,59 +507,17 @@ def seed_hotel(engine: Engine, spec: HotelSeed, *, today_utc: datetime, reset: b
             s.flush()
             for number, floor in rt_spec.rooms:
                 status = "out_of_service" if number in spec.out_of_service else "ready"
-                room = Room(
-                    hotel_id=hotel_id,
-                    room_type_id=rt.id,
-                    number=number,
-                    floor=floor,
-                    status=status,
-                )
-                s.add(room)
-                s.flush()
-                if status == "out_of_service":
-                    continue
-                blocked = [full_range] if rt_spec.name == spec.full_type else []
-                for ci, co in _plan_room(rng, today, blocked):
-                    forced_full = (ci, co) == full_range and bool(blocked)
-                    booking_status = "confirmed" if forced_full else _status(rng, today, ci, co)
-                    start_at, end_at = rules.stay_range(ci, co, hotel_rules)
-                    ref = rules.new_reference()
-                    while ref in refs:
-                        ref = rules.new_reference()
-                    refs.add(ref)
-                    adults = rng.randint(1, rt_spec.capacity_adults)
-                    booking = Booking(
+                s.add(
+                    Room(
                         hotel_id=hotel_id,
-                        reference=ref,
-                        room_id=room.id,
-                        guest_name=rng.choice(GUESTS),
-                        phone=f"+9198{rng.randint(10_000_000, 99_999_999)}",
-                        start_at=start_at,
-                        end_at=end_at,
-                        adults=adults,
-                        children=rng.randint(0, rt_spec.capacity_children),
-                        status=booking_status,
-                        price_total=rules.price_total(rt_spec.nightly_price, (co - ci).days),
-                        channel=rng.choice(["chat", "chat", "manager"]),
+                        room_type_id=rt.id,
+                        number=number,
+                        floor=floor,
+                        status=status,
                     )
-                    s.add(booking)
-                    if breakfast is not None and xrng.random() < 0.33:
-                        s.flush()
-                        units = rules.extra_units(
-                            "per_guest_per_night", booking.adults + booking.children, (co - ci).days
-                        )
-                        total = rules.extra_total(breakfast.price, units)
-                        s.add(
-                            BookingExtra(
-                                hotel_id=hotel_id,
-                                booking_id=booking.id,
-                                extra_id=breakfast.id,
-                                quantity=units,
-                                unit_price=breakfast.price,
-                                total_price=total,
-                            )
-                        )
-                        booking.price_total += total  # stored total = room + extras (AC-16)
+                )
+            s.flush()
+        full_ci = seed_bookings(s, hotel_id, spec, today, extras)
         s.flush()
         n = len(s.scalars(select(Booking.id).where(Booking.hotel_id == hotel_id)).all())
         print(
@@ -498,7 +527,19 @@ def seed_hotel(engine: Engine, spec: HotelSeed, *, today_utc: datetime, reset: b
     return True
 
 
+def seed_demo_hotels() -> bool:
+    """``SEED_DEMO_HOTELS`` (default true). The Azure migrate job seeds on every deploy, so after
+    ``demo_data remove-demo-hotels`` this is set to false to keep them removed."""
+    value = os.environ.get("SEED_DEMO_HOTELS", "true").strip().lower() or "true"
+    if value not in {"true", "false"}:
+        raise ValueError(f"SEED_DEMO_HOTELS must be true or false, not {value!r}")
+    return value == "true"
+
+
 def seed(*, reset: bool = False, engine: Engine | None = None, now: datetime | None = None) -> None:
+    if not seed_demo_hotels():
+        print("SEED_DEMO_HOTELS=false: demo hotels not seeded")
+        return
     engine = engine or _owner_engine()
     if reset:
         ensure_local_reset(engine.url.render_as_string(hide_password=True))

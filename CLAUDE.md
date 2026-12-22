@@ -2,7 +2,7 @@
 
 Working rules for the coding agent. Read this first, every session.
 
-> v1.21, 19 Dec 2026. Matches SPEC.md v2.16. Submitted Fri 18 Dec; hosting session in progress (`docs/deployment.md`).
+> v1.22, 22 Dec 2026. Matches SPEC.md v2.17. Submitted Fri 18 Dec; hosting session in progress (`docs/deployment.md`).
 
 ## 1. Source of truth
 
@@ -166,6 +166,7 @@ docker compose up -d db langfuse mlflow   # infra
 uv run alembic upgrade head               # hotelflow/db/migrations
 uv run python -m hotelflow.db.seed                  # 2 demo hotels
 uv run python -m hotelflow.rag.ingest --demo        # embed both demo PDFs
+uv run python -m hotelflow.db.seed.demo_data clean-demo-activity --confirm "CLEAN DEMO"  # also remove-demo-hotels / "REMOVE DEMO"; production-safe
 uv run python -m hotelflow.guards.injection --check # download + test the injection classifier
 uv run python -m hotelflow.model_files download|check  # both models at pinned revisions (baked into the API image)
 uv run python -m hotelflow.llm.prompts sync         # prompts/ → Langfuse prompt management

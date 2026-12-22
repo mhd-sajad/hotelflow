@@ -647,8 +647,11 @@ def ingest_chunks(
 
 
 def ingest_demo_pdfs(embedder: Embedder | None = None, engine: Engine | None = None) -> None:
-    from hotelflow.db.seed import demo_hotel_id
+    from hotelflow.db.seed import demo_hotel_id, seed_demo_hotels
 
+    if not seed_demo_hotels():  # demo hotels removed on purpose (demo_data remove-demo-hotels)
+        print("SEED_DEMO_HOTELS=false: demo PDFs not ingested")
+        return
     emb = embedder or default_embedder()
     for slug, filename in DEMO_PDFS.items():
         ctx = ToolContext(hotel_id=demo_hotel_id(slug), role="system")
