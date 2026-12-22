@@ -249,18 +249,19 @@ export const SAFETY = {
     {
       title: 'A person takes over',
       text: [
-        'The desk hands over when a guest asks for a person or is clearly frustrated, when a request is outside its tools, after two unclear turns in a row, after three failed booking checks, or past the cancellation cutoff.',
+        'The desk hands over when a guest asks for a person or is clearly frustrated, when a request is outside its tools, after two unclear turns in a row, after three failed identity checks, or past the cancellation cutoff.',
         'The manager portal shows the alert live with a reason and a summary. To change or cancel a booking, a guest needs both the reference and the phone number, and a failed check never says which one was wrong.',
       ],
     },
   ],
 }
 
-/** docs/test-report.md "Final regression run" (16 Dec 2026), SPEC §9.2–§9.4, .github/workflows/ci.yml. */
+/** docs/test-report.md "Final regression run" and, for answer quality, "Laptop QA fixes" run `f89c7b43` (16 Dec 2026); SPEC §9.2–§9.4, .github/workflows/ci.yml. */
 export const EVALS = {
   title: 'Evals and tracing',
   lead: 'The desk is tested with scripted guests and known answers, so a change that makes it worse shows up in numbers.',
-  tableCaption: 'Final regression run, 16 December 2026, answered and judged by Nemotron 3.5 Super on NVIDIA NIM',
+  tableCaption:
+    'Runs of 16 December 2026 on Nemotron 3.5 Super (NVIDIA NIM), which also judged the answers. Answer quality is from the re-run after code took over citations (MLflow run f89c7b43); the other rows are from the final regression run.',
   columns: ['Measure', 'Result', 'Target'],
   groups: [
     {
@@ -273,8 +274,8 @@ export const EVALS = {
     {
       title: 'Answer quality (Ragas, 20 core questions)',
       rows: [
-        ['Faithfulness', '0.867', '≥ 0.85'],
-        ['Answer relevancy', '0.913', '≥ 0.80'],
+        ['Faithfulness', '0.913', '≥ 0.85'],
+        ['Answer relevancy', '0.917', '≥ 0.80'],
         ['Answer correctness', '0.909', '≥ 0.80'],
         ['Says so when the document has no answer', '1.0', '≥ 0.90'],
       ],
