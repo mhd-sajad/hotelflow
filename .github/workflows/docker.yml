@@ -87,8 +87,11 @@ jobs:
           LANGFUSE_PUBLIC_KEY: placeholder
           LANGFUSE_SECRET_KEY: placeholder
         run: |
-          az bicep install
-          bicep="$HOME/.azure/bin/bicep"
+          # The Bicep CLI itself, pinned (az bicep install puts it in a path that varies by az version).
+          curl -fsSLo /tmp/bicep https://github.com/Azure/bicep/releases/download/v0.50.24/bicep-linux-x64
+          chmod +x /tmp/bicep
+          bicep=/tmp/bicep
+          "$bicep" --version
           # Linter warnings fail the step too (e.g. a secret in an output).
           "$bicep" build infra/azure/main.bicep --stdout 2> bicep.log > /dev/null
           "$bicep" build-params infra/azure/main.bicepparam --stdout 2>> bicep.log > /dev/null
