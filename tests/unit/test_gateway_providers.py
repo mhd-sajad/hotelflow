@@ -269,6 +269,52 @@ def test_gateway_throttles_per_provider(monkeypatch: pytest.MonkeyPatch):
     assert clock.sleeps == [pytest.approx(60.0)]
 
 
+def _throttled(clock: FakeClock, groq: Any, nim: Any) -> LLMGateway:
+    return LLMGateway(
+        routes=[Route("groq", "g", groq), Route("nim", "n", nim)],
+        throttle=True,
+        sleep=clock.sleep,
+        clock=clock,
+    )
+
+
+def test_a_full_minute_on_the_primary_goes_to_the_fallback_instead_of_waiting(monkeypatch):
+    """23 Dec: a guest waited up to a minute for Groq's next slot while NIM was idle."""
+    monkeypatch.setenv("LLM_RPM_GROQ", "2")
+    clock = FakeClock()
+    groq = ScriptedLLM([completion("groq")] * 3)
+    gw = _throttled(clock, groq, ScriptedLLM([completion("nim")]))
+    assert [gw.chat(MSG, prompt=PROMPT).provider for _ in range(3)] == ["groq", "groq", "nim"]
+    assert clock.sleeps == []
+    clock.now += 60  # the minute has passed: Groq answers again, it never "rested"
+    assert gw.chat(MSG, prompt=PROMPT).provider == "groq"
+
+
+def test_few_tokens_left_goes_to_the_fallback_only_when_the_wait_is_long():
+    clock = FakeClock()
+    long_wait = {"x-ratelimit-remaining-tokens": "300", "x-ratelimit-reset-tokens": "17s"}
+    gw = _throttled(clock, _groq_client(long_wait), ScriptedLLM([completion("nim")]))
+    assert [gw.chat(MSG, prompt=PROMPT).provider for _ in range(2)] == ["groq", "nim"]
+    assert clock.sleeps == []
+
+    reset_provider_state()
+    short_wait = {"x-ratelimit-remaining-tokens": "300", "x-ratelimit-reset-tokens": "1s"}
+    gw = _throttled(clock, _groq_client(short_wait), ScriptedLLM([completion("nim")]))
+    assert [gw.chat(MSG, prompt=PROMPT).provider for _ in range(2)] == ["groq", "groq"]
+    assert clock.sleeps == [pytest.approx(1.0)]
+
+
+def test_the_last_provider_waits_for_its_slot(monkeypatch):
+    monkeypatch.setenv("LLM_RPM_GROQ", "1")
+    monkeypatch.setenv("LLM_RPM_NIM", "1")
+    clock = FakeClock()
+    nim = ScriptedLLM([completion("nim")] * 2)
+    gw = _throttled(clock, ScriptedLLM([completion("groq")]), nim)
+    providers = [gw.chat(MSG, prompt=PROMPT).provider for _ in range(3)]
+    assert providers == ["groq", "nim", "nim"]
+    assert clock.sleeps == [pytest.approx(60.0)]
+
+
 # ------------------------------------------------------------------- Groq headers
 
 

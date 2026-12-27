@@ -33,7 +33,7 @@ from __future__ import annotations
 
 import hmac
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, TypeVar
@@ -268,16 +268,24 @@ def _booked_lines(
     session: Session, ctx: ToolContext, booking: Booking, n_nights: int
 ) -> list[ExtraLine]:
     """The extras stored on a booking, as quote lines (for summaries)."""
+    return booked_lines(session, ctx, {booking.id: n_nights})[booking.id]
+
+
+def booked_lines(
+    session: Session, ctx: ToolContext, nights: Mapping[uuid.UUID, int]
+) -> dict[uuid.UUID, list[ExtraLine]]:
+    """The stored extras of many bookings (id → nights) in one query, as quote lines per id."""
+    lines: dict[uuid.UUID, list[ExtraLine]] = {booking_id: [] for booking_id in nights}
     rows = session.execute(
         select(BookingExtra, Extra)
         .join(Extra, and_(Extra.id == BookingExtra.extra_id, Extra.hotel_id == ctx.hotel_id))
-        .where(BookingExtra.hotel_id == ctx.hotel_id, BookingExtra.booking_id == booking.id)
+        .where(BookingExtra.hotel_id == ctx.hotel_id, BookingExtra.booking_id.in_(nights))
         .order_by(Extra.name)
     ).all()
-    lines = []
     for be, extra in rows:
         per_stay = extra.unit == "per_stay"
-        lines.append(
+        n_nights = nights[be.booking_id]
+        lines[be.booking_id].append(
             ExtraLine(
                 key=extra.key,
                 name=extra.name,

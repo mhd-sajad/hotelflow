@@ -31,9 +31,12 @@ COPY <<'NGINX' /etc/nginx/templates/default.conf.template
 # nginx site for the web image (web/Dockerfile). ${API_URL} is filled in at container start
 # by the nginx image's envsubst step; nginx's own $variables are left alone.
 
+# Only a WebSocket sends "Connection: upgrade". Other requests send no Connection header: with
+# "close", the proxy in front of the API (Azure) may drop the connection before a long answer
+# has been read to the end.
 map $http_upgrade $connection_upgrade {
     default upgrade;
-    ''      close;
+    ''      '';
 }
 
 # Host header for the API. Empty API_HOST = keep the browser's host (Docker Compose). Azure
@@ -63,6 +66,20 @@ server {
     listen 8080;
     server_name _;
     root /usr/share/nginx/html;
+
+    # Text is sent compressed (the API compresses its own JSON; this covers the built app).
+    gzip on;
+    gzip_comp_level 5;
+    gzip_min_length 1024;
+    gzip_vary on;
+    gzip_types text/css application/javascript text/javascript application/json image/svg+xml;
+
+    # A whole API answer fits in memory (1 MB), so a long list never depends on a temp file: on
+    # Azure, the full bookings list (150 KB) was cut off half way (ERR_HTTP2_PROTOCOL_ERROR).
+    proxy_buffer_size 16k;
+    proxy_buffers 16 64k;
+    proxy_busy_buffers_size 128k;
+    proxy_max_temp_file_size 0;
 
     # PDF uploads are capped at 10 MB by the API (SPEC §7.1); leave a little room for the form.
     client_max_body_size 12m;

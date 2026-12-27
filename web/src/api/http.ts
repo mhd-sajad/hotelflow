@@ -2,38 +2,12 @@
  * `HotelFlowApi` over HTTP: the FastAPI routes of SPEC §8 (`hotelflow/api/`). Switch with
  * `VITE_API_MODE=http` (see `index.ts`); the Vite dev server proxies `/api` and `/media` to :8000.
  */
-import { ApiError, type HotelFlowApi } from './client'
+import type { HotelFlowApi } from './client'
 import { connectLive, documentVisibility, type SocketLike } from './live'
-import type { ApiErrorBody, BookingFilter } from './types'
+import { request } from './request'
+import type { BookingFilter } from './types'
 
 const BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? ''
-
-async function request<T>(
-  path: string,
-  init: RequestInit & { token?: string; json?: unknown } = {},
-): Promise<T> {
-  const headers = new Headers(init.headers)
-  if (init.token) headers.set('Authorization', `Bearer ${init.token}`)
-  let body = init.body
-  if (init.json !== undefined) {
-    headers.set('Content-Type', 'application/json')
-    body = JSON.stringify(init.json)
-  }
-  const res = await fetch(`${BASE}${path}`, { ...init, headers, body })
-  if (!res.ok) {
-    let err: ApiErrorBody = {}
-    try {
-      err = (await res.json()) as ApiErrorBody
-    } catch {
-      // no JSON body
-    }
-    const message =
-      err.message ?? (typeof err.detail === 'string' ? err.detail : `Request failed (${res.status})`)
-    throw new ApiError(res.status, message, err.code)
-  }
-  if (res.status === 204) return undefined as T
-  return (await res.json()) as T
-}
 
 const h = (slug: string) => `/api/${encodeURIComponent(slug)}`
 
@@ -113,6 +87,7 @@ export const httpApi: HotelFlowApi = {
       method: 'POST',
       token,
       json: { message, history: history.slice(-20) },
+      readOnly: true, // the manager agent only reads (SEC-05)
     }),
 
   getHousekeepingToday: (slug, token) => request(`${h(slug)}/housekeeping/today`, { token }),

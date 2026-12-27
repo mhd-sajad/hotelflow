@@ -2,7 +2,7 @@
 
 Working rules for the coding agent. Read this first, every session.
 
-> v1.28, 22 Dec 2026. Matches SPEC.md v2.23. Submitted Fri 18 Dec; hosted on Azure since 22 Dec at https://hotelflow.mhdsajad.me (`docs/deployment.md`, operations in `docs/runbook.md`).
+> v1.29, 27 Dec 2026. Matches SPEC.md v2.24. Submitted Fri 18 Dec; hosted on Azure since 22 Dec at https://hotelflow.mhdsajad.me (`docs/deployment.md`, operations in `docs/runbook.md`).
 
 ## 1. Source of truth
 
@@ -25,7 +25,7 @@ Working rules for the coding agent. Read this first, every session.
 |---|---|
 | Backend | Python 3.11+, FastAPI, Uvicorn, Pydantic v2, SQLAlchemy 2, Alembic |
 | Agents | LangGraph + Postgres checkpointer (`thread_id` = conversation id) |
-| LLM | One OpenAI-compatible gateway `llm/gateway.py`; ordered `LLM_PROVIDERS` (Groq `gpt-oss-120b` → NIM Nemotron 3.5 Super on 429/quota only), throttled per provider; evals use one provider (`EVAL_*`, `JUDGE_*`), no fallback |
+| LLM | One OpenAI-compatible gateway `llm/gateway.py`; ordered `LLM_PROVIDERS` (Groq `gpt-oss-120b` → NIM Nemotron 3.5 Super on 429/quota, or when Groq's next free slot is over 2 s away), throttled per provider; evals use one provider (`EVAL_*`, `JUDGE_*`), no fallback |
 | Embeddings | `intfloat/multilingual-e5-small` (384-d) via sentence-transformers; prefix `passage:` / `query:` |
 | DB | PostgreSQL 16 + pgvector + btree_gist, row-level security |
 | LLMOps | Langfuse (self-hosted locally, Langfuse Cloud EU in the Azure deployment; traces, prompt management, scores), MLflow (experiments, local) |

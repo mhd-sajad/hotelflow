@@ -34,7 +34,7 @@ export function ConversationsPage() {
   return (
     <div>
       <PageHeader title="Conversations" description="Every guest chat with its summary. Outcomes and actions come from the tool log." />
-      <ErrorBox error={list.error} />
+      <ErrorBox error={list.error} onRetry={list.reload} className="mb-3" />
       <div className="grid gap-4 lg:grid-cols-[minmax(280px,380px)_1fr]">
         <div className="flex flex-col gap-2">
           {list.loading && !list.data && <Loading />}
@@ -65,7 +65,7 @@ export function ConversationsPage() {
         <div>
           {!selectedId && <Empty>Select a conversation to see its summary and transcript.</Empty>}
           {selectedId && detail.loading && !detail.data && <Loading />}
-          <ErrorBox error={detail.error} />
+          <ErrorBox error={detail.error} onRetry={detail.reload} className="mb-3" />
           {detail.data && (
             <div className="flex flex-col gap-4">
               <Card>

@@ -236,7 +236,11 @@ export function DocumentsPanel({
                 <Spinner className="size-4" /> Checking…
               </p>
             ) : (
-              <Empty>Upload a policy PDF to run the coverage check.</Empty>
+              <Empty>
+                {docs?.some((d) => d.status === 'ready')
+                  ? "The coverage check hasn't run for this document yet. It runs when you upload a new PDF."
+                  : 'Upload a policy PDF to run the coverage check.'}
+              </Empty>
             ))}
           {missing.length > 0 && (
             <div className="rounded-lg border border-primary bg-primary-soft p-3">

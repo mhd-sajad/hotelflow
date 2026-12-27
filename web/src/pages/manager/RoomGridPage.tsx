@@ -100,7 +100,7 @@ export function RoomGridPage() {
         <span className="num font-semibold text-error-ink">{counts.booked} booked</span>,{' '}
         <span className="num font-semibold text-muted">{counts.out_of_service} out of service</span>
       </p>
-      <ErrorBox error={error} />
+      <ErrorBox error={error} onRetry={reload} className="mb-3" />
       {loading && !data && <RackSkeleton />}
       {data && (
         <div className="rounded-2xl border-2 border-brass/60 bg-surface-2 p-3 sm:p-5">

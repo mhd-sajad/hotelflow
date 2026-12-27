@@ -8,11 +8,11 @@ import { useManager, useManagerData } from './context'
 
 export function SettingsPage() {
   const { slug, token, handleError } = useManager()
-  const { data, error, loading, setData } = useManagerData((s, t) => api.getSettings(s, t))
+  const { data, error, loading, reload, setData } = useManagerData((s, t) => api.getSettings(s, t))
   return (
     <div>
       <PageHeader title="Settings" description="The guest agent reads these on every turn; they are never taken from the policy PDF." />
-      <ErrorBox error={error} />
+      <ErrorBox error={error} onRetry={reload} />
       {loading && !data && <Loading />}
       {data && (
         <Card>

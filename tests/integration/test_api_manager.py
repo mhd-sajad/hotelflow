@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 from PIL import Image
-from sqlalchemy import select
+from sqlalchemy import event, select
 
 from hotelflow.api.routes import documents as doc_routes
 from hotelflow.db.models import Alert, AuditLog, Booking, Conversation, Document, Message, ToolCall
@@ -182,6 +182,34 @@ def test_ac13_room_grid_states(api, make_hotel, staff_headers, app_engine) -> No
     after = api.get(f"/api/{h.slug}/room-grid?date={today + timedelta(days=5)}", headers=hdr)
     assert {t["number"]: t["state"] for t in after.json()["rooms"]}["101"] == "free"
     assert b.reference
+
+
+def test_a_long_bookings_list_is_compressed_and_reads_extras_in_one_query(
+    api, make_hotel, staff_headers, app_engine
+) -> None:  # type: ignore[no-untyped-def]
+    """23 Dec: the full list (150 KB) was cut off on Azure and ran one extras query per row."""
+    h = make_hotel(extras=TEST_EXTRAS)
+    hdr = staff_headers(h)
+    today = _today(api, h, hdr)
+    for i in range(6):
+        extras = [{"extra": "breakfast"}] if i % 2 == 0 else []
+        _book(h, app_engine, today + timedelta(days=3 + 2 * i), extras=extras)
+    queries: list[str] = []
+
+    def record(_c: Any, _cur: Any, statement: str, *_a: Any) -> None:
+        if "FROM booking_extras" in statement:
+            queries.append(statement)
+
+    event.listen(app_engine, "before_cursor_execute", record)
+    try:
+        r = api.get(f"/api/{h.slug}/bookings", headers={**hdr, "Accept-Encoding": "gzip"})
+    finally:
+        event.remove(app_engine, "before_cursor_execute", record)
+    assert r.headers["content-encoding"] == "gzip"
+    assert int(r.headers["content-length"]) < len(r.content) / 3
+    rows = r.json()
+    assert len(rows) == 6 and sorted(len(b["extras"]) for b in rows) == [0, 0, 0, 1, 1, 1]
+    assert len(queries) == 1
 
 
 def test_bookings_list_masks_phone_filters_and_actions(

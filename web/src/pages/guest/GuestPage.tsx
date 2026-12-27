@@ -24,7 +24,7 @@ import { ChatPanel } from './ChatPanel'
 
 export function GuestPage() {
   const { hotel: slug = '' } = useParams()
-  const { data: hotel, error, loading } = useAsync(() => api.getHotelPublic(slug), [slug])
+  const { data: hotel, error, loading, reload } = useAsync(() => api.getHotelPublic(slug), [slug])
   const [roomsOpen, setRoomsOpen] = useState(false)
   useEffect(() => {
     if (hotel) document.title = `${hotel.name}: front desk`
@@ -32,7 +32,7 @@ export function GuestPage() {
 
   if (loading && !hotel) return <GuestPageSkeleton />
   if (error instanceof ApiError && error.status === 404) return <NotFound what="hotel" />
-  if (error || !hotel) return <ErrorBox error={error} className="m-6" />
+  if (error || !hotel) return <ErrorBox error={error} onRetry={reload} className="m-6" />
 
   return (
     <div className="fixed inset-0 flex flex-col overflow-hidden bg-bg">

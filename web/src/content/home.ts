@@ -114,14 +114,14 @@ export const ARCHITECTURE = {
   text: [
     'The web app (React, served by nginx) is the only public part. It passes chat, staff requests and live updates to the FastAPI service.',
     'FastAPI runs the LangGraph agents: a coordinator, a concierge and a reservation workflow.',
-    'Every model call goes through one LLM gateway. It asks Groq first and moves to NVIDIA NIM only when Groq answers with a rate or quota limit.',
+    'Every model call goes through one LLM gateway. It asks Groq first and moves to NVIDIA NIM only when Groq is at a rate or quota limit.',
     'FastAPI and the agents read and write PostgreSQL 16: bookings, conversation checkpoints, and policy passages in pgvector.',
     'FastAPI keeps uploaded room photos in Azure Blob Storage.',
     'Agent steps, model calls and tool calls are traced in Langfuse, which also stores the prompt versions.',
     'The eval suite runs the same agents with scripted chats and logs the results to MLflow, which runs outside the Azure deployment.',
   ],
   notes: [
-    { title: 'A wrong answer never switches model', text: 'Only a rate-limit or quota error (HTTP 429) moves a call to the fallback. An invalid reply is handled where it happened.' },
+    { title: 'A wrong answer never switches model', text: 'Only a rate or quota limit moves a call to the fallback. An invalid reply is handled where it happened.' },
     { title: 'No answer cache', text: 'A cached reply could leak between hotels, quote a replaced document or freeze a price, so every message goes to the model.' },
     { title: 'Facts come from the database', text: 'Prices, free rooms, extras and times are always read with SQL, never from documents or the model’s memory.' },
   ],

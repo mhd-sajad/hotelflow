@@ -48,7 +48,7 @@ const PHOTO = {
 const FEATURE_ICONS = [CalendarCheck, FileText, BellRing]
 
 export function Home() {
-  const { data: hotels, error, loading } = useAsync(() => api.listHotels(), [])
+  const { data: hotels, error, loading, reload } = useAsync(() => api.listHotels(), [])
   const demo = useAsync(() => api.getHotelPublic(DEMO_SLUG), [])
   // Opened with an anchor (`/#agents`): this page loads on demand, so the browser found nothing to scroll to.
   useEffect(() => {
@@ -100,7 +100,7 @@ export function Home() {
             {demo.data ? (
               <ChatPanel hotel={demo.data} persist={false} className="h-[480px]" />
             ) : demo.error ? (
-              <ErrorBox error={demo.error} className="m-4" />
+              <ErrorBox error={demo.error} onRetry={demo.reload} className="m-4" />
             ) : (
               <ChatSkeleton />
             )}
@@ -114,7 +114,7 @@ export function Home() {
 
         <div className="mx-auto max-w-6xl px-4 pb-20">
           <WhatTheDeskDoes />
-          <Hotels hotels={hotels} loading={loading} error={error} />
+          <Hotels hotels={hotels} loading={loading} error={error} onRetry={reload} />
           <BuildSections />
         </div>
       </main>
@@ -203,9 +203,9 @@ function Item({ icon, title, children, waiting, style }: { icon: ReactNode; titl
   )
 }
 
-type HotelsProps = { hotels: Awaited<ReturnType<typeof api.listHotels>> | undefined; loading: boolean; error: unknown }
+type HotelsProps = { hotels: Awaited<ReturnType<typeof api.listHotels>> | undefined; loading: boolean; error: unknown; onRetry: () => void }
 
-function Hotels({ hotels, loading, error }: HotelsProps) {
+function Hotels({ hotels, loading, error, onRetry }: HotelsProps) {
   const { ref, waiting, delayFor } = useReveal<HTMLElement>()
   return (
     <section ref={ref} id="hotels" aria-labelledby="hotels-title" className="mt-16 scroll-mt-20 border-t border-line pt-12 lg:mt-20 lg:pt-16">
@@ -215,7 +215,7 @@ function Hotels({ hotels, loading, error }: HotelsProps) {
         </h2>
         <p className="mt-2 text-muted">{HOTELS.lead}</p>
       </div>
-      <ErrorBox error={error} className="mt-6" />
+      <ErrorBox error={error} onRetry={onRetry} className="mt-6" />
       {loading && (
         <div role="status" className="mt-6 grid gap-4 sm:grid-cols-2">
           <span className="sr-only">Loading hotels…</span>

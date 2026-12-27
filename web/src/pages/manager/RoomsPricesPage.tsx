@@ -71,7 +71,7 @@ export function RoomsPricesPage() {
             <Plus /> Add room type
           </Button>
         </div>
-        <ErrorBox error={types.error} />
+        <ErrorBox error={types.error} onRetry={types.reload} />
         {types.loading && !types.data && <Loading />}
         {types.data?.length === 0 && <Empty>No room types yet.</Empty>}
         <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
@@ -108,7 +108,7 @@ export function RoomsPricesPage() {
           </Button>
         </CardHeader>
         <CardContent>
-          <ErrorBox error={rooms.error} />
+          <ErrorBox error={rooms.error} onRetry={rooms.reload} />
           {rooms.data?.length === 0 && <Empty>No rooms yet.</Empty>}
           {rooms.data && rooms.data.length > 0 && (
             <Table>
@@ -153,7 +153,7 @@ export function RoomsPricesPage() {
           </Button>
         </CardHeader>
         <CardContent>
-          <ErrorBox error={extras.error ?? toggleError} />
+          <ErrorBox error={extras.error ?? toggleError} onRetry={extras.error ? extras.reload : undefined} />
           {extras.data?.length === 0 && <Empty>No extras. Add breakfast, an extra bed or a pickup that guests can book with their room.</Empty>}
           {extras.data && extras.data.length > 0 && (
             <Table>

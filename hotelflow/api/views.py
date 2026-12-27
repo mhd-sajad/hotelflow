@@ -131,10 +131,12 @@ def bookings_out(s: Session, hotel: Hotel, rows: Sequence[Booking]) -> list[Book
             .where(Room.hotel_id == hotel.id, Room.id.in_(room_ids))
         ).all()
     }
+    dates = {b.id: rules.local_dates(b.start_at, b.end_at, hr) for b in rows}
+    # Same lines as the summaries, for all rows in one query.
+    lines = engine_.booked_lines(s, ctx, {i: (co - ci).days for i, (ci, co) in dates.items()})
     out = []
     for b in rows:
-        ci, co = rules.local_dates(b.start_at, b.end_at, hr)
-        lines = engine_._booked_lines(s, ctx, b, (co - ci).days)  # same lines as the summaries
+        ci, co = dates[b.id]
         number, rt_name = rooms.get(b.room_id, ("?", "?"))
         out.append(
             BookingOut(
@@ -151,7 +153,7 @@ def bookings_out(s: Session, hotel: Hotel, rows: Sequence[Booking]) -> list[Book
                 adults=b.adults,
                 children=b.children,
                 status=b.status,
-                extras=[QuoteExtra.model_validate(x.model_dump()) for x in lines],
+                extras=[QuoteExtra.model_validate(x.model_dump()) for x in lines[b.id]],
                 price_total=b.price_total,
                 payment_status=b.payment_status,
                 channel=b.channel,

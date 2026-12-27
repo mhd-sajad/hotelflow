@@ -69,6 +69,11 @@ rightmost `X-Forwarded-For` entry would be nginx itself, so nginx passes the gue
 SEC-07 rate limits in `X-HotelFlow-Client-IP` (`REAL_IP_FROM_XFF=on`: the last entry the
 platform's front proxy added), and the API trusts it with `TRUSTED_PROXY=true`.
 
+**Long answers (27 Dec).** The full bookings list (about 150 KB of JSON) was cut off on the way to
+the browser (`ERR_HTTP2_PROTOCOL_ERROR`). The API now compresses its answers (that list is about
+17 KB), nginx keeps a whole answer in memory instead of a temp file, and it no longer sends
+`Connection: close` to the API's ingress. `docs/decisions.md` (27 Dec) says what is proven.
+
 **Why these pieces.** The API image already runs migrations, the seed and the BR-42 job as other
 commands (PR 28), so the two jobs reuse the API image with a different command. Nothing runs all
 the time: both apps scale to zero, the summary job runs for under a minute per execution and the
