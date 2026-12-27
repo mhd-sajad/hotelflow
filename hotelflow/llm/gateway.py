@@ -560,8 +560,14 @@ class LLMGateway:
         """Send the request to the first provider that answers; returns (response, route)."""
         routes = self._ordered_routes()
         for i, route in enumerate(routes):
+            later = routes[i + 1 :]
+            # A resting provider would only refuse: then waiting for this one's slot is better.
+            spare = any(not _is_resting(r.provider, r.model, self._clock) for r in later)
+            max_wait = MAX_SLOT_WAIT_S if spare else None
             try:
-                response = self._create_on(route, can_switch=i < len(routes) - 1, **kwargs)
+                response = self._create_on(
+                    route, can_switch=bool(later), max_wait=max_wait, **kwargs
+                )
                 self.last_route = route
                 return response, route
             except _RateLimited as signal:
@@ -577,13 +583,13 @@ class LLMGateway:
                 log.info("%s/%s: %s; trying the next provider", route.provider, route.model, signal)
         raise AssertionError("unreachable")
 
-    def _create_on(self, route: Route, *, can_switch: bool, **kwargs: Any) -> Any:
+    def _create_on(
+        self, route: Route, *, can_switch: bool, max_wait: float | None, **kwargs: Any
+    ) -> Any:
         attempt = 0
         while True:
             if self.throttle:
-                throttle_for(route.provider).acquire(
-                    self._clock, self._sleep, MAX_SLOT_WAIT_S if can_switch else None
-                )
+                throttle_for(route.provider).acquire(self._clock, self._sleep, max_wait)
             try:
                 response, headers = self._send(route, **kwargs)
                 self._read_rate_headers(route, headers)

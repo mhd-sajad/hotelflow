@@ -315,6 +315,16 @@ def test_the_last_provider_waits_for_its_slot(monkeypatch):
     assert clock.sleeps == [pytest.approx(60.0)]
 
 
+def test_a_resting_provider_is_not_an_alternative_to_waiting(monkeypatch):
+    """Groq's daily quota is used up: NIM waits for its slot instead of going back to Groq."""
+    monkeypatch.setenv("LLM_RPM_NIM", "1")
+    clock = FakeClock()
+    groq = ScriptedLLM([_err(openai.RateLimitError, 429, GROQ_RPD)])
+    gw = _throttled(clock, groq, ScriptedLLM([completion("nim")] * 2))
+    assert [gw.chat(MSG, prompt=PROMPT).provider for _ in range(2)] == ["nim", "nim"]
+    assert clock.sleeps == [pytest.approx(60.0)]
+
+
 # ------------------------------------------------------------------- Groq headers
 
 
