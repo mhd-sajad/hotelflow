@@ -1261,7 +1261,11 @@ def execute(state: GuestState, runtime: Runtime[GuestDeps]) -> dict[str, Any]:
 
 @_traced("result")
 def result(state: GuestState, runtime: Runtime[GuestDeps]) -> dict[str, Any]:
-    """Phrase the outcome from the tool result only (LLM), then end the task."""
+    """Tell the guest the outcome, from the tool result only, then end the task.
+
+    In English this is the code-built text, so a "yes" never waits for a model (SPEC §5.4,
+    v2.25). The code-built texts are English: for another language the LLM still phrases them.
+    """
     deps = runtime.context
     draft = dict(state.get("draft") or {})
     if draft.get("task") == "none":
@@ -1269,8 +1273,10 @@ def result(state: GuestState, runtime: Runtime[GuestDeps]) -> dict[str, Any]:
     if draft.get("confirm") == "no":
         keep = {k: v for k, v in draft.items() if k in ("guest_name", "phone", "email")}
         return _merge({"draft": keep}, _reply(state, DECLINED, "declined"))
-    template = str(draft.pop("result_template", ""))
-    text, llm = say(state, deps, "result", template)
+    text = str(draft.pop("result_template", ""))
+    llm: dict[str, Any] = {}
+    if not (state.get("language") or "en").startswith("en"):
+        text, llm = say(state, deps, "result", text)
     return _merge(llm, {"draft": draft}, _reply(state, text, "done"))
 
 
