@@ -16,7 +16,7 @@ export const API_MODE: 'mock' | 'http' = import.meta.env.VITE_API_MODE === 'mock
 
 export const api: HotelFlowApi = API_MODE === 'http' ? httpApi : mockApi
 
-export { ApiError } from './client'
+export { ApiError, ConnectionError } from './client'
 export type { HotelFlowApi } from './client'
 export * from './types'
 

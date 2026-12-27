@@ -38,7 +38,7 @@ export function Dashboard() {
   useLive(() => reload())
 
   if (loading && !data) return <DashboardSkeleton />
-  if (!data) return <ErrorBox error={error} />
+  if (!data) return <ErrorBox error={error} onRetry={reload} />
   const { booked, available, out_of_service: oos } = data.occupancy
   const total = booked + available
   const pct = total ? Math.round((100 * booked) / total) : 0

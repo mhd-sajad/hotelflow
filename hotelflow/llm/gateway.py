@@ -7,6 +7,8 @@
   moves the call to the next one in the list, and that provider rests for a while. A wrong answer
   never switches provider. ``LLM_FALLBACK=false`` (and :func:`eval_gateway`, used by every eval)
   keeps exactly one provider + model.
+* With a fallback left, a call never waits more than :data:`MAX_SLOT_WAIT_S` for a provider's
+  throttle or token window: the next provider answers it.
 * A per-provider request throttle (``LLM_RPM_<PROVIDER>``: Groq 10/min, NIM 38/min). Groq's
   ``x-ratelimit-*`` headers are read after every call: no requests left today rests Groq until
   the reset, few tokens left this minute waits for the token reset.
@@ -82,6 +84,10 @@ def fast_reasoning() -> str | None:
 
 # Groq: wait for the token window to reset when fewer tokens than this are left this minute.
 MIN_TOKENS_LEFT = 1500
+# A live reply never waits longer than this for one provider's free slot (requests or tokens per
+# minute) while another provider is left to ask: the call goes there instead (23 Dec: guests
+# waited 17-60 s for Groq's next slot while NIM was idle).
+MAX_SLOT_WAIT_S = 2.0
 # How long a provider rests after a 429 when the response gives no reset time.
 REST_AFTER_DAILY_LIMIT_S = 600.0
 REST_AFTER_RATE_LIMIT_S = 60.0
@@ -358,6 +364,14 @@ def _int_header(headers: Any, name: str) -> int | None:
         return None
 
 
+class _WouldWait(Exception):  # noqa: N818 - internal signal, never leaves the gateway
+    """This provider has no free slot soon and another provider can answer now."""
+
+    def __init__(self, wait_s: float) -> None:
+        super().__init__(f"next slot in {wait_s:.0f}s")
+        self.wait_s = wait_s
+
+
 class Throttle:
     """At most ``rpm`` requests per rolling minute, plus an optional "not before" time.
 
@@ -384,8 +398,10 @@ class Throttle:
         self,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
+        max_wait: float | None = None,
     ) -> float:
-        """Wait for a slot, take it, and return how long we waited."""
+        """Wait for a slot, take it, and return how long we waited. With ``max_wait``, a longer
+        wait raises :class:`_WouldWait` instead (no slot taken), so another provider can answer."""
         waited = 0.0
         while True:
             with self._lock:
@@ -393,6 +409,8 @@ class Throttle:
                 if wait <= 0:
                     self._sent.append(clock())
                     return waited
+            if max_wait is not None and waited + wait > max_wait:
+                raise _WouldWait(wait)
             sleep(wait)
             waited += wait
 
@@ -542,8 +560,14 @@ class LLMGateway:
         """Send the request to the first provider that answers; returns (response, route)."""
         routes = self._ordered_routes()
         for i, route in enumerate(routes):
+            later = routes[i + 1 :]
+            # A resting provider would only refuse: then waiting for this one's slot is better.
+            spare = any(not _is_resting(r.provider, r.model, self._clock) for r in later)
+            max_wait = MAX_SLOT_WAIT_S if spare else None
             try:
-                response = self._create_on(route, can_switch=i < len(routes) - 1, **kwargs)
+                response = self._create_on(
+                    route, can_switch=bool(later), max_wait=max_wait, **kwargs
+                )
                 self.last_route = route
                 return response, route
             except _RateLimited as signal:
@@ -554,13 +578,18 @@ class LLMGateway:
                     route.provider, route.model, type(signal.cause).__name__,
                     nxt.provider, nxt.model,
                 )  # fmt: skip
+            except _WouldWait as signal:
+                # Our own throttle, not an error: nothing was sent and the provider doesn't rest.
+                log.info("%s/%s: %s; trying the next provider", route.provider, route.model, signal)
         raise AssertionError("unreachable")
 
-    def _create_on(self, route: Route, *, can_switch: bool, **kwargs: Any) -> Any:
+    def _create_on(
+        self, route: Route, *, can_switch: bool, max_wait: float | None, **kwargs: Any
+    ) -> Any:
         attempt = 0
         while True:
             if self.throttle:
-                throttle_for(route.provider).acquire(self._clock, self._sleep)
+                throttle_for(route.provider).acquire(self._clock, self._sleep, max_wait)
             try:
                 response, headers = self._send(route, **kwargs)
                 self._read_rate_headers(route, headers)

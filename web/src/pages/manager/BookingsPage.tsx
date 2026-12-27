@@ -79,7 +79,7 @@ export function BookingsPage() {
           </Button>
         )}
       </div>
-      <ErrorBox error={error} />
+      <ErrorBox error={error} onRetry={reload} className="mb-3" />
       {loading && !data && (
         <div className="flex flex-col gap-2">
           <span className="sr-only" role="status">

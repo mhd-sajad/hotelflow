@@ -12,6 +12,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from starlette.concurrency import run_in_threadpool
@@ -58,6 +59,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 def create_app() -> FastAPI:
     app = FastAPI(title="HotelFlow AI", version=__version__, lifespan=lifespan)
     errors.install(app)
+    # Lists repeat the same keys per row: 290 bookings are 160 KB as JSON, about 15 KB gzipped.
+    app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=5)
     app.add_middleware(UploadSizeLimit)  # inside CORS, so a 413 still carries CORS headers
     app.add_middleware(
         CORSMiddleware,

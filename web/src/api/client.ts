@@ -52,6 +52,14 @@ export class ApiError extends Error {
   }
 }
 
+/** The request got no complete answer (no network, or the connection was cut off half way). */
+export class ConnectionError extends Error {
+  constructor(cause?: unknown) {
+    super("Couldn't reach HotelFlow. Check your internet connection and try again.", { cause })
+    this.name = 'ConnectionError'
+  }
+}
+
 export interface HotelFlowApi {
   readonly mode: 'mock' | 'http'
 

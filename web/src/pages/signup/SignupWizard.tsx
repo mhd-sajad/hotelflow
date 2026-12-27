@@ -78,7 +78,7 @@ export function SignupWizard() {
               style={{ width: `${(step / STEPS.length) * 100}%` }}
             />
           </div>
-          <ol className="sr-only mt-4 flex-wrap gap-1 text-xs sm:not-sr-only sm:flex" aria-label="Setup steps">
+          <ol className="sr-only flex-wrap gap-1 text-xs sm:not-sr-only sm:mt-3 sm:flex" aria-label="Setup steps">
             {STEPS.map((s, i) => (
               <li
                 key={s}

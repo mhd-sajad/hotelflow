@@ -64,6 +64,19 @@ jobs:
           test "$(docker exec web id -u)" != "0"
           docker image ls hotelflow-web:ci --format 'web image size: {{.Size}}'
 
+      - name: Web image passes a long API answer through whole (bookings list, 27 Dec)
+        run: |
+          mkdir -p /tmp/fake/api
+          python3 -c "import json; print(json.dumps([{'id': i, 'name': 'x' * 100} for i in range(5000)]))" > /tmp/fake/api/long
+          python3 -m http.server 9000 --directory /tmp/fake & server=$!
+          docker rm -f web
+          docker run -d --name web --network host -e API_URL=http://127.0.0.1:9000 hotelflow-web:ci
+          for i in $(seq 1 20); do curl -fsS -o /dev/null http://127.0.0.1:8080/ && break; sleep 1; done
+          curl -fsS --limit-rate 300k http://127.0.0.1:8080/api/long | cmp - /tmp/fake/api/long
+          js=$(curl -fsS http://127.0.0.1:8080/ | grep -o '/assets/[^"]*\.js' | head -n 1)
+          curl -fsS -H 'Accept-Encoding: gzip' -D - -o /dev/null "http://127.0.0.1:8080$js" | grep -qi 'content-encoding: gzip'
+          kill $server
+
       - name: Web container log
         if: always()
         run: docker logs web || true

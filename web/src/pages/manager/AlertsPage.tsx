@@ -54,7 +54,7 @@ export function AlertsPage() {
         onChange={setTab}
         items={TABS.map((t) => ({ value: t, label: TAB_LABEL[t], count: data?.filter((a) => a.status === t).length ?? 0 }))}
       />
-      <ErrorBox error={error ?? actionError} className="mb-3" />
+      <ErrorBox error={error ?? actionError} onRetry={error ? reload : undefined} className="mb-3" />
       <div {...tabPanelProps('alerts', tab)} className="flex flex-col gap-2 rounded-lg focus-visible:outline-offset-4">
         {loading && !data && (
           <>
