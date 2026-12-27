@@ -2,7 +2,7 @@
 
 Working rules for the coding agent. Read this first, every session.
 
-> v1.29, 27 Dec 2026. Matches SPEC.md v2.24. Submitted Fri 18 Dec; hosted on Azure since 22 Dec at https://hotelflow.mhdsajad.me (`docs/deployment.md`, operations in `docs/runbook.md`).
+> v1.30, 27 Dec 2026. Matches SPEC.md v2.25. Submitted Fri 18 Dec; hosted on Azure since 22 Dec at https://hotelflow.mhdsajad.me (`docs/deployment.md`, operations in `docs/runbook.md`).
 
 ## 1. Source of truth
 
@@ -67,7 +67,7 @@ prompts/  evals/  tests/{unit,integration,security,concurrency}/  notebooks/  we
 ### 5.2 Agent design (SPEC §5)
 - **Guest graph:** `load_context → input_guard → coordinator → execute_plan → (concierge | reservation | handoff) → responder → output_guard`. `smalltalk` tasks go straight to the responder (no tools).
 - **Coordinator** (SPEC §5.3): structured output only, 1–3 tasks, run in order, conditional tasks checked against earlier results. It never calls tools.
-- **Reservation is a fixed workflow, not ReAct** (SPEC §5.4). The LLM only classifies the task, extracts details and phrases messages, always with structured output. **Code decides every transition and every write.** Each step is its own node.
+- **Reservation is a fixed workflow, not ReAct** (SPEC §5.4). The LLM only classifies the task, extracts details and phrases messages, always with structured output (the English confirmation after "yes" is fixed code-built text, no LLM call). **Code decides every transition and every write.** Each step is its own node.
 - **Concierge is ReAct** (SPEC §5.5): tool loop with `MAX_TOOL_ROUNDS`.
 - **State** follows SPEC §5.6 exactly. `hotel_id`, role and the engine live in the LangGraph **runtime context**, never in state.
 - **Sessions** follow SPEC §5.7: Postgres checkpointer, `thread_id` = conversation id, one message at a time per conversation, 30-minute end, 10-minute pending-action expiry.

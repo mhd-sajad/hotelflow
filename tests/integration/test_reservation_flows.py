@@ -382,6 +382,32 @@ def test_phrasing_keeps_facts_or_falls_back(guest, monkeypatch) -> None:  # type
     assert t1.state["prompt_versions"]["reservation_phrase"] == "git-2"
 
 
+def test_the_confirmation_after_yes_needs_no_model_call(guest, app_engine, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """Owner, 27 Dec: "yes" waited up to 17 s for the model to reword a finished booking."""
+    monkeypatch.setenv("RESERVATION_PHRASING", "llm")
+    g = guest()
+    _book_turn(g)
+    before = len(g.llm.calls)
+    t2 = g.say("yes")
+    assert t2.path == ["confirm_gate", "execute", "result", *END]
+    assert g.llm.calls[before:] == []
+    [b] = _bookings(app_engine, g.hotel)
+    assert t2.reply.startswith(f"Your booking is confirmed. Reference: {b.reference}.")
+    assert "Total: ₹8,800.00" in t2.reply
+
+
+def test_the_confirmation_stays_in_the_guests_language(guest, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """The fixed texts are English, so other languages still go through the model."""
+    monkeypatch.setenv("RESERVATION_PHRASING", "llm")
+    g = guest()
+    g.llm.push("Classification", {"task": "book", "language": "hi"})
+    g.llm.push("ExtractedDetails", BOOK_ALL)
+    g.say("इस वीकेंड 2 लोगों के लिए डीलक्स कमरा, नाश्ते के साथ")
+    before = len(g.llm.calls)
+    assert "HF-" in g.say("yes").reply
+    assert g.llm.calls[before:] == ["Phrased"]
+
+
 # --------------------------------------------------------------------------- owner QA, 16 Dec
 
 
