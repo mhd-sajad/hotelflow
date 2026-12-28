@@ -18,6 +18,12 @@ export type IsoDate = string
 export type IsoDateTime = string
 export type Id = string
 
+/**
+ * The body that saves a `T`: `T` without its read-only fields. They are typed `never` rather than
+ * only left out, so `{ ...loaded, status }` doesn't compile: the API answers 422 to unknown fields.
+ */
+export type Writable<T, ReadOnly extends keyof T> = Omit<T, ReadOnly> & { [K in ReadOnly]?: never }
+
 // ---------- Public ----------
 
 export interface HotelListItem {
@@ -62,7 +68,7 @@ export interface Extra {
   active: boolean
 }
 
-export type ExtraInput = Omit<Extra, 'id'>
+export type ExtraInput = Writable<Extra, 'id'>
 
 /** One extra on a quote, a read-back or a booking (SPEC §5.9 `get_price_quote`, BR-73). */
 export interface QuoteExtra {
@@ -192,13 +198,13 @@ export interface HotelSettings {
   listed: boolean
 }
 
-export type SettingsUpdate = Omit<HotelSettings, 'slug' | 'timezone'>
+export type SettingsUpdate = Writable<HotelSettings, 'slug' | 'timezone'>
 
 export interface RoomType extends RoomTypePublic {
   room_count: number
 }
 
-export type RoomTypeInput = Omit<RoomTypePublic, 'id' | 'image_url'>
+export type RoomTypeInput = Writable<RoomTypePublic, 'id' | 'image_url'>
 
 export type RoomStatus = 'ready' | 'out_of_service'
 
@@ -210,7 +216,7 @@ export interface Room {
   status: RoomStatus
 }
 
-export type RoomInput = Omit<Room, 'id'>
+export type RoomInput = Writable<Room, 'id'>
 
 export type GridState = 'free' | 'booked' | 'out_of_service'
 

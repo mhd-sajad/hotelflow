@@ -32,6 +32,7 @@ import { useAsync } from '@/lib/useAsync'
 import { cn } from '@/lib/utils'
 import { ChatPanel } from '@/pages/guest/ChatPanel'
 import { saveRoomType } from '@/pages/manager/saveRoomType'
+import { setExtraActive } from '@/pages/manager/toggles'
 
 const STEPS = ['Account', 'Hotel', 'Times', 'Room types', 'Rooms', 'Extras', 'Cancellation', 'Policy PDF', 'Test chat', 'Live']
 
@@ -449,8 +450,7 @@ function ExtrasStep({ slug, token, go }: { slug: string; token: string; go: (n: 
                   checked={e.active}
                   label={`Offer ${e.name}`}
                   onChange={(active) =>
-                    void api
-                      .updateExtra(slug, token, e.id, { ...e, active })
+                    void setExtraActive(slug, token, e, active)
                       .then(() => extras.reload())
                       .catch(setToggleError)
                   }

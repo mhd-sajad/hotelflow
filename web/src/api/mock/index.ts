@@ -2,12 +2,27 @@
  * `HotelFlowApi` in the browser: reads and writes the mock database (`db.ts`), answers guest
  * messages with the scripted agent (`guestAgent.ts`) and pushes live events across tabs.
  * Every call waits a little so loading states are visible, and fails the way the API would
- * (401 without a token, 404 for an unknown hotel, 409 duplicates).
+ * (401 without a token, 404 for an unknown hotel, 409 duplicates, 422 for a field the endpoint
+ * doesn't know).
  */
 import { hotelToday } from '@/lib/dates'
 import { fromPaise, toPaise } from '@/lib/money'
 import { ApiError, type HotelFlowApi } from '../client'
-import type { ChatResponse, CoverageItem, HotelDocument, LiveEvent } from '../types'
+import type {
+  ChatRequest,
+  ChatResponse,
+  CoverageAnswer,
+  CoverageItem,
+  ExtraInput,
+  HotelDocument,
+  LiveEvent,
+  LoginRequest,
+  ManagerChatTurn,
+  RoomInput,
+  RoomTypeInput,
+  SettingsUpdate,
+  SignupRequest,
+} from '../types'
 import { emit, listen, loadDb, saveDb, type MockDb, type MockHotel } from './db'
 import { guestTurn, type Ctx } from './guestAgent'
 import { COVERAGE_QUESTIONS, emptyChat, newHotel, seedDb } from './seed'
@@ -79,6 +94,30 @@ function validMoney(v: string) {
   return fromPaise(toPaise(v))
 }
 
+/** The fields a body may have; fields typed `never` (see `Writable` in types.ts) are left out. */
+type Fields<T> = Record<{ [K in keyof T]-?: [T[K]] extends [undefined] ? never : K }[keyof T], true>
+
+/**
+ * The real API refuses a body with a field it doesn't know (Pydantic `extra="forbid"`, `_In` in
+ * hotelflow/api/schemas.py). `Fields<T>` keeps each list complete when a type in types.ts changes.
+ */
+function onlyFields<T extends object>(fields: Fields<T>) {
+  return (body: T): void => {
+    const unknown = Object.keys(body).filter((k) => !Object.hasOwn(fields, k))
+    if (unknown.length) throw new ApiError(422, `Request failed (422): unknown field ${unknown.join(', ')}`)
+  }
+}
+
+const checkChat = onlyFields<ChatRequest>({ conversation_id: true, client_message_id: true, message: true })
+const checkSignup = onlyFields<SignupRequest>({ email: true, password: true, hotel_name: true, slug: true, timezone: true })
+const checkLogin = onlyFields<LoginRequest>({ email: true, password: true })
+const checkSettings = onlyFields<SettingsUpdate>({ name: true, checkin_time: true, checkout_time: true, cancel_cutoff_h: true, max_advance_days: true, listed: true })
+const checkRoomType = onlyFields<RoomTypeInput>({ name: true, capacity_adults: true, capacity_children: true, description: true, nightly_price: true })
+const checkRoom = onlyFields<RoomInput>({ room_type_id: true, number: true, floor: true, status: true })
+const checkExtra = onlyFields<ExtraInput>({ key: true, name: true, description: true, price: true, unit: true, active: true })
+const checkAnswer = onlyFields<CoverageAnswer>({ question_key: true, answer: true })
+const checkTurn = onlyFields<ManagerChatTurn>({ role: true, content: true })
+
 export const mockApi: HotelFlowApi = {
   mode: 'mock',
 
@@ -107,6 +146,7 @@ export const mockApi: HotelFlowApi = {
       slug,
       null,
       (h): ChatResponse => {
+        checkChat(req)
         let conv = req.conversation_id ? h.conversations.find((c) => c.id === req.conversation_id) : undefined
         // SPEC §5.8: the same client_message_id returns the same reply.
         const seen = conv?.chat.replies[req.client_message_id]
@@ -161,6 +201,7 @@ export const mockApi: HotelFlowApi = {
 
   signup(req) {
     try {
+      checkSignup(req)
       const d = db()
       const slug = req.slug.trim().toLowerCase()
       if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug) || slug.length < 3) throw new ApiError(422, 'Use 3+ lowercase letters, numbers and dashes')
@@ -178,6 +219,11 @@ export const mockApi: HotelFlowApi = {
   },
 
   login(req) {
+    try {
+      checkLogin(req)
+    } catch (e) {
+      return fail(e)
+    }
     const d = db()
     const email = req.email.trim().toLowerCase()
     const found = Object.values(d.hotels).find((h) => h.users.some((u) => u.email === email && u.password === req.password))
@@ -190,6 +236,7 @@ export const mockApi: HotelFlowApi = {
   getSettings: (slug, token) => read(slug, token, (h) => h.settings),
   updateSettings: (slug, token, body) =>
     mutate(slug, token, (h) => {
+      checkSettings(body)
       // BR-02: the gap between checkout and check-in is the cleaning window (DB CHECK).
       if (body.checkout_time > body.checkin_time) throw new ApiError(422, 'Checkout time must not be later than check-in time')
       if (body.cancel_cutoff_h < 0 || body.cancel_cutoff_h > 720) throw new ApiError(422, 'Cutoff must be 0–720 hours')
@@ -201,6 +248,7 @@ export const mockApi: HotelFlowApi = {
   listRoomTypes: (slug, token) => read(slug, token, (h) => h.room_types.map((t) => roomTypeView(h, t.id))),
   createRoomType: (slug, token, body) =>
     mutate(slug, token, (h) => {
+      checkRoomType(body)
       if (h.room_types.some((t) => t.name.toLowerCase() === body.name.trim().toLowerCase())) throw new ApiError(409, 'A room type with this name exists')
       const id = `${slug}-rt-${crypto.randomUUID().slice(0, 8)}`
       h.room_types.push({ ...body, name: body.name.trim(), nightly_price: validMoney(body.nightly_price), id, image_url: null })
@@ -208,6 +256,7 @@ export const mockApi: HotelFlowApi = {
     }),
   updateRoomType: (slug, token, id, body) =>
     mutate(slug, token, (h) => {
+      checkRoomType(body)
       const t = h.room_types.find((x) => x.id === id)
       if (!t) throw new ApiError(404, 'Room type not found')
       Object.assign(t, { ...body, nightly_price: validMoney(body.nightly_price) })
@@ -228,6 +277,7 @@ export const mockApi: HotelFlowApi = {
   listRooms: (slug, token) => read(slug, token, (h) => h.rooms),
   createRoom: (slug, token, body) =>
     mutate(slug, token, (h) => {
+      checkRoom(body)
       if (h.rooms.some((r) => r.number === body.number.trim())) throw new ApiError(409, `Room ${body.number} already exists`)
       const room = { ...body, number: body.number.trim(), id: `${slug}-room-${crypto.randomUUID().slice(0, 8)}` }
       h.rooms.push(room)
@@ -235,6 +285,7 @@ export const mockApi: HotelFlowApi = {
     }),
   updateRoom: (slug, token, id, body) =>
     mutate(slug, token, (h) => {
+      checkRoom(body)
       const r = h.rooms.find((x) => x.id === id)
       if (!r) throw new ApiError(404, 'Room not found')
       if (h.rooms.some((x) => x.id !== id && x.number === body.number.trim())) throw new ApiError(409, `Room ${body.number} already exists`)
@@ -245,6 +296,7 @@ export const mockApi: HotelFlowApi = {
   listExtras: (slug, token) => read(slug, token, (h) => h.extras),
   createExtra: (slug, token, body) =>
     mutate(slug, token, (h) => {
+      checkExtra(body)
       if (h.extras.some((e) => e.key === body.key)) throw new ApiError(409, 'An extra with this key exists')
       const e = { ...body, price: validMoney(body.price), id: `${slug}-ex-${crypto.randomUUID().slice(0, 8)}` }
       h.extras.push(e)
@@ -252,6 +304,7 @@ export const mockApi: HotelFlowApi = {
     }),
   updateExtra: (slug, token, id, body) =>
     mutate(slug, token, (h) => {
+      checkExtra(body)
       const e = h.extras.find((x) => x.id === id)
       if (!e) throw new ApiError(404, 'Extra not found')
       Object.assign(e, { ...body, price: validMoney(body.price) })
@@ -351,6 +404,7 @@ export const mockApi: HotelFlowApi = {
   getCoverage: (slug, token) => read(slug, token, (h) => h.coverage),
   saveCoverageAnswers: (slug, token, answers) =>
     mutate(slug, token, (h) => {
+      answers.forEach(checkAnswer)
       const now = new Date().toISOString()
       for (const a of answers) {
         const c = h.coverage.find((x) => x.question_key === a.question_key)
@@ -379,7 +433,11 @@ export const mockApi: HotelFlowApi = {
 
   getHousekeepingToday: (slug, token) => read(slug, token, (h) => housekeepingToday(h)),
 
-  managerChat: (slug, token, message) => read(slug, token, (h) => ({ reply: managerAnswer(h, message) })),
+  managerChat: (slug, token, message, history = []) =>
+    read(slug, token, (h) => {
+      history.forEach(checkTurn)
+      return { reply: managerAnswer(h, message) }
+    }),
 
   subscribeLive(slug, token, onEvent) {
     try {
