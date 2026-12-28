@@ -48,6 +48,7 @@ This is the core loop:
 
 From `hotelflow/llm/gateway.py`, lines 559 to 575:
 
+<!-- fmt: off -->
 ```python
 def _create(self, **kwargs: Any) -> tuple[Any, Route]:
     """Send the request to the first provider that answers; returns (response, route)."""
@@ -67,6 +68,7 @@ def _create(self, **kwargs: Any) -> tuple[Any, Route]:
             _rest(route.provider, route.model, signal.rest_s, self._clock)
             nxt = routes[i + 1]
 ```
+<!-- fmt: on -->
 
 - `_ordered_routes()` returns the providers in order. A resting provider goes to the end.
 - `spare` is true if a later provider can answer now.

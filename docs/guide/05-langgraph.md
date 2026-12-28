@@ -395,6 +395,7 @@ This is the heart of the project. Three LangGraph features work together: `inter
 
 From `hotelflow/agents/reservation.py`, lines 1126 to 1138:
 
+<!-- fmt: off -->
 ```python
 pending = state.get("pending_action") or {}
 answer = interrupt(
@@ -410,6 +411,7 @@ update: dict[str, Any] = {
     "task_results": {"t1": {"agent": "reservation", "status": "running", "goal": text}},
 }
 ```
+<!-- fmt: on -->
 
 - `pending` reads the pending action from the state. Reading has no effect on the outside world.
 - `interrupt({...})` stops the graph **here**. The value inside is a note for the program that runs the graph.
@@ -436,6 +438,7 @@ These tables were checked after a test run of the example (28 December). The pau
 
 From `hotelflow/agents/session.py`, lines 277 to 290:
 
+<!-- fmt: off -->
 ```python
 graph = build_guest_graph(checkpointer=PostgresSaver(conn))
 config: dict[str, Any] = {"configurable": {"thread_id": str(conv_id)}}
@@ -452,6 +455,7 @@ with tracing.trace_turn("guest.turn", scope, input={"message": text}) as root:
         path += [k for k in chunk if not k.startswith("__")]
     snapshot = graph.get_state(config)
 ```
+<!-- fmt: on -->
 
 - `build_guest_graph(checkpointer=PostgresSaver(conn))`: the graph is built for this message and saves through this database connection.
 - `thread_id` is the conversation ID. It is the key to the saved state. Same ID, same history.

@@ -101,6 +101,7 @@ The model is `intfloat/multilingual-e5-small`. It runs on our own processor, so 
 
 From `hotelflow/rag/embed.py`, lines 59 to 63:
 
+<!-- fmt: off -->
 ```python
 def embed_passages(self, texts: list[str]) -> list[list[float]]:
     return self._encode([f"passage: {t}" for t in texts]) if texts else []
@@ -108,6 +109,7 @@ def embed_passages(self, texts: list[str]) -> list[list[float]]:
 def embed_query(self, text: str) -> list[float]:
     return self._encode([f"query: {text}"])[0]
 ```
+<!-- fmt: on -->
 
 - E5 was trained with two prefixes. Stored texts start with `passage: ` and questions with `query: `.
 - Without them the results get worse. This is easy to forget, so it is hidden in these two functions.
