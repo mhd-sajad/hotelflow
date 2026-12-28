@@ -18,6 +18,7 @@ import { Table, Td, Th } from '@/components/ui/table'
 import { formatInr } from '@/lib/money'
 import { useManager, useManagerData } from './context'
 import { saveRoomType } from './saveRoomType'
+import { setExtraActive } from './toggles'
 
 type Editing =
   | { kind: 'type'; item?: RoomType }
@@ -50,7 +51,7 @@ export function RoomsPricesPage() {
   async function toggleExtra(e: Extra) {
     setToggleError(null)
     try {
-      const updated = await api.updateExtra(slug, token, e.id, { ...e, active: !e.active })
+      const updated = await setExtraActive(slug, token, e, !e.active)
       extras.setData((list) => list?.map((x) => (x.id === e.id ? updated : x)))
     } catch (err) {
       handleError(err)

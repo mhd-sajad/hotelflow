@@ -134,8 +134,8 @@ describe('mock manager API', () => {
 
   it('refuses checkout later than check-in (BR-02)', async () => {
     const t = await token()
-    const s = await mockApi.getSettings(SLUG, t)
-    await expect(mockApi.updateSettings(SLUG, t, { ...s, checkout_time: '13:00', checkin_time: '12:00' })).rejects.toMatchObject({ status: 422 })
+    const { slug: _slug, timezone: _timezone, ...s } = await mockApi.getSettings(SLUG, t)
+    await expect(mockApi.updateSettings(SLUG, t, { ...s, checkout_time: '13:00', checkin_time: '12:00' })).rejects.toThrow('Checkout time')
   })
 
   it('shows Lakeview missing exactly pets, airport transfer and quiet hours (AC-12 shape)', async () => {
@@ -154,6 +154,33 @@ describe('mock manager API', () => {
     await expect(mockApi.signup({ email: 'other@new.test', password: 'long-enough', hotel_name: 'X', slug: 'new-stay', timezone: 'UTC' })).rejects.toMatchObject({ status: 409 })
     await expect(mockApi.signup({ email: 'manager@sunrise-inn.demo', password: 'long-enough', hotel_name: 'X', slug: 'other-stay', timezone: 'UTC' })).rejects.toMatchObject({ status: 409 })
     await expect(mockApi.signup({ email: 'a@b.test', password: 'long-enough', hotel_name: 'X', slug: 'signup', timezone: 'UTC' })).rejects.toMatchObject({ status: 409 })
+  })
+})
+
+describe('unknown fields (the API forbids them in every body)', () => {
+  const room = { room_type_id: 'x', number: '999', floor: 9, status: 'ready' }
+  const type = { name: 'Loft', capacity_adults: 2, capacity_children: 0, description: '', nightly_price: '100.00' }
+  const extra = { key: 'spa', name: 'Spa', description: '', price: '100.00', unit: 'per_stay', active: true }
+  const settings = { name: 'X', checkin_time: '14:00', checkout_time: '11:00', cancel_cutoff_h: 24, max_advance_days: 90, listed: true }
+  // `never` skips the compile-time check: this is about what the mock does with a body at run time.
+  const bad = (body: object) => ({ ...body, id: 'extra-field' }) as never
+  const calls: Record<string, (t: string) => Promise<unknown>> = {
+    sendChat: () => mockApi.sendChat(SLUG, bad({ client_message_id: 'm1', message: 'Hi' })),
+    signup: () => mockApi.signup(bad({ email: 'a@b.test', password: 'long-enough', hotel_name: 'X', slug: 'new-stay', timezone: 'UTC' })),
+    login: () => mockApi.login(bad({ email: `manager@${SLUG}.demo`, password: 'demo-password' })),
+    updateSettings: (t) => mockApi.updateSettings(SLUG, t, bad(settings)),
+    createRoomType: (t) => mockApi.createRoomType(SLUG, t, bad(type)),
+    updateRoomType: async (t) => mockApi.updateRoomType(SLUG, t, (await mockApi.listRoomTypes(SLUG, t))[0].id, bad(type)),
+    createRoom: (t) => mockApi.createRoom(SLUG, t, bad(room)),
+    updateRoom: async (t) => mockApi.updateRoom(SLUG, t, (await mockApi.listRooms(SLUG, t))[0].id, bad(room)),
+    createExtra: (t) => mockApi.createExtra(SLUG, t, bad(extra)),
+    updateExtra: async (t) => mockApi.updateExtra(SLUG, t, (await mockApi.listExtras(SLUG, t))[0].id, bad(extra)),
+    saveCoverageAnswers: (t) => mockApi.saveCoverageAnswers(SLUG, t, [bad({ question_key: 'pets', answer: 'Yes' })]),
+    managerChat: (t) => mockApi.managerChat(SLUG, t, 'Revenue?', [bad({ role: 'user', content: 'Hi' })]),
+  }
+
+  it.each(Object.keys(calls))('%s refuses them with 422', async (name) => {
+    await expect(calls[name](await token())).rejects.toMatchObject({ status: 422, message: expect.stringContaining('unknown field id') })
   })
 })
 

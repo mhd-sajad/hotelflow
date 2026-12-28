@@ -22,6 +22,7 @@ import { formatInr } from '@/lib/money'
 import { partyText } from '@/lib/labels'
 import { cn } from '@/lib/utils'
 import { useLive, useManager, useManagerData } from './context'
+import { setRoomStatus } from './toggles'
 
 const TAG: Record<RoomGridTile['state'], string> = {
   free: 'border-success/60 bg-surface hover:bg-success-soft',
@@ -63,9 +64,7 @@ export function RoomGridPage() {
 
   async function setStatus(tile: RoomGridTile, status: 'ready' | 'out_of_service') {
     try {
-      const rooms = await api.listRooms(slug, token)
-      const room = rooms.find((r) => r.id === tile.room_id)!
-      await api.updateRoom(slug, token, room.id, { ...room, status })
+      await setRoomStatus(slug, token, tile.room_id, status)
       setSelected(null)
       reload()
       toast({ title: status === 'ready' ? `Room ${tile.number} is ready` : `Room ${tile.number} is out of service`, tone: 'success' })
