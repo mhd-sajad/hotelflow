@@ -8,6 +8,7 @@ Langfuse, MLflow and React.
 - [`SPEC.md`](SPEC.md) is the source of truth (v1.6).
 - [`CLAUDE.md`](CLAUDE.md) holds the working rules for the coding agent.
 - [`docs/decisions.md`](docs/decisions.md) logs every choice the spec does not dictate.
+- [`docs/guide/`](docs/guide/00-index.md) is the study guide: the whole project in simple English, 19 chapters.
 
 ## Prerequisites
 

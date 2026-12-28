@@ -2,7 +2,7 @@
 
 Working rules for the coding agent. Read this first, every session.
 
-> v1.30, 27 Dec 2026. Matches SPEC.md v2.25. Submitted Fri 18 Dec; hosted on Azure since 22 Dec at https://hotelflow.mhdsajad.me (`docs/deployment.md`, operations in `docs/runbook.md`).
+> v1.31, 28 Dec 2026. Matches SPEC.md v2.26. Submitted Fri 18 Dec; hosted on Azure since 22 Dec at https://hotelflow.mhdsajad.me (`docs/deployment.md`, operations in `docs/runbook.md`).
 
 ## 1. Source of truth
 
